@@ -1911,11 +1911,13 @@
       ? series.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
       : series;
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
-    const points = visible.map((row) => ({ date: row.report_date, value: pick(row) }));
+    const chartApi = globalThis.ChartLite;
+    // 月結前同月週更不標數值（圓點／tooltip 照舊），避免 52 期密週標籤塞爆；同 OM 圖做法
+    const showLabel = chartApi?.weeklyLabelVisibility?.(visible) || (() => true);
+    const points = visible.map((row) => ({ date: row.report_date, value: pick(row), showLabel: showLabel(row) }));
     const hasYearPart = !!yearCutoff
       && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
     const usable = points.filter((point) => point.value !== null);
-    const chartApi = globalThis.ChartLite;
 
     if (!usable.length) {
       if (chartApi) chartApi.clear(el); else el.innerHTML = '';
@@ -1983,6 +1985,9 @@
       : '點或懸停圖表可看該期的全公司 RF SKU 合計。'];
     if (gaps) notes.push(`有 ${gaps} 期完全沒有有效數據，該期缺值斷線，不會當成 0。`);
     notes.push('點上數字為該期實際值，圖頂黑色數字為該期店數；期數太密時標籤會自動隔開（最新一期必顯示），懸停可看該期店數。');
+    if (visible.some((row) => pick(row) !== null && row.report_kind === 'weekly' && !showLabel(row))) {
+      notes.push('同一月份已有月結時，月結前的週更點不標數值（hover 仍可查看），月結點照常標示。');
+    }
     if (!isRatio) {
       const partialPeriods = visible.filter((row) => {
         const stores = num(row.store_count) ?? 0;
@@ -2028,14 +2033,16 @@
 
     const storePick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.rf_sku_count));
     const companyPick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.total_rf_sku));
-    const storePoints = visibleStore.map((row) => ({ date: row.report_date, value: storePick(row) }));
-    const companyPoints = visibleCompany.map((row) => ({ date: row.report_date, value: companyPick(row) }));
+    const chartApi = globalThis.ChartLite;
+    // 月結前同月週更不標數值（圓點／tooltip 照舊）：月結日期由店舖列提供（同批次），公司對照線共用同一規則
+    const showLabel = chartApi?.weeklyLabelVisibility?.([...visibleStore, ...visibleCompany]) || (() => true);
+    const storePoints = visibleStore.map((row) => ({ date: row.report_date, value: storePick(row), showLabel: showLabel(row) }));
+    const companyPoints = visibleCompany.map((row) => ({ date: row.report_date, value: companyPick(row), showLabel: showLabel(row) }));
     const storeUsable = storePoints.filter((point) => point.value !== null);
     const companyUsable = companyPoints.filter((point) => point.value !== null);
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
     const hasYearPart = !!yearCutoff
       && storePoints.some((point) => String(point.date || '').slice(0, 10) < yearCutoff);
-    const chartApi = globalThis.ChartLite;
     const storeLabel = rfStoreLabel(rfStoreSite) || rfStoreSite || '所選店舖';
     const companyLabel = isRatio ? '全公司（加權）' : '全公司合計';
 
@@ -2114,6 +2121,9 @@
     else if (gaps) notes.push(`此店有 ${gaps} 期缺值，該期斷線，不會當成 0。`);
     if (!isRatio) notes.push('左軸＝所選店舖、右軸＝全公司合計；兩軸各自縮放，只宜比較走向，線高低不可直接比。');
     notes.push('點上數字為所選店舖該期實際值；單店口徑不顯示圖頂店數，懸停可看全公司對照數值。');
+    if (visibleStore.some((row) => storePick(row) !== null && row.report_kind === 'weekly' && !showLabel(row))) {
+      notes.push('同一月份已有月結時，月結前的週更點不標數值（hover 仍可查看），月結點照常標示。');
+    }
     notes.push('匯出按鈕仍匯出全公司 Excel。');
     if (chartNote) chartNote.textContent = notes.join(' ');
     updateRfExportState();

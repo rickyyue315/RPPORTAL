@@ -1854,6 +1854,26 @@
   }
 
   /**
+   * 圖頂「店舖數」標籤：期數少（≤14）每期都標；
+   * 期數多（12 個月約 52 期）時只在店數有變動的期標示，否則圖頂會排出一整行重複數字。
+   * 未標的點仍然帶值（show:false），tooltip 照樣查得到該期店數。
+   * 店數取全店 store_count（與上方佔比趨勢圖頂口徑一致）；部分期缺 RF 資料另有 chart note 提示。
+   */
+  function rfShopTopPoints(rows) {
+    const pts = rows.map((row) => ({ date: row.report_date, value: num(row.store_count), show: true }));
+    if (pts.length <= 14) return pts;
+    let prev = null;
+    let seen = false;
+    pts.forEach((p, i) => {
+      if (p.value === null) { p.show = false; return; }
+      p.show = i === pts.length - 1 || !seen || p.value !== prev;
+      seen = true;
+      prev = p.value;
+    });
+    return pts;
+  }
+
+  /**
    * RF 走勢圖有兩個口徑（rfMetric）：
    *   count = 全公司 RF SKU 合計（絕對數，答「規模幾大」）
    *   ratio = 不良存貨 SKU 佔店內貨品比率（加權，答「滯銷佔幾多」；只有實際清貨先會改善）
@@ -1906,7 +1926,9 @@
 
     if (legend) {
       legend.innerHTML = `<span class="stk-legend-item"><i style="background:${COLOR_RF}"></i>${hasYearPart ? `最近 12 個月（${emptyLabel}）` : emptyLabel}</span>`
-        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${COLOR_RF_BEFORE}"></i>12 個月前（去年）</span>` : '');
+        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${COLOR_RF_BEFORE}"></i>12 個月前（去年）</span>` : '')
+        // 圖頂那行黑字不是線，但同樣要講清楚係乜
+        + '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>';
     }
     if (!chartApi) {
       el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
@@ -1922,10 +1944,23 @@
         colorBefore: COLOR_RF_BEFORE,
         points,
       }],
-      height: 220,
+      height: 260,
       emptyText: isRatio ? '暫無比率數據' : '暫無 RF SKU 數據',
       yFormat: (value) => (isRatio ? `${(Number(value) * 100).toFixed(1)}%` : fmtInt(value)),
       tipFormat: (value) => formatValue(value),
+      // 每個數據點都標示實際數值；期數太密時 ChartLite 會自動隔開（最新一期一定標）
+      valueLabels: true,
+      labelSpacing: isRatio ? 44 : 52,
+      labelFormat: (value) => formatValue(value),
+      // 圖頂一行黑色數字＝該期店數：睇得出升跌係「真係多咗／少咗死貨」還是「多咗／少咗店報數」
+      topLabels: {
+        label: '店舖數',
+        color: '#1f2937',
+        fontSize: 10,
+        spacing: 30,
+        format: (v) => fmtInt(v),
+        points: rfShopTopPoints(visible),
+      },
       ariaLabel: isRatio
         ? `全公司不良存貨 SKU 佔店內貨品比率趨勢，共 ${usable.length} 期，最新 ${fmtRatio(usable[usable.length - 1].value)}`
         : `全公司 RF SKU 合計趨勢，共 ${usable.length} 期，最新 ${fmtInt(usable[usable.length - 1].value)}`,
@@ -1936,6 +1971,7 @@
       ? '點或懸停圖表可看該期比率；分子 = No. of Overstock SKU (P90D 0 Sales) 合計（含 ND 貨），分母 = No. of SKU Carry 合計（= RF SKU + ND with Stock）。RF 轉 ND 而貨未清走時比率不變。'
       : '點或懸停圖表可看該期的全公司 RF SKU 合計。'];
     if (gaps) notes.push(`有 ${gaps} 期完全沒有有效數據，該期缺值斷線，不會當成 0。`);
+    notes.push('點上數字為該期實際值，圖頂黑色數字為該期店數；期數太密時標籤會自動隔開（最新一期必顯示），懸停可看該期店數。');
     if (!isRatio) {
       const partialPeriods = visible.filter((row) => {
         const stores = num(row.store_count) ?? 0;

@@ -690,6 +690,12 @@
           <div class="card-header">
             <h3 class="card-title">No. of RF SKU Dashboard（自動補貨）</h3>
             <div class="card-actions d-flex flex-wrap gap-2 align-items-center justify-content-end ms-auto">
+              <div class="d-flex align-items-center gap-2">
+                <label class="text-secondary small mb-0 text-nowrap" for="stk_rf_store">店舖</label>
+                <select id="stk_rf_store" class="form-select form-select-sm" style="min-width:210px" aria-label="選擇 RF 走勢圖店舖">
+                  <option value="">全公司</option>
+                </select>
+              </div>
               <div class="stk-range" id="stk_rf_metric" role="group" aria-label="RF 走勢圖口徑">
                 <button class="btn btn-sm" type="button" data-stk-rf-metric="count" aria-pressed="true">RF SKU 數</button>
                 <button class="btn btn-sm" type="button" data-stk-rf-metric="ratio" aria-pressed="false">不良÷SKU Carry</button>

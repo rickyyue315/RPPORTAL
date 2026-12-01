@@ -1341,6 +1341,8 @@ export interface ShopStockStoreSeriesPoint {
   shop_stock_value_cm: number | null;
   /** 本店不良存貨 SKU 佔店內貨品比率（小數）；缺 SKU Carry 時為 null */
   ovs_carry_ratio: number | null;
+  /** 本店 RF SKU 數（No. of RF SKU）；缺值為 null，不當 0 */
+  rf_sku_count: number | null;
 }
 
 export interface ShopStockCompanySeriesPoint {
@@ -1349,6 +1351,8 @@ export interface ShopStockCompanySeriesPoint {
   wow_delta_pt: number | null;
   /** 全公司加權「不良存貨 SKU 佔店內貨品比率」（小數） */
   ovs_carry_ratio: number | null;
+  /** 全公司 RF SKU 合計（與單店 RF 數對照用） */
+  total_rf_sku: number | null;
 }
 
 export interface ShopStockStoreKpi {
@@ -1402,6 +1406,7 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
       excess_value_0sale: row.excess_value_0sale,
       shop_stock_value_cm: row.shop_stock_value_cm,
       ovs_carry_ratio: row.ovs_carry_ratio,
+      rf_sku_count: row.rf_sku_count,
     };
   });
   for (let i = 1; i < series.length; i += 1) {
@@ -1414,6 +1419,7 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     ratio: point.ratio,
     wow_delta_pt: point.wow_delta_pt,
     ovs_carry_ratio: point.ovs_carry_ratio,
+    total_rf_sku: point.total_rf_sku,
   }));
   const companyByDate = new Map(companySeries.map((point) => [point.report_date, point.ratio]));
   const companyOvsByDate = new Map(companySeries.map((point) => [point.report_date, point.ovs_carry_ratio]));

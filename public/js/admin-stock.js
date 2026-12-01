@@ -41,6 +41,11 @@
   let chartStoreOptionsLoaded = false;
   /** RF 走勢圖口徑：count = RF SKU 數；ratio = 不良存貨 SKU 佔店內貨品比率 */
   let rfMetric = 'count';
+  /** RF 卡的自選店舖：空字串 = 全公司；view = 該店 series + company_series（與佔比趨勢下拉獨立） */
+  let rfStoreSite = '';
+  let rfStoreView = null;
+  let rfStoreRequestSeq = 0;
+  let rfStoreOptionsLoaded = false;
   /** MTD 排名／店舖佔比口徑：sku = 不良 SKU ÷ SKU Carry；value = 不良存貨值 ÷ 店舖存貨值 */
   let groupMetric = 'sku';
   /** 當月（MTD）每店排名：另外快取該期明細，避免使用者切換舊批次時排名跟著跳 */
@@ -560,6 +565,8 @@
       renderChart(data, series);
       void loadChartStoreOptions();
       if (chartStoreSite) void loadChartStoreView(chartStoreSite);
+      void loadRfStoreOptions();
+      if (rfStoreSite) void loadRfStoreView(rfStoreSite);
       renderRfDashboard(data, series);
       if (!selectedWeek) selectedWeek = series.length ? String(series[series.length - 1].report_date).slice(0, 10) : '';
     } catch (err) {
@@ -1631,7 +1638,7 @@
     cx.mount('stk_rf_chart_export', {
       target: () => $('stk_rf_chart'),
       title: () => (rfMetric === 'count' ? 'No. of RF SKU 走勢' : '不良存貨 SKU ÷ SKU Carry 走勢'),
-      subtitle: () => `${rfMetric === 'count' ? 'RF SKU 數' : '不良 ÷ SKU Carry'} · 最近 ${chartMonths} 個月`,
+      subtitle: () => `${rfMetric === 'count' ? 'RF SKU 數' : '不良 ÷ SKU Carry'} · ${rfStoreSite ? rfStoreLabel(rfStoreSite) : '全公司'} · 最近 ${chartMonths} 個月`,
       filename: () => `NDRF_RF_SKU走勢_${rfMetric === 'count' ? 'RF數' : '不良比率'}`,
       dataTable: true,
     });
@@ -1879,6 +1886,10 @@
    *   ratio = 不良存貨 SKU 佔店內貨品比率（加權，答「滯銷佔幾多」；只有實際清貨先會改善）
    */
   function renderRfChart(series) {
+    if (rfStoreSite && rfStoreView) {
+      renderRfStoreChart(series);
+      return;
+    }
     const el = $('stk_rf_chart');
     const legend = $('stk_rf_legend');
     const chartNote = $('stk_rf_chart_note');
@@ -1981,6 +1992,197 @@
       if (partialPeriods) notes.push(`有 ${partialPeriods} 期部分店舖缺少 RF 資料，合計只包括有效值；請同時查看資料覆蓋店數。`);
     }
     if (chartNote) chartNote.textContent = notes.join(' ');
+    updateRfExportState();
+  }
+
+  /** 自選店舖的 RF 走勢：實線所選店、灰色虛線全公司（ratio 同軸；count 雙軸因量級差 100 倍） */
+  function renderRfStoreChart(series) {
+    const el = $('stk_rf_chart');
+    const legend = $('stk_rf_legend');
+    const chartNote = $('stk_rf_chart_note');
+    if (!el) return;
+    setResult('stk_rf_error', 'info', '');
+    if (chartNote) chartNote.textContent = '';
+
+    const isRatio = rfMetric === 'ratio';
+    const emptyLabel = isRatio ? '不良存貨 SKU 佔店內貨品比率' : 'RF SKU 合計';
+    const formatValue = isRatio ? fmtRatio : fmtInt;
+    const store = rfStoreView;
+    const storeRows = store && Array.isArray(store.series) ? store.series : [];
+    const companyRows = store && Array.isArray(store.company_series) && store.company_series.length
+      ? store.company_series
+      : (Array.isArray(series) ? series : []);
+
+    const allDates = [...storeRows, ...companyRows]
+      .map((row) => String(row.report_date || '').slice(0, 10))
+      .filter(Boolean)
+      .sort();
+    const latestDate = allDates.length ? allDates[allDates.length - 1] : '';
+    const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
+    const visibleStore = cutoff
+      ? storeRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
+      : storeRows;
+    const visibleCompany = cutoff
+      ? companyRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
+      : companyRows;
+
+    const storePick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.rf_sku_count));
+    const companyPick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.total_rf_sku));
+    const storePoints = visibleStore.map((row) => ({ date: row.report_date, value: storePick(row) }));
+    const companyPoints = visibleCompany.map((row) => ({ date: row.report_date, value: companyPick(row) }));
+    const storeUsable = storePoints.filter((point) => point.value !== null);
+    const companyUsable = companyPoints.filter((point) => point.value !== null);
+    const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
+    const hasYearPart = !!yearCutoff
+      && storePoints.some((point) => String(point.date || '').slice(0, 10) < yearCutoff);
+    const chartApi = globalThis.ChartLite;
+    const storeLabel = rfStoreLabel(rfStoreSite) || rfStoreSite || '所選店舖';
+    const companyLabel = isRatio ? '全公司（加權）' : '全公司合計';
+
+    if (!storeUsable.length && !companyUsable.length) {
+      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
+      if (legend) legend.innerHTML = '';
+      el.innerHTML = `<div class="ct-empty">${esc(storeLabel)} 在所選期間沒有有效數據。${companyUsable.length ? '圖中只顯示全公司對照線。' : ''}</div>`;
+      updateRfExportState();
+      return;
+    }
+
+    if (legend) {
+      const parts = [];
+      if (storeUsable.length) {
+        parts.push(`<span class="stk-legend-item"><i style="background:${COLOR_RF}"></i>${esc(storeLabel)}（${esc(emptyLabel)}）</span>`);
+      }
+      if (hasYearPart && storeUsable.length) {
+        parts.push(`<span class="stk-legend-item"><i style="background:${COLOR_RF_BEFORE}"></i>12 個月前（去年）</span>`);
+      }
+      if (companyUsable.length) {
+        parts.push(`<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>${esc(companyLabel)}</span>`);
+      }
+      legend.innerHTML = parts.join('');
+    }
+
+    if (!chartApi) {
+      el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
+      updateRfExportState();
+      return;
+    }
+
+    const chartSeries = [];
+    if (storeUsable.length) {
+      chartSeries.push({
+        key: isRatio ? 'ovs_carry_ratio' : 'rf_sku',
+        label: storeLabel,
+        color: COLOR_RF,
+        splitDate: hasYearPart ? yearCutoff : '',
+        colorBefore: COLOR_RF_BEFORE,
+        points: storePoints,
+      });
+    }
+    if (companyUsable.length) {
+      chartSeries.push({
+        key: 'company',
+        label: companyLabel,
+        color: COLOR_REF,
+        dashed: true,
+        // count 兩邊量級差 ~100 倍，要雙軸；ratio 同係 %，共用一軸直接比
+        ...(isRatio ? {} : { axis: 'right' }),
+        points: companyPoints,
+      });
+    }
+
+    chartApi.renderLine(el, {
+      series: chartSeries,
+      height: 260,
+      emptyText: isRatio ? '暫無比率數據' : '暫無 RF SKU 數據',
+      yFormat: (value) => (isRatio ? `${(Number(value) * 100).toFixed(1)}%` : fmtInt(value)),
+      tipFormat: (value) => formatValue(value),
+      // 只標所選店舖的實際值；全公司對照線只在 tooltip 顯示，避免兩條線互相遮
+      valueLabels: true,
+      labelSeries: [0],
+      labelSpacing: isRatio ? 44 : 52,
+      labelFormat: (value) => formatValue(value),
+      // count 雙軸：左右刻度染對應線色
+      ...(isRatio ? {} : { y2Format: (v) => fmtInt(v), yColor: COLOR_RF, y2Color: COLOR_REF }),
+      ariaLabel: `${storeLabel} 與全公司${isRatio ? '不良存貨 SKU 佔店內貨品比率' : 'RF SKU 合計'}趨勢${isRatio ? '' : '（雙軸）'}，共 ${storeUsable.length} 期本店，最新 ${storeUsable.length ? formatValue(storeUsable[storeUsable.length - 1].value) : '無有效數據'}`,
+    });
+
+    const gaps = storePoints.length - storeUsable.length;
+    const notes = [isRatio
+      ? '實線為所選店舖，灰色虛線為全公司加權平均。'
+      : '實線為所選店舖，灰色虛線為全公司合計。'];
+    if (!storeUsable.length) notes.push('此店在所選期間沒有有效數據，圖中只顯示全公司對照線。');
+    else if (gaps) notes.push(`此店有 ${gaps} 期缺值，該期斷線，不會當成 0。`);
+    if (!isRatio) notes.push('左軸＝所選店舖、右軸＝全公司合計；兩軸各自縮放，只宜比較走向，線高低不可直接比。');
+    notes.push('點上數字為所選店舖該期實際值；單店口徑不顯示圖頂店數，懸停可看全公司對照數值。');
+    notes.push('匯出按鈕仍匯出全公司 Excel。');
+    if (chartNote) chartNote.textContent = notes.join(' ');
+    updateRfExportState();
+  }
+
+  function rfStoreLabel(site) {
+    const sel = $('stk_rf_store');
+    if (!sel || !site) return site;
+    const option = [...sel.options].find((opt) => opt.value === site);
+    return option ? option.textContent : site;
+  }
+
+  function updateRfExportState() {
+    const btn = $('btn_stk_rf_export');
+    if (!btn) return;
+    if (rfStoreSite) {
+      btn.textContent = '匯出全公司 Excel';
+      btn.title = '店舖走勢暫未支援匯出；此按鈕仍然匯出全公司 RF SKU 走勢與排名';
+    } else {
+      btn.textContent = '匯出 Excel';
+      btn.title = '匯出 RF SKU 走勢同兩張店舖排名（Excel）';
+    }
+  }
+
+  async function loadRfStoreOptions() {
+    const sel = $('stk_rf_store');
+    if (!sel || rfStoreOptionsLoaded) return;
+    rfStoreOptionsLoaded = true;
+    try {
+      const data = (await aFetch('/api/admin/stores')) || {};
+      const stores = (Array.isArray(data.stores) ? data.stores : [])
+        .filter((store) => store && store.site_code)
+        .slice()
+        .sort((a, b) => String(a.site_code).localeCompare(String(b.site_code)));
+      const current = sel.value;
+      sel.innerHTML = '<option value="">全公司</option>' + stores.map((store) => {
+        const label = `${store.site_code}${store.shop ? ` — ${store.shop}` : ''}`;
+        return `<option value="${escAttr(store.site_code)}">${esc(label)}</option>`;
+      }).join('');
+      sel.value = stores.some((store) => store.site_code === current) ? current : '';
+    } catch {
+      rfStoreOptionsLoaded = false;
+    }
+  }
+
+  async function loadRfStoreView(site) {
+    const next = String(site || '');
+    rfStoreSite = next;
+    rfStoreView = null;
+    const seq = ++rfStoreRequestSeq;
+    const note = $('stk_rf_chart_note');
+    if (!next) {
+      const series = normalizedSeries(summaryCache);
+      if (series.length) renderRfChart(series);
+      return;
+    }
+    if (note) note.textContent = '載入店舖走勢…';
+    try {
+      const data = (await aFetch(`/api/admin/stock/stores/${encodeURIComponent(next)}/summary`)) || {};
+      if (seq !== rfStoreRequestSeq || rfStoreSite !== next) return;
+      rfStoreView = data;
+      const series = normalizedSeries(summaryCache);
+      if (series.length) renderRfChart(series);
+    } catch (err) {
+      if (seq !== rfStoreRequestSeq || rfStoreSite !== next) return;
+      const series = normalizedSeries(summaryCache);
+      if (series.length) renderRfChart(series);
+      setResult('stk_rf_error', 'error', `未能載入 ${next} 的走勢：${err.message}`);
+    }
   }
 
   function renderRfDashboard(data, series) {
@@ -2679,6 +2881,14 @@
     if (chartStoreEl) {
       chartStoreEl.addEventListener('change', () => {
         loadChartStoreView(chartStoreEl.value);
+      });
+    }
+
+    // RF 走勢：自選店舖（全公司 / 單店；單店仍以全公司作對照）
+    const rfStoreEl = $('stk_rf_store');
+    if (rfStoreEl) {
+      rfStoreEl.addEventListener('change', () => {
+        loadRfStoreView(rfStoreEl.value);
       });
     }
 

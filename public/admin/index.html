@@ -377,6 +377,7 @@
             <div id="zs_upload_result"></div>
             <div class="d-flex align-items-center gap-2 flex-wrap mt-4">
               <h4 class="m-0">統計總覽</h4>
+              <a href="#zs_noreply_card" class="btn btn-sm btn-outline-primary">各店沒回覆次數（全歷史） →</a>
               <select id="zs_stats_batch" class="form-select" style="max-width:300px" aria-label="統計範圍"><option value="">全部批次（跨批次）</option></select>
               <button class="btn btn-sm" id="btn_zs_stats_refresh">重新整理</button>
             </div>
@@ -494,6 +495,45 @@
             <div class="table-responsive">
               <table class="table table-vcenter"><thead><tr><th>Code</th><th>顯示名稱</th><th>排序</th><th>須補充</th><th>啟用</th><th>操作</th></tr></thead><tbody id="zs_reasons_body"><tr><td colspan="6" class="text-center text-secondary">捲動到此處自動載入…</td></tr></tbody></table>
             </div>
+          </div>
+        </div>
+
+        <div class="card mt-3" id="zs_noreply_card">
+          <div class="card-header">
+            <h3 class="card-title">各店沒回覆次數（由第一次至最新）</h3>
+            <div class="card-actions">
+              <button class="btn btn-sm" type="button" id="btn_zsnr_export_excel">匯出 Excel</button>
+              <button class="btn btn-sm" type="button" id="btn_zsnr_export_jpg">匯出 JPG</button>
+              <a href="#" class="btn-action" data-bs-toggle="collapse" data-bs-target="#zsnr-collapse" aria-expanded="true" aria-label="摺疊各店沒回覆次數">
+                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><polyline points="6 9 12 15 18 9" /></svg>
+              </a>
+            </div>
+          </div>
+          <div class="card-body collapse show" id="zsnr-collapse">
+            <p class="text-secondary small mb-2">口徑：只計「需要回覆」且<b>已封存</b>的週次。該週封存時仍有未回覆 SKU → 計 <b>1 次</b>（部分或全部同樣 1 次，另分開顯示）。「本週無須回覆」週次不計；最新一週未封存亦不計次數，只顯示「本週待回覆 SKU」。統計由<b>第一個批次至最新</b>，不設 52 週上限。</p>
+            <div class="toolbar mb-2">
+              <div class="field"><label class="form-label" for="zsnr_q">搜尋</label><input type="text" id="zsnr_q" class="form-control" placeholder="Site / 店舖 / OM"></div>
+              <div class="field"><label class="form-label" for="zsnr_min">最少沒回覆次數</label><select id="zsnr_min" class="form-select"><option value="0">全部</option><option value="1">≥ 1 次</option><option value="2">≥ 2 次</option><option value="3">≥ 3 次</option><option value="5">≥ 5 次</option></select></div>
+              <div class="field"><label class="form-label" for="zsnr_sort">排序</label><select id="zsnr_sort" class="form-select"><option value="missed">沒回覆次數（多→少）</option><option value="rate">回覆率（低→高）</option><option value="site">Site Code</option></select></div>
+              <div class="d-flex gap-2 align-items-end"><button class="btn" type="button" id="btn_zsnr_refresh">重新整理</button></div>
+            </div>
+            <div id="zsnr_error"></div>
+            <div id="zsnr_export_area">
+              <div id="zsnr_meta" class="hint"></div>
+              <div id="zsnr_kpi" class="zs-nr-kpi"></div>
+              <div class="admin-table-wrap zs-nr-wrap">
+                <table class="table table-vcenter zs-nr-table">
+                  <thead><tr>
+                    <th>#</th><th>Site</th><th>店舖</th><th>OM</th>
+                    <th>派發週次<small>已封存</small></th>
+                    <th>沒回覆次數</th><th>完全／部分</th><th>回覆率</th>
+                    <th>累計沒回覆 SKU</th><th>連續</th><th>最近沒回覆</th><th>本週待回覆 SKU</th>
+                  </tr></thead>
+                  <tbody id="zsnr_body"><tr><td colspan="12" class="text-center text-secondary">載入中…</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+            <p class="text-secondary small mt-2 mb-0" id="zsnr_note"></p>
           </div>
         </div>
 
@@ -1743,6 +1783,7 @@
 <script src="/js/api.js"></script>
 <script src="/js/admin-pager.js"></script>
 <script src="/js/admin.js"></script>
+<script src="/js/zsnr-svg.js"></script>
 <script src="/js/admin-zero-sales.js"></script>
 <script src="/js/admin-designated-sku.js"></script>
 <script src="/js/admin-notices.js"></script>

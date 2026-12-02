@@ -1539,6 +1539,242 @@ export async function getMyReplyStats(siteCode: string): Promise<ZeroSalesReplyS
   };
 }
 
+/* ---------- 後台：各店「沒回覆次數」（全歷史，由第一次至最新） ---------- */
+
+export interface ZeroSalesStoreNoReplyRow {
+  site_code: string;
+  shop: string;
+  om: string;
+  /** 該店有派發、需要回覆且已封存的週次數（＝次數的分母） */
+  required_weeks: number;
+  /** 已封存週次中，封存時仍有 pending 的週次數（部分或全部，每週計 1 次） */
+  missed_weeks: number;
+  missed_full_weeks: number;
+  missed_partial_weeks: number;
+  replied_weeks: number;
+  /** 已封存週次的派發 SKU 合計 */
+  items_required: number;
+  items_missed: number;
+  /** 0–1；沒有已封存週次時為 null（不是 0%） */
+  reply_rate: number | null;
+  /** 由最近一個已封存週次倒數，連續沒回覆的週次數 */
+  streak: number;
+  last_missed_week: string;
+  last_missed_date: string;
+  first_week: string;
+  last_week: string;
+  /** 最近一個已封存週次的結果 */
+  latest_result: 'missed' | 'replied' | 'none';
+  /** 仍未封存的週次（仍可回覆，不計入次數） */
+  open_week: string;
+  open_pending: number;
+  open_total: number;
+}
+
+export interface ZeroSalesNoReplyReport {
+  /** 全部派發批次（含無須回覆）的最早／最新週次 */
+  first_week: string;
+  first_date: string;
+  last_week: string;
+  last_date: string;
+  batches_total: number;
+  batches_required: number;
+  batches_no_reply: number;
+  open_batch: { week_label: string; date: string; pending: number; stores: number } | null;
+  store_count: number;
+  missed_total: number;
+  missed_full_total: number;
+  as_of: string;
+  stores: ZeroSalesStoreNoReplyRow[];
+}
+
+/**
+ * 各店沒回覆次數（後台，全歷史）。
+ *
+ * 口徑與店舖端 Dashboard 一致，但**不設 52 週窗口**，由第一個批次到最新批次：
+ *  - 只計「需要回覆 + 已封存」的週次（已定案，店舖再無機會補做）。
+ *  - 該週封存時仍有 pending 行 → 計 1 次（部分或全部同樣 1 次，另分開呈現）。
+ *  - 最新未封存週次不計次數，另以 open_pending 顯示（仍可回覆）。
+ *  - 「本週無須回覆」批次完全排除（不計分母、不計次數、不計連續）。
+ *  - 管理員代填／系統自動套用會令 pending 減少，統計會隨之改善（＝最終沒有回覆）。
+ */
+export async function getZeroSalesNoReplyByStore(): Promise<ZeroSalesNoReplyReport> {
+  const [batchRes, weekRes, nameRes, storeRes, omMap] = await Promise.all([
+    query<{ id: string; week_label: string; closed_at: string | null; reply_required: boolean | null; created_at: string | Date }>(
+      `SELECT id, week_label, closed_at, reply_required, created_at
+         FROM zero_sales_batches
+        ORDER BY created_at ASC, id ASC`,
+    ),
+    query<{ batch_id: string; site_code: string; total: number; replied: number; pending: number }>(
+      `SELECT i.batch_id,
+              i.site_code,
+              count(*)::int AS total,
+              count(*) FILTER (WHERE i.status = 'replied')::int AS replied,
+              count(*) FILTER (WHERE i.status = 'pending')::int AS pending
+         FROM zero_sales_items i
+        GROUP BY i.batch_id, i.site_code`,
+    ),
+    // 店名：每店取「最近一次派發」的 Shop Name（避免舊名稱蓋新名稱）
+    query<{ site_code: string; shop: string }>(
+      `SELECT DISTINCT ON (i.site_code)
+              i.site_code,
+              BTRIM(COALESCE(i.payload->>'Shop Name', '')) AS shop
+         FROM zero_sales_items i
+         JOIN zero_sales_batches b ON b.id = i.batch_id
+        ORDER BY i.site_code, b.created_at DESC, i.created_at DESC`,
+    ),
+    query<{ site_code: string; shop: string; om: string }>(
+      `SELECT site_code, BTRIM(COALESCE(shop, '')) AS shop, BTRIM(COALESCE(om, '')) AS om FROM stores`,
+    ),
+    getEffectiveOmBySite(),
+  ]);
+
+  const batchMap = new Map<string, { week: string; date: string; archived: boolean; required: boolean }>();
+  for (const b of batchRes.rows) {
+    batchMap.set(b.id, {
+      week: b.week_label,
+      date: toHKString(b.created_at).slice(0, 10),
+      archived: Boolean(b.closed_at),
+      required: b.reply_required !== false,
+    });
+  }
+
+  const shopByBatch = new Map(nameRes.rows.map((r) => [r.site_code.toUpperCase(), r.shop]));
+  const storeByCode = new Map(storeRes.rows.map((r) => [r.site_code.toUpperCase(), r]));
+
+  /** 每店累積：已封存週次（按時間）＋ 仍未封存的週次 */
+  const acc = new Map<string, {
+    site: string;
+    weeks: Array<{ week: string; date: string; total: number; replied: number; pending: number }>;
+    openWeek: string;
+    openDate: string;
+    openPending: number;
+    openTotal: number;
+  }>();
+
+  for (const r of weekRes.rows) {
+    const batch = batchMap.get(r.batch_id);
+    if (!batch || !batch.required) continue; // 無須回覆週次：完全不計
+    const site = String(r.site_code || '').trim().toUpperCase();
+    if (!site) continue;
+    let row = acc.get(site);
+    if (!row) {
+      row = { site, weeks: [], openWeek: '', openDate: '', openPending: 0, openTotal: 0 };
+      acc.set(site, row);
+    }
+    const total = Number(r.total ?? 0);
+    const replied = Number(r.replied ?? 0);
+    const pending = Number(r.pending ?? 0);
+    if (batch.archived) {
+      row.weeks.push({ week: batch.week, date: batch.date, total, replied, pending });
+      continue;
+    }
+    // 正常只會有一個開放批次；若歷史資料有多個，取最新（與店舖頁「最新一週」一致）
+    if (batch.date >= row.openDate) {
+      row.openWeek = batch.week;
+      row.openDate = batch.date;
+      row.openPending = pending;
+      row.openTotal = total;
+    }
+  }
+
+  const stores: ZeroSalesStoreNoReplyRow[] = [];
+  for (const row of acc.values()) {
+    const weeks = row.weeks
+      .slice()
+      .sort((a, b) => a.date.localeCompare(b.date) || a.week.localeCompare(b.week));
+    if (!weeks.length && !row.openTotal) continue; // 只有派發、但從未需要回覆 → 不列
+
+    const missedWeeks = weeks.filter((w) => w.pending > 0);
+    const itemsRequired = weeks.reduce((sum, w) => sum + w.total, 0);
+    const itemsMissed = weeks.reduce((sum, w) => sum + w.pending, 0);
+    let streak = 0;
+    for (let i = weeks.length - 1; i >= 0; i -= 1) {
+      if (weeks[i]!.pending > 0) streak += 1;
+      else break;
+    }
+    const lastMissed = missedWeeks[missedWeeks.length - 1] ?? null;
+    const latest = weeks[weeks.length - 1] ?? null;
+
+    stores.push({
+      site_code: row.site,
+      shop: shopByBatch.get(row.site) || storeByCode.get(row.site)?.shop || '',
+      om: omMap.get(row.site)?.om || storeByCode.get(row.site)?.om || '',
+      required_weeks: weeks.length,
+      missed_weeks: missedWeeks.length,
+      missed_full_weeks: missedWeeks.filter((w) => w.replied === 0).length,
+      missed_partial_weeks: missedWeeks.filter((w) => w.replied > 0).length,
+      replied_weeks: weeks.length - missedWeeks.length,
+      items_required: itemsRequired,
+      items_missed: itemsMissed,
+      reply_rate: itemsRequired > 0 ? (itemsRequired - itemsMissed) / itemsRequired : null,
+      streak,
+      last_missed_week: lastMissed ? lastMissed.week : '',
+      last_missed_date: lastMissed ? lastMissed.date : '',
+      first_week: weeks[0]?.week ?? '',
+      last_week: latest?.week ?? '',
+      latest_result: latest ? (latest.pending > 0 ? 'missed' : 'replied') : 'none',
+      open_week: row.openWeek,
+      open_pending: row.openPending,
+      open_total: row.openTotal,
+    });
+  }
+
+  stores.sort((a, b) => b.missed_weeks - a.missed_weeks
+    || b.items_missed - a.items_missed
+    || a.site_code.localeCompare(b.site_code));
+
+  const batches = batchRes.rows;
+  const first = batches[0] ?? null;
+  const last = batches[batches.length - 1] ?? null;
+  const openRow = batches
+    .filter((b) => !b.closed_at && b.reply_required !== false)
+    .sort((a, b) => toHKString(b.created_at).localeCompare(toHKString(a.created_at)))[0] ?? null;
+
+  let openBatch: ZeroSalesNoReplyReport['open_batch'] = null;
+  if (openRow) {
+    const slices = weekRes.rows.filter((r) => r.batch_id === openRow.id);
+    openBatch = {
+      week_label: openRow.week_label,
+      date: toHKString(openRow.created_at).slice(0, 10),
+      pending: slices.reduce((sum, r) => sum + Number(r.pending ?? 0), 0),
+      stores: new Set(slices.map((r) => r.site_code)).size,
+    };
+  }
+
+  return {
+    first_week: first?.week_label ?? '',
+    first_date: first ? toHKString(first.created_at).slice(0, 10) : '',
+    last_week: last?.week_label ?? '',
+    last_date: last ? toHKString(last.created_at).slice(0, 10) : '',
+    batches_total: batches.length,
+    batches_required: batches.filter((b) => b.reply_required !== false).length,
+    batches_no_reply: batches.filter((b) => b.reply_required === false).length,
+    open_batch: openBatch,
+    store_count: stores.length,
+    missed_total: stores.reduce((sum, s) => sum + s.missed_weeks, 0),
+    missed_full_total: stores.reduce((sum, s) => sum + s.missed_full_weeks, 0),
+    as_of: toHKString(new Date()),
+    stores,
+  };
+}
+
+/** 後台／匯出共用的篩選：關鍵字（Site／店舖／OM）＋ 最少沒回覆次數 */
+export function filterZeroSalesNoReplyRows(
+  rows: ZeroSalesStoreNoReplyRow[],
+  filter: { q?: string; minMissed?: number } = {},
+): ZeroSalesStoreNoReplyRow[] {
+  const keyword = String(filter.q ?? '').trim().toUpperCase();
+  const min = Number(filter.minMissed);
+  const minMissed = Number.isFinite(min) && min > 0 ? Math.floor(min) : 0;
+  return rows.filter((r) => {
+    if (r.missed_weeks < minMissed) return false;
+    if (!keyword) return true;
+    return [r.site_code, r.shop, r.om]
+      .some((v) => String(v ?? '').toUpperCase().includes(keyword));
+  });
+}
+
 /** 刪除整個批次（items 經 FK ON DELETE CASCADE 一併清除），回傳週次及清除行數供審計。
  *  若刪除的是當時仍開放的批次，會自動重開剩下最新的批次，避免店舖完全沒有可回覆週次。 */
 export async function deleteZeroSalesBatch(

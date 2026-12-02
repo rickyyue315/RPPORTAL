@@ -393,6 +393,43 @@ describe('static asset freshness', () => {
     expect(adminScript).toContain('matterTypeValue()');
   });
 
+  it('wires the all-history per-store no-reply count with Excel and JPG export', () => {
+    const html = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
+    const script = readFileSync(path.join(root, 'public', 'js', 'admin-zero-sales.js'), 'utf8');
+    const service = readFileSync(path.join(root, 'src', 'services', 'zeroSales.ts'), 'utf8');
+    const lib = readFileSync(path.join(root, 'src', 'lib', 'zeroSales.ts'), 'utf8');
+
+    // 卡片、篩選、匯出按鈕（Excel／JPG 各一，不可共用同一個 id）
+    expect(html).toContain('id="zs_noreply_card"');
+    expect(html).toContain('id="zsnr_body"');
+    expect(html).toContain('id="zsnr_min"');
+    expect(html).toContain('id="btn_zsnr_export_excel"');
+    expect(html).toContain('id="btn_zsnr_export_jpg"');
+    expect(html).toContain('href="#zs_noreply_card"');
+
+    // 全歷史（不設 52 週）＋ 分開完全／部分沒回覆
+    expect(service).toContain('getZeroSalesNoReplyByStore');
+    expect(service).toContain('missed_full_weeks');
+    expect(service).toContain('missed_partial_weeks');
+    expect(service).toContain('filterZeroSalesNoReplyRows');
+    // 無須回覆週次、未封存最新週不可計次數
+    expect(service).toContain('if (!batch || !batch.required) continue;');
+
+    expect(script).toContain('loadNoReplyStores');
+    expect(script).toContain('/api/admin/zero-sales/no-reply-stores/export');
+    expect(script).toContain('downloadNoReplyJpg');
+    expect(script).toContain('svgToJpegBlob');
+    // 圖片用專用 SVG 繪製器（DOM→SVG 對 12 欄表格會疊字）
+    expect(html).toContain('/js/zsnr-svg.js');
+    const svgScript = readFileSync(path.join(root, 'public', 'js', 'zsnr-svg.js'), 'utf8');
+    expect(svgScript).toContain('ZsnrSvg');
+    expect(svgScript).toContain("label: '沒回覆次數'");
+    expect(svgScript).toContain('完全／部分');
+
+    expect(lib).toContain('buildZeroSalesNoReplyExportBuffer');
+    expect(lib).toContain("'沒回覆次數'");
+  });
+
   it('keeps the admin tabs consolidated (匯出批次 → 匯出, 帳戶／審批 → 系統)', () => {
     const html = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
     const ui = readFileSync(path.join(root, 'public', 'js', 'admin-ui.js'), 'utf8');

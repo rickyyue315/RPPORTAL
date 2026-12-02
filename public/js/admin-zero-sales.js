@@ -1208,6 +1208,249 @@
     }
   }
 
+  /* ==================== 各店沒回覆次數（全歷史，由第一次至最新） ==================== */
+
+  let zsnrReport = null;
+  let zsnrLoading = false;
+
+  function fmtRate(v) {
+    const n = Number(v);
+    if (v == null || v === '' || !Number.isFinite(n)) return '—';
+    return `${(n * 100).toFixed(1)}%`;
+  }
+
+  function zsnrKpi(value, label, sub) {
+    return `<div class="zs-nr-kpi-item"><div class="v">${esc(String(value))}</div>`
+      + `<div class="l">${esc(label)}</div><div class="s">${esc(sub || '')}</div></div>`;
+  }
+
+  /** 畫面與匯出的篩選口徑必須一致：關鍵字（Site／店舖／OM）＋ 最少沒回覆次數 */
+  function zsnrFiltered() {
+    if (!zsnrReport) return [];
+    const keyword = ($('zsnr_q')?.value || '').trim().toUpperCase();
+    const min = Number($('zsnr_min')?.value || 0) || 0;
+    const rows = (zsnrReport.stores || []).filter((r) => {
+      if (Number(r.missed_weeks) < min) return false;
+      if (!keyword) return true;
+      return [r.site_code, r.shop, r.om].some((v) => String(v || '').toUpperCase().includes(keyword));
+    });
+    const sort = $('zsnr_sort')?.value || 'missed';
+    rows.sort((a, b) => {
+      if (sort === 'site') return String(a.site_code).localeCompare(String(b.site_code));
+      if (sort === 'rate') {
+        const ra = a.reply_rate == null ? 2 : Number(a.reply_rate);
+        const rb = b.reply_rate == null ? 2 : Number(b.reply_rate);
+        return ra - rb
+          || Number(b.missed_weeks) - Number(a.missed_weeks)
+          || String(a.site_code).localeCompare(String(b.site_code));
+      }
+      return Number(b.missed_weeks) - Number(a.missed_weeks)
+        || Number(b.items_missed) - Number(a.items_missed)
+        || String(a.site_code).localeCompare(String(b.site_code));
+    });
+    return rows;
+  }
+
+  function renderNoReplyStores() {
+    const body = $('zsnr_body');
+    const report = zsnrReport;
+    if (!body || !report) return;
+    const rows = zsnrFiltered();
+    const scope = report.first_week ? `${report.first_week} 至 ${report.last_week}` : '尚未有派發批次';
+    const open = report.open_batch;
+
+    setHtml('zsnr_meta', report.first_week
+      ? `統計範圍：<b>${esc(scope)}</b>｜需回覆批次 ${Number(report.batches_required) || 0} 個`
+        + `${open ? '（最新一週未封存）' : ''}`
+        + `${Number(report.batches_no_reply) ? `｜無須回覆 ${Number(report.batches_no_reply)} 個（不計）` : ''}`
+        + `｜更新 ${esc(report.as_of || '')}`
+      : '尚未有派發批次。');
+
+    const stores = report.stores || [];
+    const top = stores.slice().sort((a, b) => Number(b.missed_weeks) - Number(a.missed_weeks))[0];
+    const totalRequired = stores.reduce((sum, r) => sum + Number(r.required_weeks || 0), 0);
+    const missedStores = stores.filter((r) => Number(r.missed_weeks) > 0).length;
+    setHtml('zsnr_kpi', [
+      zsnrKpi(report.store_count, '有派發店舖', `其中 ${missedStores} 間最少有 1 次沒回覆`),
+      zsnrKpi(totalRequired, '需回覆已封存週次', '每店每週計 1 個'),
+      zsnrKpi(report.missed_total, '沒回覆合計（次）', `完全沒回覆 ${Number(report.missed_full_total) || 0} 次`),
+      zsnrKpi(top ? Number(top.missed_weeks) : 0, '最多同店沒回覆', top ? `${top.site_code ?? ''} ${top.shop || ''}`.trim() : '—'),
+    ].join(''));
+
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="12" class="text-center text-secondary">沒有符合條件的店舖。</td></tr>';
+      setText('zsnr_note', '');
+      return;
+    }
+
+    body.innerHTML = rows.map((r, i) => {
+      const missed = Number(r.missed_weeks) || 0;
+      const missedCls = missed === 0 ? 'zs-nr-missed zs-nr-missed--zero' : 'zs-nr-missed';
+      const result = r.latest_result === 'missed'
+        ? '<span class="badge-zs badge-zs-warn">沒回覆</span>'
+        : (r.latest_result === 'replied' ? '<span class="badge-zs badge-zs-ok">已回覆</span>' : '');
+      const openText = Number(r.open_pending) > 0
+        ? `<b class="text-danger">${Number(r.open_pending)}</b> / ${Number(r.open_total)}`
+        : '—';
+      return `<tr>
+        <td class="zs-nr-num">${i + 1}</td>
+        <td class="zs-nr-site">${esc(r.site_code)}</td>
+        <td>${esc(r.shop || '—')}</td>
+        <td>${esc(r.om || '—')}</td>
+        <td class="zs-nr-num">${Number(r.required_weeks) || 0}</td>
+        <td class="zs-nr-num ${missedCls}">${missed}</td>
+        <td class="zs-nr-num"><span class="zs-nr-muted">${Number(r.missed_full_weeks) || 0}</span> / ${Number(r.missed_partial_weeks) || 0}</td>
+        <td class="zs-nr-num">${fmtRate(r.reply_rate)}</td>
+        <td class="zs-nr-num">${Number(r.items_missed) || 0}</td>
+        <td class="zs-nr-num">${Number(r.streak) || 0}</td>
+        <td>${r.last_missed_week ? `${esc(r.last_missed_week)}<span class="zs-nr-sub">${esc(r.last_missed_date || '')}</span>` : '—'}${result ? `<span class="zs-nr-sub">${result}</span>` : ''}</td>
+        <td class="zs-nr-num">${openText}</td>
+      </tr>`;
+    }).join('');
+
+    const missedRows = rows.filter((r) => Number(r.missed_weeks) > 0).length;
+    setText('zsnr_note', `顯示 ${rows.length} 間（其中 ${missedRows} 間最少有 1 次沒回覆）。「完全／部分」＝完全沒回覆週次 / 有回覆但仍有未回覆 SKU 的週次。JPG 會匯出目前篩選的完整名單。`);
+  }
+
+  async function loadNoReplyStores() {
+    if (zsnrLoading) return;
+    const body = $('zsnr_body');
+    zsnrLoading = true;
+    setHtml('zsnr_error', '');
+    if (body && !zsnrReport) body.innerHTML = '<tr><td colspan="12" class="text-center text-secondary">載入中…</td></tr>';
+    try {
+      zsnrReport = await gFetch('/api/admin/zero-sales/no-reply-stores');
+      renderNoReplyStores();
+    } catch (err) {
+      setHtml('zsnr_error', `<div class="alert alert-danger">${esc(err.message)}</div>`);
+      if (body) body.innerHTML = `<tr><td colspan="12" class="text-center text-danger">${esc(err.message)}</td></tr>`;
+    } finally {
+      zsnrLoading = false;
+    }
+  }
+
+  async function downloadNoReplyExport() {
+    const btn = $('btn_zsnr_export_excel');
+    const qs = new URLSearchParams();
+    const q = ($('zsnr_q')?.value || '').trim();
+    const min = $('zsnr_min')?.value || '0';
+    if (q) qs.set('q', q);
+    qs.set('min_missed', min);
+    if (btn) { btn.disabled = true; btn.textContent = '匯出中…'; }
+    setHtml('zsnr_error', '');
+    try {
+      const response = await fetch(`/api/admin/zero-sales/no-reply-stores/export?${qs}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({ error: '匯出失敗' }));
+        throw new Error(data.error || '匯出失敗');
+      }
+      const blob = await response.blob();
+      const disp = response.headers.get('Content-Disposition') || '';
+      const match = disp.match(/filename="([^"]+)"/);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = match ? match[1] : 'Zero_Sales_No_Reply_By_Store.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setHtml('zsnr_error', '<div class="alert alert-success">已匯出 Excel（唯讀，不影響店舖回覆）。</div>');
+    } catch (err) {
+      setHtml('zsnr_error', `<div class="alert alert-danger">${esc(err.message)}</div>`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '匯出 Excel'; }
+    }
+  }
+
+  /** SVG → JPG（2 倍；長名單自動降比例，令最長邊不超過 8192px） */
+  async function svgToJpegBlob(svg, width, height) {
+    const ratio = Math.min(2, 8192 / Math.max(1, width), 8192 / Math.max(1, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('瀏覽器不支援 canvas，無法產生 JPG');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('SVG 轉換成圖片失敗'));
+        image.src = url;
+      });
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.95));
+    if (!blob) throw new Error('產生 JPG 失敗');
+    return blob;
+  }
+
+  async function downloadNoReplyJpg() {
+    const btn = $('btn_zsnr_export_jpg');
+    const svgApi = globalThis.ZsnrSvg;
+    if (!zsnrReport) {
+      setHtml('zsnr_error', '<div class="alert alert-danger">尚未載入統計，請稍後再試。</div>');
+      return;
+    }
+    if (!svgApi) {
+      setHtml('zsnr_error', '<div class="alert alert-danger">圖片匯出元件未載入，請重新整理頁面再試。</div>');
+      return;
+    }
+    const rows = zsnrFiltered();
+    if (!rows.length) {
+      setHtml('zsnr_error', '<div class="alert alert-danger">目前篩選沒有店舖，未能匯出。</div>');
+      return;
+    }
+    const report = zsnrReport;
+    const missedStores = rows.filter((r) => Number(r.missed_weeks) > 0).length;
+    const totalRequired = rows.reduce((sum, r) => sum + Number(r.required_weeks || 0), 0);
+    const missedTotal = rows.reduce((sum, r) => sum + Number(r.missed_weeks || 0), 0);
+    const fullTotal = rows.reduce((sum, r) => sum + Number(r.missed_full_weeks || 0), 0);
+    const top = rows.slice().sort((a, b) => Number(b.missed_weeks) - Number(a.missed_weeks))[0];
+    const range = report.first_week ? `${report.first_week} 至 ${report.last_week}` : '';
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+
+    if (btn) { btn.disabled = true; btn.textContent = '產生中…'; }
+    setHtml('zsnr_error', '');
+    try {
+      const built = svgApi.build(rows, {
+        subtitle: [
+          range,
+          `顯示 ${rows.length} 間店舖`,
+          report.open_batch ? `最新 ${report.open_batch.week_label} 未封存，不計次數` : '',
+        ].filter(Boolean).join(' · '),
+        stamp: `匯出 ${report.as_of || ''}`.trim(),
+        kpis: [
+          { value: rows.length, label: '店舖（目前篩選）', sub: `其中 ${missedStores} 間最少 1 次沒回覆` },
+          { value: totalRequired, label: '需回覆已封存週次', sub: '每店每週計 1 個' },
+          { value: missedTotal, label: '沒回覆合計（次）', sub: `完全沒回覆 ${fullTotal} 次` },
+          { value: top ? Number(top.missed_weeks) : 0, label: '最多同店沒回覆', sub: top ? `${top.site_code ?? ''} ${top.shop || ''}`.trim() : '—' },
+        ],
+      });
+      const blob = await svgToJpegBlob(built.svg, built.width, built.height);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `NDRF_各店沒回覆次數_${stamp}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setHtml('zsnr_error', `<div class="alert alert-success">已匯出 JPG（${built.width} × ${built.height} px，${rows.length} 間店舖）。</div>`);
+    } catch (err) {
+      setHtml('zsnr_error', `<div class="alert alert-danger">${esc(err.message || err)}</div>`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '匯出 JPG'; }
+    }
+  }
+
   function init() {
     if (!$('zs_batches_body')) return;
     $('btn_zs_upload').addEventListener('click', upload);
@@ -1265,6 +1508,24 @@
     if (repSkuExport) repSkuExport.addEventListener('click', () => downloadRepeatExport('skus'));
     const buyerBtn = $('btn_zs_buyer_followup_export');
     if (buyerBtn) buyerBtn.addEventListener('click', downloadBuyerFollowupExport);
+    // 各店沒回覆次數（全歷史）
+    const zsnrExcel = $('btn_zsnr_export_excel');
+    if (zsnrExcel) zsnrExcel.addEventListener('click', downloadNoReplyExport);
+    const zsnrJpg = $('btn_zsnr_export_jpg');
+    if (zsnrJpg) zsnrJpg.addEventListener('click', downloadNoReplyJpg);
+    const zsnrRefresh = $('btn_zsnr_refresh');
+    if (zsnrRefresh) zsnrRefresh.addEventListener('click', loadNoReplyStores);
+    const zsnrMin = $('zsnr_min');
+    if (zsnrMin) zsnrMin.addEventListener('change', renderNoReplyStores);
+    const zsnrSort = $('zsnr_sort');
+    if (zsnrSort) zsnrSort.addEventListener('change', renderNoReplyStores);
+    const zsnrQ = $('zsnr_q');
+    if (zsnrQ) {
+      zsnrQ.addEventListener('input', renderNoReplyStores);
+      zsnrQ.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); renderNoReplyStores(); }
+      });
+    }
     const repSkuLimit = $('zs_rep_sku_limit');
     if (repSkuLimit) repSkuLimit.addEventListener('change', loadRepeatSkus);
     const repSkuMin = $('zs_rep_sku_min');
@@ -1304,9 +1565,10 @@
       loadBatches();
       loadReasons();
       loadSummary();
+      loadNoReplyStores();
     };
     // 供頂部「立即更新」一併重新整理（重複上榜收起時不載入）
-    globalThis.__zsRefresh = () => { started = true; loadBatches(); loadReasons(); loadSummary(); refreshRepeatsIfOpen(); };
+    globalThis.__zsRefresh = () => { started = true; loadBatches(); loadReasons(); loadSummary(); loadNoReplyStores(); refreshRepeatsIfOpen(); };
     const anchor = $('zs_card') || $('zs_batches_body');
     if (!('IntersectionObserver' in window)) { start(); return; }
     const io = new IntersectionObserver((entries) => {

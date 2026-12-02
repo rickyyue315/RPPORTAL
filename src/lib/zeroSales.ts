@@ -876,3 +876,139 @@ function buildBuyerSheet(
   const widths = [26, 10, 10, 34, 24, 52];
   widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
 }
+
+/* ==================== 各店沒回覆次數匯出（全歷史） ==================== */
+
+export interface ZeroSalesNoReplyExportRow {
+  site_code: string;
+  shop: string;
+  om: string;
+  required_weeks: number;
+  missed_weeks: number;
+  missed_full_weeks: number;
+  missed_partial_weeks: number;
+  replied_weeks: number;
+  items_required: number;
+  items_missed: number;
+  reply_rate: number | null;
+  streak: number;
+  last_missed_week: string;
+  last_missed_date: string;
+  first_week: string;
+  last_week: string;
+  latest_result: 'missed' | 'replied' | 'none';
+  open_week: string;
+  open_pending: number;
+  open_total: number;
+}
+
+export interface ZeroSalesNoReplyExportMeta {
+  /** 全部派發批次的最早／最新週次（畫面標題用） */
+  firstWeek: string;
+  lastWeek: string;
+  generatedAt: string;
+  storeCount: number;
+  missedTotal: number;
+  /** 匯出時套用的篩選（寫入檔尾註解） */
+  minMissed?: number;
+  keyword?: string;
+  openWeek?: string;
+}
+
+/**
+ * 各店沒回覆次數（Excel）。
+ * 只列已封存且需要回覆的週次；「無須回覆」及未封存的最新一週不計次數，
+ * 後者在「本週待回覆 SKU」欄另示。
+ */
+export async function buildZeroSalesNoReplyExportBuffer(
+  rows: ZeroSalesNoReplyExportRow[],
+  meta: ZeroSalesNoReplyExportMeta,
+): Promise<Buffer> {
+  if (!rows.length) throw new Error('沒有符合條件的沒回覆統計可以匯出');
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('各店沒回覆次數');
+  const headerStyle: Partial<ExcelJS.Style> = {
+    font: { bold: true, color: { argb: 'FFFFFFFF' } },
+    fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4472C4' } },
+    alignment: { horizontal: 'center', vertical: 'middle', wrapText: true },
+  };
+  const headers = [
+    '排名', 'Site Code', '店舖', 'OM',
+    '派發週次（已封存）', '沒回覆次數', '完全沒回覆', '部分沒回覆', '已全部回覆週次',
+    '回覆率', '累計沒回覆 SKU', '累計派發 SKU',
+    '連續沒回覆', '最近沒回覆週次', '最近沒回覆日期',
+    '最新已封存結果', '本週待回覆 SKU', '覆蓋週次',
+  ];
+  sheet.addRow(headers);
+  headers.forEach((_, i) => { sheet.getCell(1, i + 1).style = headerStyle; });
+  sheet.getRow(1).height = 32;
+
+  const redFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFDE7E6' } };
+  const greenFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFE8F6EC' } };
+
+  rows.forEach((r, i) => {
+    const latestText = r.latest_result === 'missed'
+      ? '沒回覆'
+      : (r.latest_result === 'replied' ? '已回覆' : '—');
+    const row = sheet.addRow([
+      i + 1,
+      r.site_code,
+      r.shop,
+      r.om,
+      r.required_weeks,
+      r.missed_weeks,
+      r.missed_full_weeks,
+      r.missed_partial_weeks,
+      r.replied_weeks,
+      r.reply_rate == null ? '—' : r.reply_rate,
+      r.items_missed,
+      r.items_required,
+      r.streak,
+      r.last_missed_week,
+      r.last_missed_date,
+      latestText,
+      r.open_pending,
+      [r.first_week, r.last_week].filter(Boolean).join(' → '),
+    ]);
+    row.getCell(10).numFmt = '0.0%';
+
+    const missedCell = row.getCell(6);
+    if (r.missed_weeks >= 3) {
+      missedCell.fill = redFill;
+      missedCell.font = { bold: true, color: { argb: 'FF9C0006' } };
+    } else if (r.missed_weeks === 0 && r.required_weeks > 0) {
+      missedCell.fill = greenFill;
+      missedCell.font = { bold: true, color: { argb: 'FF0A5C36' } };
+    }
+    if (r.reply_rate != null) {
+      const rateCell = row.getCell(10);
+      if (r.reply_rate >= 1) rateCell.font = { color: { argb: 'FF0A5C36' } };
+      else if (r.reply_rate < 0.5) rateCell.font = { bold: true, color: { argb: 'FF9C0006' } };
+    }
+    if (r.open_pending > 0) {
+      row.getCell(17).font = { bold: true, color: { argb: 'FF9C0006' } };
+    }
+  });
+
+  const widths = [6, 12, 26, 12, 14, 12, 12, 12, 14, 10, 16, 16, 12, 16, 14, 14, 16, 22];
+  widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
+  if (rows.length) {
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: headers.length } };
+  }
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+  const rangeText = [meta.firstWeek, meta.lastWeek].filter(Boolean).join(' 至 ') || '—';
+  const noteLines = [
+    `統計範圍：${rangeText}（全部派發批次）；本表 ${meta.storeCount} 間店舖，沒回覆合計 ${meta.missedTotal} 次。`
+      + (meta.openWeek ? `最新一週（${meta.openWeek}）仍未封存，只計「本週待回覆 SKU」，不計次數。` : ''),
+    '「沒回覆次數」只計已封存且需要回覆的週次：該週封存時仍有未回覆 SKU 即計 1 次（部分或全部同樣 1 次）；「完全沒回覆」＝該週一條都無回，「部分沒回覆」＝該週有回覆但仍有未回覆 SKU。',
+    '「本週無須回覆」的週次不計次數、不計分母，亦不計連續紀錄。回覆率＝（累計派發 SKU − 累計沒回覆 SKU）÷ 累計派發 SKU；管理員代填或系統自動套用會令未回覆 SKU 減少，統計以最終狀態為準。',
+    `匯出時間：${meta.generatedAt}`
+      + (meta.minMissed ? `；篩選：最少 ${meta.minMissed} 次` : '')
+      + (meta.keyword ? `；關鍵字「${meta.keyword}」` : '') + '。',
+  ];
+  appendNoteBlock(sheet, rows.length + 3, noteLines, headers.length, 258);
+
+  applyDefaultFont(workbook);
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}

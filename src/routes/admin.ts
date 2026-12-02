@@ -140,6 +140,7 @@ import {
   buildZeroSalesExportBuffer,
   buildZeroSalesRepeatExportBuffer,
   buildZeroSalesBuyerFollowupExportBuffer,
+  buildZeroSalesNoReplyExportBuffer,
   generateZeroSalesTemplateWorkbook,
   parseZeroSalesWorkbook,
 } from '../lib/zeroSales.js';
@@ -155,6 +156,8 @@ import {
   listZeroSalesRepeatSkus,
   listZeroSalesBuyerFollowup,
   listZeroSalesPendingStores,
+  getZeroSalesNoReplyByStore,
+  filterZeroSalesNoReplyRows,
   deleteZeroSalesBatch,
   deleteZeroSalesBatchSite,
   deleteZeroSalesItem,
@@ -2995,6 +2998,59 @@ adminRouter.get(
     }
     const omFilter = om?.trim().slice(0, 100) || undefined;
     res.json({ stores: await listZeroSalesPendingStores({ batchId, om: omFilter }) });
+  }),
+);
+
+/** GET /api/admin/zero-sales/no-reply-stores — 各店沒回覆次數（全歷史，由第一次至最新，不設 52 週窗口） */
+adminRouter.get(
+  '/zero-sales/no-reply-stores',
+  requireAdmin,
+  adminActionLimiter,
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json(await getZeroSalesNoReplyByStore());
+  }),
+);
+
+/** GET /api/admin/zero-sales/no-reply-stores/export — 匯出各店沒回覆次數（Excel，跟隨畫面篩選） */
+adminRouter.get(
+  '/zero-sales/no-reply-stores/export',
+  requireAdmin,
+  excelExportLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { q, min_missed } = req.query as Record<string, string | undefined>;
+    const keyword = q?.trim().slice(0, 100) || '';
+    const minMissed = min_missed === undefined || min_missed === '' ? 0 : Number(min_missed);
+    if (!Number.isInteger(minMissed) || minMissed < 0 || minMissed > 999) {
+      res.status(400).json({ error: 'min_missed 須為 0 至 999 的整數' });
+      return;
+    }
+    const report = await getZeroSalesNoReplyByStore();
+    const rows = filterZeroSalesNoReplyRows(report.stores, { q: keyword, minMissed });
+    if (!rows.length) {
+      res.status(404).json({ error: '沒有符合條件的沒回覆統計可以匯出' });
+      return;
+    }
+    const buffer = await buildZeroSalesNoReplyExportBuffer(rows, {
+      firstWeek: report.first_week,
+      lastWeek: report.last_week,
+      generatedAt: report.as_of,
+      storeCount: rows.length,
+      missedTotal: rows.reduce((sum, r) => sum + r.missed_weeks, 0),
+      minMissed,
+      keyword,
+      openWeek: report.open_batch?.week_label ?? '',
+    });
+    const stamp = toHKDateString(new Date()).replace(/-/g, '');
+    await writeAuditEvent({
+      eventType: 'zero_sales_no_reply_store_export',
+      actorRole: 'admin',
+      actor: req.adminUsername,
+      ip: getClientIp(req),
+      metadata: { q: keyword || null, min_missed: minMissed, count: rows.length },
+    });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="Zero_Sales_No_Reply_By_Store_${stamp}.xlsx"`);
+    res.send(buffer);
   }),
 );
 

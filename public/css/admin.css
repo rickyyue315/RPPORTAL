@@ -333,6 +333,40 @@ body.drawer-open { overflow: hidden; }
 .zs-kpi-table tbody tr.zs-kpi-latest th.zs-kpi-scope { background: var(--surface-soft); }
 .zs-kpi-table tbody tr.zs-kpi-latest td { font-size: 19px; }
 
+/* ---------- 各店沒回覆次數（零銷售後台，全歷史） ---------- */
+#zs_noreply_card { scroll-margin-top: calc(var(--admin-nav-h, 64px) + 12px); }
+.zs-nr-kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+.zs-nr-kpi-item {
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.zs-nr-kpi-item .v {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.zs-nr-kpi-item .l { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.zs-nr-kpi-item .s { font-size: 11px; color: var(--faint); }
+.zs-nr-table { width: 100%; font-size: 13px; }
+.zs-nr-table thead th { white-space: nowrap; font-size: 12px; }
+.zs-nr-table thead th small { display: block; font-size: 11px; font-weight: 400; color: var(--faint); }
+.zs-nr-table td { white-space: nowrap; }
+.zs-nr-num { text-align: right; font-variant-numeric: tabular-nums; }
+.zs-nr-missed { font-weight: 800; color: var(--danger); }
+.zs-nr-missed--zero { font-weight: 700; color: #0a5c36; }
+.zs-nr-muted { color: var(--faint); }
+.zs-nr-site { font-family: Consolas, "Courier New", monospace; font-weight: 700; }
+.zs-nr-sub { display: block; font-size: 11px; color: var(--faint); }
+
 @media (max-width: 768px) {
   :root { --admin-drawer-w: 100vw; }
   .dl { grid-template-columns: 1fr; }

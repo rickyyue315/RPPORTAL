@@ -1363,7 +1363,9 @@
     }
   }
 
-  /** SVG → JPG（2 倍；長名單自動降比例，令最長邊不超過 8192px） */
+  /** SVG → JPG（2 倍；長名單自動降比例，令最長邊不超過 8192px）
+   *  注意：一律用 data: URL 載入，不可用 Blob URL —— 生產站 CSP 的 img-src
+   *  只有 'self' data: https://cdn.jsdelivr.net，沒有 blob:，會直接 onerror。 */
   async function svgToJpegBlob(svg, width, height) {
     const ratio = Math.min(2, 8192 / Math.max(1, width), 8192 / Math.max(1, height));
     const canvas = document.createElement('canvas');
@@ -1373,18 +1375,13 @@
     if (!ctx) throw new Error('瀏覽器不支援 canvas，無法產生 JPG');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-    try {
-      const img = await new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error('SVG 轉換成圖片失敗'));
-        image.src = url;
-      });
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('圖片轉換失敗（瀏覽器安全設定可能封鎖），請改用「匯出 Excel」'));
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    });
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.95));
     if (!blob) throw new Error('產生 JPG 失敗');
     return blob;

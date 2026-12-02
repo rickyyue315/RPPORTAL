@@ -419,6 +419,9 @@ describe('static asset freshness', () => {
     expect(script).toContain('/api/admin/zero-sales/no-reply-stores/export');
     expect(script).toContain('downloadNoReplyJpg');
     expect(script).toContain('svgToJpegBlob');
+    // 生產站 CSP 的 img-src 沒有 blob:（只有 'self' data: CDN），用 Blob URL 會令 JPG 匯出失敗
+    expect(script).toContain('data:image/svg+xml;charset=utf-8,');
+    expect(script).not.toContain('createObjectURL(new Blob');
     // 圖片用專用 SVG 繪製器（DOM→SVG 對 12 欄表格會疊字）
     expect(html).toContain('/js/zsnr-svg.js');
     const svgScript = readFileSync(path.join(root, 'public', 'js', 'zsnr-svg.js'), 'utf8');

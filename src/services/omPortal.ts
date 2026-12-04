@@ -619,10 +619,16 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       d_item_ratio: agg.hasDItem ? ratioOf(agg.dItemValue, agg.soh) : null,
       d_item_wow_delta_pt: null,
     }));
-  for (let i = 1; i < series.length; i += 1) {
-    series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
-    series[i]!.ovs_wow_delta_pt = deltaPt(series[i]!.ovs_carry_ratio, series[i - 1]!.ovs_carry_ratio);
-    series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, series[i - 1]!.d_item_ratio);
+  let prevOmDItem: number | null = null;
+  for (let i = 0; i < series.length; i += 1) {
+    if (i > 0) {
+      series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
+      series[i]!.ovs_wow_delta_pt = deltaPt(series[i]!.ovs_carry_ratio, series[i - 1]!.ovs_carry_ratio);
+    }
+    if (series[i]!.d_item_ratio !== null) {
+      series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, prevOmDItem);
+      prevOmDItem = series[i]!.d_item_ratio;
+    }
   }
 
   const company = await getShopStockSummary();
@@ -696,9 +702,17 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     const latestDItemValue = latest.has_d_item ? num(latest.d_item_value) : null;
     const latestDItemTurnday = latest.has_d_item ? payloadNum(latest.d_item_turnday_text) : null;
     const latestDItemRatio = latest.has_d_item ? ratioOf(latest.d_item_value, latest.shop_stock_value_cm) : null;
-    const prevDItemRatio = previous && previous.has_d_item
-      ? ratioOf(previous.d_item_value, previous.shop_stock_value_cm)
-      : null;
+    let prevDItemRatio: number | null = null;
+    for (let i = list.length - 2; i >= 0; i -= 1) {
+      const candidate = list[i]!;
+      if (candidate.has_d_item) {
+        const rVal = ratioOf(candidate.d_item_value, candidate.shop_stock_value_cm);
+        if (rVal !== null) {
+          prevDItemRatio = rVal;
+          break;
+        }
+      }
+    }
     return {
       site_code: store.site_code,
       shop: store.shop,
@@ -749,10 +763,16 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
           d_item_wow_delta_pt: null,
         };
       });
-    for (let i = 1; i < selectedSeries.length; i += 1) {
-      selectedSeries[i]!.wow_delta_pt = deltaPt(selectedSeries[i]!.ratio, selectedSeries[i - 1]!.ratio);
-      selectedSeries[i]!.ovs_wow_delta_pt = deltaPt(selectedSeries[i]!.ovs_carry_ratio, selectedSeries[i - 1]!.ovs_carry_ratio);
-      selectedSeries[i]!.d_item_wow_delta_pt = deltaPt(selectedSeries[i]!.d_item_ratio, selectedSeries[i - 1]!.d_item_ratio);
+    let prevSelectedDItem: number | null = null;
+    for (let i = 0; i < selectedSeries.length; i += 1) {
+      if (i > 0) {
+        selectedSeries[i]!.wow_delta_pt = deltaPt(selectedSeries[i]!.ratio, selectedSeries[i - 1]!.ratio);
+        selectedSeries[i]!.ovs_wow_delta_pt = deltaPt(selectedSeries[i]!.ovs_carry_ratio, selectedSeries[i - 1]!.ovs_carry_ratio);
+      }
+      if (selectedSeries[i]!.d_item_ratio !== null) {
+        selectedSeries[i]!.d_item_wow_delta_pt = deltaPt(selectedSeries[i]!.d_item_ratio, prevSelectedDItem);
+        prevSelectedDItem = selectedSeries[i]!.d_item_ratio;
+      }
     }
     const lastSelected = selectedSeries[selectedSeries.length - 1];
     const selectedCompanyRatio = lastSelected ? companyByDate.get(lastSelected.report_date) ?? null : null;

@@ -908,14 +908,21 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
   });
 
   // WoW = 對上一個 report_date 的百分點差（不是上一筆插入時間）
-  for (let i = 1; i < points.length; i += 1) {
+  // D item 可能是月結才上載，中間夾著沒有 D item 的週更期數，因此比對「上一期有 D item 資料」的期別
+  let prevDItemRatio: number | null = null;
+  for (let i = 0; i < points.length; i += 1) {
     const current = points[i]!;
-    const previous = points[i - 1]!;
-    current.wow_delta_pt = deltaPt(current.ratio, previous.ratio);
-    current.d_item_wow_delta_pt = deltaPt(current.d_item_ratio, previous.d_item_ratio);
-    current.rf_sku_delta = current.total_rf_sku !== null && previous.total_rf_sku !== null
-      ? current.total_rf_sku - previous.total_rf_sku
-      : null;
+    if (i > 0) {
+      const previous = points[i - 1]!;
+      current.wow_delta_pt = deltaPt(current.ratio, previous.ratio);
+      current.rf_sku_delta = current.total_rf_sku !== null && previous.total_rf_sku !== null
+        ? current.total_rf_sku - previous.total_rf_sku
+        : null;
+    }
+    if (current.d_item_ratio !== null) {
+      current.d_item_wow_delta_pt = deltaPt(current.d_item_ratio, prevDItemRatio);
+      prevDItemRatio = current.d_item_ratio;
+    }
   }
   return points;
 }
@@ -1266,7 +1273,7 @@ export async function getShopStockSummary(
     total_d_item_value: latest.total_d_item_value,
     d_item_turnday: latest.d_item_turnday,
     d_item_ratio: latest.d_item_ratio,
-    d_item_wow_delta_pt: deltaPt(latest.d_item_ratio, previous?.d_item_ratio ?? null),
+    d_item_wow_delta_pt: latest.d_item_wow_delta_pt,
     ratio: latest.ratio,
     ratio_over2: latest.ratio_over2,
     ratio_total: latest.ratio_total,
@@ -1364,6 +1371,20 @@ async function previousReportDate(reportDate: string): Promise<string | null> {
   return r.rows[0] ? toDateOnly(r.rows[0].report_date) : null;
 }
 
+/** 取某一期之前最近一期「同時有 D item 與 90日0銷售」的報表日期（D item 可能只上月結，中間夾著週更） */
+async function previousDItemReportDate(reportDate: string): Promise<string | null> {
+  const r = await query<{ report_date: string }>(
+    `SELECT b.report_date::text AS report_date
+       FROM shop_stock_batches b
+       JOIN shop_stock_batches p
+         ON p.report_date = b.report_date AND p.data_category = 'p90d_0sales'
+      WHERE b.data_category = 'd_item' AND b.report_date < $1::date
+      ORDER BY b.report_date DESC LIMIT 1`,
+    [reportDate],
+  );
+  return r.rows[0] ? toDateOnly(r.rows[0].report_date) : null;
+}
+
 async function loadWeekSnapshots(reportDate: string): Promise<{
   rows: ShopStockSnapshotRow[];
   hasDItem: boolean;
@@ -1449,10 +1470,16 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
   const batchRow = batch.rows[0];
   if (!batchRow) return null;
 
-  const prevDate = await previousReportDate(reportDate);
-  const [currentLoaded, prevLoaded, firstSeenBySite, effectiveOm] = await Promise.all([
+  const [prevDate, prevDItemDate] = await Promise.all([
+    previousReportDate(reportDate),
+    previousDItemReportDate(reportDate),
+  ]);
+  const [currentLoaded, prevLoaded, prevDItemLoaded, firstSeenBySite, effectiveOm] = await Promise.all([
     loadWeekSnapshots(reportDate),
     prevDate ? loadWeekSnapshots(prevDate) : Promise.resolve({ rows: [] as ShopStockSnapshotRow[], hasDItem: false, dItemTurnday: null }),
+    prevDItemDate && prevDItemDate !== prevDate
+      ? loadWeekSnapshots(prevDItemDate)
+      : Promise.resolve(null),
     loadFirstSeen(reportDate),
     getEffectiveOmBySite(),
   ]);
@@ -1460,15 +1487,19 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
   const hasDItem = currentLoaded.hasDItem;
   const prevSnapshots = prevLoaded.rows;
   const prevBySite = new Map(prevSnapshots.map((row) => [row.site_code, row]));
+  const prevDItemBySite = prevDItemLoaded
+    ? new Map(prevDItemLoaded.rows.map((row) => [row.site_code, row]))
+    : prevBySite;
   const thisDate = toDateOnly(batchRow.report_date);
 
   const rows: ShopStockWeekRow[] = snapshots
     .map((row) => {
       const prev = prevBySite.get(row.site_code);
+      const prevDItemRow = prevDItemBySite.get(row.site_code);
       const delta = deltaPt(row.ratio, prev?.ratio ?? null);
       const prevOvsCarry = prev?.ovs_carry_ratio ?? null;
       const ovsCarryDelta = deltaPt(row.ovs_carry_ratio, prevOvsCarry);
-      const prevDItem = prev?.d_item_ratio ?? null;
+      const prevDItem = prevDItemRow?.d_item_ratio ?? null;
       const dItemDelta = deltaPt(row.d_item_ratio, prevDItem);
       const prevRf = prev?.rf_sku_count ?? null;
       const rfDelta = row.rf_sku_count !== null && prevRf !== null
@@ -1698,9 +1729,15 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
       d_item_wow_delta_pt: null,
     };
   });
-  for (let i = 1; i < series.length; i += 1) {
-    series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
-    series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, series[i - 1]!.d_item_ratio);
+  let prevStoreDItem: number | null = null;
+  for (let i = 0; i < series.length; i += 1) {
+    if (i > 0) {
+      series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
+    }
+    if (series[i]!.d_item_ratio !== null) {
+      series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, prevStoreDItem);
+      prevStoreDItem = series[i]!.d_item_ratio;
+    }
   }
 
   const companySeries = await loadCompanySeries();
@@ -1750,9 +1787,7 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     d_item_turnday: latestRow.d_item_turnday,
     company_d_item_turnday: companyDItemTurnday,
     d_item_ratio: latestRow.d_item_ratio,
-    d_item_wow_delta_pt: series[series.length - 2]
-      ? deltaPt(latestRow.d_item_ratio, series[series.length - 2]!.d_item_ratio)
-      : null,
+    d_item_wow_delta_pt: series[series.length - 1]?.d_item_wow_delta_pt ?? null,
     company_d_item_ratio: companyDItemRatio,
     d_item_delta_vs_company_pt: deltaPt(latestRow.d_item_ratio, companyDItemRatio),
   };

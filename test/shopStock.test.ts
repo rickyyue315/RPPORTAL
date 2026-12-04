@@ -1492,6 +1492,58 @@ describe.skipIf(!config.adminPassword)('shopStock admin routes (logged in)', () 
     const mtdBook = new ExcelJS.Workbook();
     await mtdBook.xlsx.load(mtdRes.body as never);
     expect(mtdBook.getWorksheet('MTD 排行榜')!.getRow(1).getCell(16).value).toBe('D item 佔比');
+
+    // 中間夾住未上載 D item 的週更期（2026-11-01），再到 2026-11-30 上載 D item：
+    // 與上期（d_item_delta_pt / d_item_wow_delta_pt）應比對 2026-10-25（上一期有 D item），唔會變 null
+    const novMainBuf = await buildNonStandardXlsx([
+      makeRow({ Shop: 'HA02 - 駱克', 'Site Code': 'HA02', 'Shop Stock Value (CM)': 1000000 }),
+      makeRow({ Shop: 'HD09 - 新威尼斯人', 'Site Code': 'HD09', 'Shop Stock Value (CM)': 3000000 }),
+      totalRow(4000000, 100000),
+    ]);
+    await request(app)
+      .post('/api/admin/stock/batches')
+      .set('Cookie', session.cookie)
+      .set('x-csrf-token', session.csrf)
+      .field('report_date', '2026-11-30')
+      .field('report_kind', 'month_end')
+      .field('data_category', 'p90d_0sales')
+      .attach('file', novMainBuf, {
+        filename: 'By Shop_30Nov2026.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+    const novDItemBuf = await buildNonStandardXlsx([
+      makeRow({ Shop: 'HA02 - 駱克', 'Site Code': 'HA02', 'Shop Stock Value (CM)': 250000 }), // 25% vs 20% = +5.00pt
+      makeRow({ Shop: 'HD09 - 新威尼斯人', 'Site Code': 'HD09', 'Shop Stock Value (CM)': 360000 }), // 12% vs 15% = -3.00pt
+      totalRow(610000, 10000),
+    ]);
+    await request(app)
+      .post('/api/admin/stock/batches')
+      .set('Cookie', session.cookie)
+      .set('x-csrf-token', session.csrf)
+      .field('report_date', '2026-11-30')
+      .field('report_kind', 'month_end')
+      .field('data_category', 'd_item')
+      .attach('file', novDItemBuf, {
+        filename: 'By Shop_DItem_30Nov2026.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+
+    const novWeek = await request(app)
+      .get('/api/admin/stock/weeks/2026-11-30')
+      .set('Cookie', session.cookie);
+    expect(novWeek.status).toBe(200);
+    const novHa02 = novWeek.body.rows.find((r: { site_code: string }) => r.site_code === 'HA02');
+    const novHd09 = novWeek.body.rows.find((r: { site_code: string }) => r.site_code === 'HD09');
+    expect(novHa02.d_item_delta_pt).toBeCloseTo(5, 4);
+    expect(novHd09.d_item_delta_pt).toBeCloseTo(-3, 4);
+
+    const novSum = await request(app)
+      .get('/api/admin/stock/summary')
+      .set('Cookie', session.cookie);
+    expect(novSum.status).toBe(200);
+    const novPt = novSum.body.series.find((p: { report_date: string }) => p.report_date === '2026-11-30');
+    // (610000/4000000 - 650000/4000000) * 100 = -1.00pt
+    expect(novPt.d_item_wow_delta_pt).toBeCloseTo(-1, 4);
   });
 });
 

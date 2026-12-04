@@ -30,6 +30,7 @@ export async function getEffectiveOmBySite(): Promise<Map<string, EffectiveOmInf
               BTRIM(s.om) AS om
          FROM shop_stock_snapshots s
          JOIN shop_stock_batches b ON b.id = s.batch_id
+        WHERE b.data_category = 'p90d_0sales'
         ORDER BY s.site_code, b.created_at DESC, b.report_date DESC, b.id DESC`,
     ),
   ]);

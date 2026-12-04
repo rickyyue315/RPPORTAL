@@ -65,9 +65,14 @@ const DETAIL_HEADERS = [
   'RF 資料店數',
   'RF SKU 較上期',
   '不良存貨SKU÷SKU Carry',
+  'D item 存貨值',
+  'D item 佔比',
+  'D item 較上期（pp）',
+  'D item Shop Stock Qty (CM)',
+  'D item Shop Turnday (90D COGS)',
 ] as const;
 
-const DETAIL_WIDTHS = [12, 12, 10, 8, 12, 18, 22, 14, 16, 20, 14, 20, 14, 14, 14, 12, 16, 16];
+const DETAIL_WIDTHS = [12, 12, 10, 8, 12, 18, 22, 14, 16, 20, 14, 20, 14, 14, 14, 12, 16, 16, 18, 14, 16, 20, 22];
 
 /** 1-based 欄位的數字格式（比率存小數，交由 Excel 顯示成百分比） */
 const DETAIL_FORMATS: Record<number, string> = {
@@ -86,6 +91,11 @@ const DETAIL_FORMATS: Record<number, string> = {
   16: '#,##0',
   17: '+0;-0;0',
   18: '0.0%',
+  19: '#,##0',
+  20: '0.0%',
+  21: '+0.00;-0.00;0.00',
+  22: '#,##0',
+  23: '#,##0',
 };
 
 function styleHeaderRow(sheet: ExcelJS.Worksheet, columns: number): void {
@@ -136,6 +146,11 @@ export async function buildShopStockTrendBuffer(input: ShopStockTrendExportInput
       row.rf_store_count,
       row.rf_sku_delta,
       row.ovs_carry_ratio,
+      row.total_d_item_value ?? null,
+      row.d_item_ratio ?? null,
+      row.d_item_wow_delta_pt ?? null,
+      row.total_d_item_qty ?? null,
+      row.d_item_turnday ?? null,
     ]);
   }
 
@@ -156,17 +171,19 @@ export async function buildShopStockTrendBuffer(input: ShopStockTrendExportInput
     };
   }
 
-  /* ---------- 2. PPT 圖表用（只有兩欄，插入折線圖即可） ---------- */
+  /* ---------- 2. PPT 圖表用（期別 + 不良存貨佔比 + D item 佔比，插入折線圖即可） ---------- */
   const chartSheet = workbook.addWorksheet('PPT 圖表用');
-  chartSheet.addRow(['期別', '不良存貨佔比']);
-  styleHeaderRow(chartSheet, 2);
+  chartSheet.addRow(['期別', '不良存貨佔比', 'D item 佔比']);
+  styleHeaderRow(chartSheet, 3);
   for (const row of input.rows) {
-    chartSheet.addRow([row.report_date, row.ratio]);
+    chartSheet.addRow([row.report_date, row.ratio, row.d_item_ratio ?? null]);
   }
   chartSheet.getColumn(1).width = 14;
   chartSheet.getColumn(1).numFmt = '@';
   chartSheet.getColumn(2).width = 18;
   chartSheet.getColumn(2).numFmt = '0.0%';
+  chartSheet.getColumn(3).width = 18;
+  chartSheet.getColumn(3).numFmt = '0.0%';
   chartSheet.views = [{ state: 'frozen', ySplit: 1 }];
 
   /* ---------- 3. 匯出說明（口徑 + 範圍） ---------- */
@@ -217,6 +234,8 @@ export const SHOP_STOCK_WEEK_SORTS = [
   'ratio_desc',
   'ratio_asc',
   'ovscarry_desc',
+  'ditem_desc',
+  'ditem_turnday_desc',
   'rf_desc',
   'rf_delta_desc',
   'excess_desc',
@@ -277,6 +296,8 @@ export function filterAndSortWeekRows(
       case 'rf_desc': return r.rf_sku_count;
       case 'rf_delta_desc': return r.rf_sku_delta;
       case 'ovscarry_desc': return r.ovs_carry_ratio;
+      case 'ditem_desc': return r.d_item_ratio;
+      case 'ditem_turnday_desc': return r.d_item_turnday;
       default: return r.ratio;
     }
   };
@@ -305,9 +326,14 @@ const WEEK_DETAIL_HEADERS = [
   '不良存貨佔比',
   '不良存貨佔比 WoW（pp）',
   '狀態',
+  'D item 存貨值',
+  'D item 佔比',
+  'D item 佔比 WoW（pp）',
+  'D item Shop Stock Qty (CM)',
+  'D item Shop Turnday (90D COGS)',
 ] as const;
 
-const WEEK_DETAIL_WIDTHS = [7, 10, 22, 12, 14, 12, 12, 20, 16, 16, 14, 20, 12];
+const WEEK_DETAIL_WIDTHS = [7, 10, 22, 12, 14, 12, 12, 20, 16, 16, 14, 20, 12, 16, 14, 20, 20, 22];
 
 const WEEK_DETAIL_FORMATS: Record<number, string> = {
   1: '0',
@@ -318,6 +344,11 @@ const WEEK_DETAIL_FORMATS: Record<number, string> = {
   10: '#,##0',
   11: '0.0%',
   12: '+0.00;-0.00;0.00',
+  14: '#,##0',
+  15: '0.0%',
+  16: '+0.00;-0.00;0.00',
+  17: '#,##0',
+  18: '#,##0',
 };
 
 export interface ShopStockWeekExportInput {
@@ -353,6 +384,11 @@ export async function buildShopStockWeekBuffer(input: ShopStockWeekExportInput):
       row.ratio,
       row.wow_delta_pt,
       row.is_new ? (row.new_reason === 'new_store' ? '新店' : '上期無數據') : '',
+      row.d_item_value ?? null,
+      row.d_item_ratio ?? null,
+      row.d_item_delta_pt ?? null,
+      row.d_item_qty ?? null,
+      row.d_item_turnday ?? null,
     ]);
   }
 
@@ -375,6 +411,8 @@ export async function buildShopStockWeekBuffer(input: ShopStockWeekExportInput):
     ratio_desc: '不良存貨佔比 高→低',
     ratio_asc: '不良存貨佔比 低→高',
     ovscarry_desc: '不良存貨 SKU ÷ 店內貨品 高→低',
+    ditem_desc: 'D item 佔比 高→低',
+    ditem_turnday_desc: 'D item Turnday 高→低',
     rf_desc: 'RF SKU 高→低',
     rf_delta_desc: 'RF 較上期增加最多',
     excess_desc: '不良存貨值 高→低',
@@ -416,7 +454,7 @@ export async function buildShopStockWeekBuffer(input: ShopStockWeekExportInput):
 // 當月 MTD 排行榜（Excel 匯出全部符合篩選店舖，兩個口徑並列）
 // ===========================================================================
 
-export type ShopStockMtdMetric = 'sku' | 'value';
+export type ShopStockMtdMetric = 'sku' | 'value' | 'd_item';
 export type ShopStockMtdNature = '' | 'local' | 'mix' | 'tourist';
 
 export interface ShopStockMtdRankingExportFilters {
@@ -431,7 +469,11 @@ export function normalizeMtdRankingExportFilters(input: {
   om?: string;
   nature?: string;
 }): ShopStockMtdRankingExportFilters {
-  const metric: ShopStockMtdMetric = input.metric === 'value' ? 'value' : 'sku';
+  const metric: ShopStockMtdMetric = input.metric === 'value'
+    ? 'value'
+    : input.metric === 'd_item'
+      ? 'd_item'
+      : 'sku';
   const nature = ['local', 'mix', 'tourist'].includes(String(input.nature ?? ''))
     ? (String(input.nature) as ShopStockMtdNature)
     : '';
@@ -461,6 +503,11 @@ const MTD_METRIC_DEFS = {
     pick: (row: ShopStockWeekRow): number | null => row.ratio,
     delta: (row: ShopStockWeekRow): number | null => row.wow_delta_pt,
   },
+  d_item: {
+    key: 'd_item' as const,
+    pick: (row: ShopStockWeekRow): number | null => row.d_item_ratio,
+    delta: (row: ShopStockWeekRow): number | null => row.d_item_delta_pt,
+  },
 } as const;
 
 const MTD_RANK_HEADERS = [
@@ -479,9 +526,14 @@ const MTD_RANK_HEADERS = [
   '店舖存貨值',
   '與上期（現行口徑，pp）',
   '狀態',
+  'D item 佔比',
+  'D item 名次',
+  'D item 存貨值',
+  'D item Shop Stock Qty (CM)',
+  'D item Shop Turnday (90D COGS)',
 ] as const;
 
-const MTD_RANK_WIDTHS = [14, 10, 24, 12, 14, 14, 12, 12, 12, 16, 14, 16, 16, 20, 24];
+const MTD_RANK_WIDTHS = [14, 10, 24, 12, 14, 14, 12, 12, 12, 16, 14, 16, 16, 20, 24, 14, 12, 16, 20, 22];
 
 const MTD_RANK_FORMATS: Record<number, string> = {
   1: '0',
@@ -494,6 +546,11 @@ const MTD_RANK_FORMATS: Record<number, string> = {
   12: '#,##0',
   13: '#,##0',
   14: '+0.00;-0.00;0.00',
+  16: '0.00%',
+  17: '0',
+  18: '#,##0',
+  19: '#,##0',
+  20: '#,##0',
 };
 
 export interface ShopStockMtdRankingExportInput {
@@ -546,7 +603,12 @@ export async function buildShopStockMtdRankingBuffer(
 
   const skuRanks = assignRanks(MTD_METRIC_DEFS.sku);
   const valueRanks = assignRanks(MTD_METRIC_DEFS.value);
-  const currentRanks = input.filters.metric === 'sku' ? skuRanks : valueRanks;
+  const dItemRanks = assignRanks(MTD_METRIC_DEFS.d_item);
+  const currentRanks = input.filters.metric === 'sku'
+    ? skuRanks
+    : input.filters.metric === 'd_item'
+      ? dItemRanks
+      : valueRanks;
   const ranked = rankScope
     .filter((row) => current.pick(row) !== null)
     .sort((a, b) => ((current.pick(b) ?? 0) - (current.pick(a) ?? 0) || bySite(a, b)));
@@ -581,6 +643,11 @@ export async function buildShopStockMtdRankingBuffer(
       row.shop_stock_value,
       current.delta(row),
       status,
+      row.d_item_ratio ?? null,
+      dItemRanks.get(row) ?? null,
+      row.d_item_value ?? null,
+      row.d_item_qty ?? null,
+      row.d_item_turnday ?? null,
     ]);
   }
 
@@ -604,7 +671,9 @@ export async function buildShopStockMtdRankingBuffer(
   styleHeaderRow(info, 2);
   const metricLabel = input.filters.metric === 'sku'
     ? '不良 SKU 佔比（Σ不良 SKU ÷ ΣSKU Carry）'
-    : '不良存貨值佔比（Σ不良存貨值 ÷ Σ存貨值）';
+    : input.filters.metric === 'd_item'
+      ? 'D item 佔比（ΣD item 存貨值 ÷ Σ全店存貨值）'
+      : '不良存貨值佔比（Σ不良存貨值 ÷ Σ存貨值）';
   const natureLabels: Record<ShopStockMtdNature, string> = {
     '': '全部',
     local: '民生區（Local / Non Tourist）',
@@ -844,6 +913,9 @@ const STORE_TREND_HEADERS = [
   '不良存貨 SKU ÷ 店內貨品',
   '全公司加權佔比',
   '與全公司差距（pp）',
+  'D item 佔比',
+  '全公司 D item 佔比',
+  'D item Shop Turnday (90D COGS)',
 ] as const;
 
 const STORE_TREND_FORMATS: Record<number, string> = {
@@ -852,9 +924,12 @@ const STORE_TREND_FORMATS: Record<number, string> = {
   5: '0.0%',
   6: '0.0%',
   7: '+0.00;-0.00;0.00',
+  8: '0.0%',
+  9: '0.0%',
+  10: '#,##0',
 };
 
-const STORE_TREND_WIDTHS = [14, 12, 14, 14, 22, 18, 18];
+const STORE_TREND_WIDTHS = [14, 12, 14, 14, 22, 18, 18, 14, 18, 22];
 
 export interface ShopStockStoreExportInput {
   view: ShopStockStoreView;
@@ -868,14 +943,16 @@ export async function buildShopStockStoreBuffer(input: ShopStockStoreExportInput
   workbook.created = new Date();
 
   const companyByDate = new Map(input.view.company_series.map((p) => [p.report_date, p.ratio]));
+  const companyDItemByDate = new Map(input.view.company_series.map((p) => [p.report_date, p.d_item_ratio ?? null]));
   const sheet = workbook.addWorksheet('本店走勢');
   sheet.addRow([...STORE_TREND_HEADERS]);
   styleHeaderRow(sheet, STORE_TREND_HEADERS.length);
 
   for (const row of input.view.series) {
     const companyRatio = companyByDate.get(row.report_date) ?? null;
+    const companyDItemRatio = companyDItemByDate.get(row.report_date) ?? null;
     const gap = row.ratio !== null && companyRatio !== null ? (row.ratio - companyRatio) * 100 : null;
-    // ⚠️ 故意唔寫入 shop_stock_value_cm / excess_value_0sale：金額唔可以外流
+    // ⚠️ 故意唔寫入 shop_stock_value_cm / excess_value_0sale / d_item_value：金額唔可以外流
     sheet.addRow([
       row.report_date,
       deriveWeekLabel(row.report_date),
@@ -884,6 +961,9 @@ export async function buildShopStockStoreBuffer(input: ShopStockStoreExportInput
       row.ovs_carry_ratio,
       companyRatio,
       gap,
+      row.d_item_ratio ?? null,
+      companyDItemRatio,
+      row.d_item_turnday ?? null,
     ]);
   }
   STORE_TREND_WIDTHS.forEach((width, index) => {

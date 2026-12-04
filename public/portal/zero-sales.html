@@ -104,12 +104,16 @@
 
       <div class="card dash-card" id="dash_chart_card">
         <div class="dash-card-head">
-          <h3>每週不良存貨佔比</h3>
+          <h3 id="dash_chart_title">每週不良存貨佔比</h3>
           <div class="dash-head-tools">
             <span class="hint" id="dash_chart_period"></span>
             <span id="dash_chart_export" class="chart-export-host"></span>
             <button class="btn ghost btn-sm" id="btn_stock_export" type="button">匯出 Excel</button>
           </div>
+        </div>
+        <div class="om-metric-switch" id="dash_chart_metric" role="group" aria-label="走勢口徑" style="margin-bottom:10px">
+          <button class="om-metric-btn is-active" type="button" data-dash-metric="ratio" aria-pressed="true">每週不良存貨佔比</button>
+          <button class="om-metric-btn" type="button" data-dash-metric="d_item" aria-pressed="false">每週 D item 佔比</button>
         </div>
         <p class="hint" id="dash_export_result"></p>
         <div class="dash-legend" id="dash_legend">

@@ -611,6 +611,7 @@ describe('shopStock service', () => {
     expect(second.replacedBatch).toEqual({
       id: first.batch.id,
       reportDate: '2026-11-08',
+      dataCategory: 'p90d_0sales',
       rowCount: 2,
       contentHash: first.batch.content_hash,
     });
@@ -1391,6 +1392,106 @@ describe.skipIf(!config.adminPassword)('shopStock admin routes (logged in)', () 
       .get('/api/admin/stock/rf/export?months=99')
       .set('Cookie', session.cookie);
     expect(res.status).toBe(400);
+  });
+
+  it('uploads a d_item batch on the same report_date without overwriting p90d_0sales and computes D item ratio', async () => {
+    // 2026-10-25 已有 FIXTURE_MAIN：HA02 SOH=1,000,000、HD09 SOH=3,000,000、HC71 SOH=0（合計 4,000,000）
+    const dItemBuf = await buildNonStandardXlsx([
+      makeRow({
+        Shop: 'HA02 - 駱克',
+        'Site Code': 'HA02',
+        'Shop Stock Qty (CM)': 5000,
+        'Shop Stock Value (CM)': 200000, // 200,000 / 1,000,000 = 20%
+        'Shop Turnday (90D COGS)': 100, // daily COGS = 2,000
+      }),
+      makeRow({
+        Shop: 'HD09 - 新威尼斯人',
+        'Site Code': 'HD09',
+        'Shop Stock Qty (CM)': 9000,
+        'Shop Stock Value (CM)': 450000, // 450,000 / 3,000,000 = 15%
+        'Shop Turnday (90D COGS)': 150, // daily COGS = 3,000
+      }),
+      totalRow(650000, 10000),
+      BLANK_ROW,
+      FOOTER_ROW,
+    ]);
+    const res = await request(app)
+      .post('/api/admin/stock/batches')
+      .set('Cookie', session.cookie)
+      .set('x-csrf-token', session.csrf)
+      .field('report_date', '2026-10-25')
+      .field('report_kind', 'weekly')
+      .field('data_category', 'd_item')
+      .field('note', 'D item test')
+      .attach('file', dItemBuf, {
+        filename: 'By Shop_DItem_25Oct2026.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.batch.data_category).toBe('d_item');
+    expect(res.body.replaced).toBe(false);
+
+    // 非法 data_category 應回 400
+    const bad = await request(app)
+      .post('/api/admin/stock/batches')
+      .set('Cookie', session.cookie)
+      .set('x-csrf-token', session.csrf)
+      .field('report_date', '2026-10-25')
+      .field('data_category', 'invalid_cat')
+      .attach('file', dItemBuf, {
+        filename: 'bad.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+    expect(bad.status).toBe(400);
+
+    // Summary：2026-10-25 有 D item（weighted ratio = 650000 / 4000000 = 0.1625；weighted turnday = 650000 / (2000+3000) = 130）
+    const sumRes = await request(app)
+      .get('/api/admin/stock/summary')
+      .set('Cookie', session.cookie);
+    expect(sumRes.status).toBe(200);
+    const pt = sumRes.body.series.find((p: { report_date: string }) => p.report_date === '2026-10-25');
+    expect(pt.has_d_item).toBe(true);
+    expect(pt.total_d_item_qty).toBeCloseTo(14000, 6);
+    expect(pt.total_d_item_value).toBeCloseTo(650000, 6);
+    expect(pt.d_item_turnday).toBeCloseTo(130, 6);
+    expect(pt.d_item_ratio).toBeCloseTo(650000 / 4000000, 6);
+
+    // Week detail：各店 D item 件數、存貨值、佔比及 Turnday 正確，且不影響原本不良存貨值
+    const weekRes = await request(app)
+      .get('/api/admin/stock/weeks/2026-10-25')
+      .set('Cookie', session.cookie);
+    expect(weekRes.status).toBe(200);
+    expect(weekRes.body.totals.has_d_item).toBe(true);
+    expect(weekRes.body.totals.total_d_item_qty).toBeCloseTo(14000, 6);
+    expect(weekRes.body.totals.total_d_item_value).toBeCloseTo(650000, 6);
+    expect(weekRes.body.totals.d_item_turnday).toBeCloseTo(130, 6);
+    const ha02 = weekRes.body.rows.find((r: { site_code: string }) => r.site_code === 'HA02');
+    const hd09 = weekRes.body.rows.find((r: { site_code: string }) => r.site_code === 'HD09');
+    expect(ha02.d_item_qty).toBeCloseTo(5000, 6);
+    expect(ha02.d_item_value).toBeCloseTo(200000, 6);
+    expect(ha02.d_item_ratio).toBeCloseTo(0.2, 6);
+    expect(ha02.d_item_turnday).toBeCloseTo(100, 6);
+    expect(hd09.d_item_qty).toBeCloseTo(9000, 6);
+    expect(hd09.d_item_value).toBeCloseTo(450000, 6);
+    expect(hd09.d_item_ratio).toBeCloseTo(0.15, 6);
+    expect(hd09.d_item_turnday).toBeCloseTo(150, 6);
+
+    // Store summary：HA02 看到自己的 D item 佔比 20%、件數 5000、Turnday 100
+    const storeRes = await request(app)
+      .get('/api/admin/stock/stores/HA02/summary')
+      .set('Cookie', session.cookie);
+    expect(storeRes.status).toBe(200);
+    const storePt = storeRes.body.series.find((p: { report_date: string }) => p.report_date === '2026-10-25');
+    expect(storePt.d_item_qty).toBeCloseTo(5000, 6);
+    expect(storePt.d_item_ratio).toBeCloseTo(0.2, 6);
+    expect(storePt.d_item_turnday).toBeCloseTo(100, 6);
+
+    // MTD ranking export 支援 metric=d_item
+    const mtdRes = await getBinary('/api/admin/stock/mtd/export?report_date=2026-10-25&metric=d_item');
+    expect(mtdRes.status).toBe(200);
+    const mtdBook = new ExcelJS.Workbook();
+    await mtdBook.xlsx.load(mtdRes.body as never);
+    expect(mtdBook.getWorksheet('MTD 排行榜')!.getRow(1).getCell(16).value).toBe('D item 佔比');
   });
 });
 

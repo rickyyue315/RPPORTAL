@@ -29,6 +29,9 @@ import { getEffectiveOmBySite } from './effectiveOm.js';
 export const SHOP_STOCK_REPORT_KINDS = ['weekly', 'month_end', 'ad_hoc'] as const;
 export type ShopStockReportKind = (typeof SHOP_STOCK_REPORT_KINDS)[number];
 
+export const SHOP_STOCK_DATA_CATEGORIES = ['p90d_0sales', 'd_item'] as const;
+export type ShopStockDataCategory = (typeof SHOP_STOCK_DATA_CATEGORIES)[number];
+
 /**
  * `report_kind` 只接受 migration 026 CHECK 的三個值（weekly / month_end / ad_hoc）。
  * 契約固定，不接受別名或中文；非法值一律回落 'weekly'。
@@ -38,6 +41,17 @@ export function normalizeReportKind(value: string | null | undefined): ShopStock
   return (SHOP_STOCK_REPORT_KINDS as readonly string[]).includes(key)
     ? (key as ShopStockReportKind)
     : 'weekly';
+}
+
+/**
+ * `data_category` 只接受 migration 044 CHECK 的兩個值（p90d_0sales / d_item）。
+ * 預設回落 'p90d_0sales'（90日0銷售）。
+ */
+export function normalizeDataCategory(value: string | null | undefined): ShopStockDataCategory {
+  const key = String(value ?? '').trim();
+  return (SHOP_STOCK_DATA_CATEGORIES as readonly string[]).includes(key)
+    ? (key as ShopStockDataCategory)
+    : 'p90d_0sales';
 }
 
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -54,7 +68,7 @@ export class ShopStockImportError extends Error {
 
 export class ShopStockDateConflictError extends Error {
   constructor(readonly reportDate: string) {
-    super(`報表日期 ${reportDate} 已有批次，請改用該日期直接取代或先刪除舊批次`);
+    super(`報表日期 ${reportDate} 已有同類別批次，請改用該日期直接取代或先刪除舊批次`);
     this.name = 'ShopStockDateConflictError';
   }
 }
@@ -81,6 +95,40 @@ function toSkuCount(value: unknown): number | null {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+/**
+ * I14 的數值字串（例如 payload 中的 Turnday / Daily COGS），可含千分位逗號；
+ * 空白／非法文本回 null，絕不當成 0。
+ */
+function toPayloadNumber(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const text = typeof value === 'number' ? String(value) : String(value).trim().replace(/,/g, '');
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 加權 Shop Turnday (90D COGS) = Σ(Stock Value) ÷ Σ(Daily COGS)。
+ * 若 payload 有 `P90D Daily COGS`（> 0）直接使用；否則用 `Stock Value ÷ Turnday` 反推日均 COGS。
+ */
+function weightedTurnday(
+  rows: Array<{ value: number | null; turnday: number | null; dailyCogs: number | null }>,
+): number | null {
+  let totalValue = 0;
+  let totalDailyCogs = 0;
+  for (const r of rows) {
+    if (r.value === null || !(r.value > 0)) continue;
+    let cogs = r.dailyCogs !== null && r.dailyCogs > 0 ? r.dailyCogs : null;
+    if (cogs === null && r.turnday !== null && r.turnday > 0) {
+      cogs = r.value / r.turnday;
+    }
+    if (cogs !== null && cogs > 0) {
+      totalValue += r.value;
+      totalDailyCogs += cogs;
+    }
+  }
+  return totalDailyCogs > 0 ? totalValue / totalDailyCogs : null;
+}
 /** 分母 NULL / <= 0 一律回 null */
 function ratioOf(numerator: unknown, denominator: unknown): number | null {
   const n = toNumber(numerator);
@@ -115,6 +163,7 @@ export interface ShopStockBatchRow {
   id: string;
   report_date: string;
   report_kind: string;
+  data_category: ShopStockDataCategory;
   week_label: string;
   note: string;
   source_rows: number;
@@ -130,13 +179,14 @@ export interface ShopStockBatchRow {
   updated_at: string | null;
 }
 
-interface RawBatchRow extends Omit<ShopStockBatchRow, 'report_date' | 'created_at' | 'updated_at'> {
+interface RawBatchRow extends Omit<ShopStockBatchRow, 'report_date' | 'data_category' | 'created_at' | 'updated_at'> {
   report_date: unknown;
+  data_category?: string;
   created_at: unknown;
   updated_at: unknown;
 }
 
-const BATCH_COLUMNS = `id, report_date::text AS report_date, report_kind, week_label, note,
+const BATCH_COLUMNS = `id, report_date::text AS report_date, report_kind, data_category, week_label, note,
   source_rows, row_count, store_count, skipped_rows, warn_count, content_hash, uploaded_by,
   created_at, updated_at`;
 
@@ -144,6 +194,7 @@ function mapBatchRow(row: RawBatchRow): ShopStockBatchRow {
   return {
     ...row,
     report_date: toDateOnly(row.report_date),
+    data_category: normalizeDataCategory(row.data_category),
     content_hash_short: (row.content_hash ?? '').slice(0, 8),
     created_at: row.created_at ? toHKString(row.created_at as Date | string) : null,
     updated_at: row.updated_at ? toHKString(row.updated_at as Date | string) : null,
@@ -175,6 +226,14 @@ export interface ShopStockSnapshotRow {
   sku_carry_count: number | null;
   /** 不良存貨 SKU 佔店內貨品比率 = sku_count_0sale ÷ sku_carry_count（小數）；分子缺值或 Carry 缺值/0 → null */
   ovs_carry_ratio: number | null;
+  /** 同日 D item 報表的 Shop Stock Qty (CM)；未上載 D item 報表時為 null */
+  d_item_qty: number | null;
+  /** 同日 D item 報表的 Shop Stock Value (CM)；未上載 D item 報表時為 null */
+  d_item_value: number | null;
+  /** 同日 D item 報表的 Shop Turnday (90D COGS)；未上載 D item 報表時為 null */
+  d_item_turnday: number | null;
+  /** D item 佔比 = d_item_value ÷ shop_stock_value_cm（小數）；未上載 D item 或分母 <= 0 → null */
+  d_item_ratio: number | null;
   ratio: number | null;
   ratio_over2: number | null;
   ratio_total: number | null;
@@ -200,12 +259,19 @@ interface RawSnapshotRow {
   net_sales_p90d: unknown;
   rf_sku_count_text: unknown;
   sku_carry_count_text: unknown;
+  d_item_qty?: unknown;
+  d_item_value?: unknown;
+  d_item_turnday_text?: unknown;
+  d_item_daily_cogs_text?: unknown;
 }
 
 /** 全表共用的 snapshot 行轉換（pg 的 NUMERIC 是 string） */
 export function mapSnapshotRow(row: RawSnapshotRow): ShopStockSnapshotRow {
   const rfSkuCount = toSkuCount(row.rf_sku_count_text);
   const skuCarryCount = toSkuCount(row.sku_carry_count_text);
+  const dItemQty = toNumber(row.d_item_qty);
+  const dItemValue = toNumber(row.d_item_value);
+  const dItemTurnday = toPayloadNumber(row.d_item_turnday_text);
   return {
     site_code: row.site_code,
     shop: row.shop ?? '',
@@ -227,6 +293,10 @@ export function mapSnapshotRow(row: RawSnapshotRow): ShopStockSnapshotRow {
     rf_sku_count: rfSkuCount,
     sku_carry_count: skuCarryCount,
     ovs_carry_ratio: ratioOf(row.sku_count_0sale, skuCarryCount),
+    d_item_qty: dItemQty,
+    d_item_value: dItemValue,
+    d_item_turnday: dItemTurnday,
+    d_item_ratio: ratioOf(dItemValue, row.shop_stock_value_cm),
     ratio: ratioOf(row.excess_value_0sale, row.shop_stock_value_cm),
     ratio_over2: ratioOf(row.excess_value_over2, row.shop_stock_value_cm),
     ratio_total: ratioOf(row.excess_value_total, row.shop_stock_value_cm),
@@ -249,6 +319,8 @@ export interface ShopStockUploadInput {
   /** YYYY-MM-DD */
   reportDate: string;
   reportKind: string;
+  /** p90d_0sales（預設）或 d_item */
+  dataCategory?: string;
   note?: string;
   uploadedBy: string;
   maxRows: number;
@@ -257,6 +329,7 @@ export interface ShopStockUploadInput {
 export interface ShopStockReplacedBatch {
   id: string;
   reportDate: string;
+  dataCategory: ShopStockDataCategory;
   rowCount: number;
   contentHash: string;
 }
@@ -318,13 +391,15 @@ export async function upsertShopStockBatch(input: ShopStockUploadInput): Promise
   const unknownSites = siteCodes.filter((code) => !knownSet.has(code)).sort();
 
   const reportKind = normalizeReportKind(input.reportKind);
+  const dataCategory = normalizeDataCategory(input.dataCategory);
   const weekLabel = deriveWeekLabel(input.reportDate);
   const skippedRows = parsed.skipped.total + parsed.skipped.blank + parsed.skipped.footer;
 
   return withTransaction(async (client) => {
     const existing = await client.query<RawBatchRow>(
-      `SELECT ${BATCH_COLUMNS} FROM shop_stock_batches WHERE report_date = $1::date FOR UPDATE`,
-      [input.reportDate],
+      `SELECT ${BATCH_COLUMNS} FROM shop_stock_batches
+        WHERE report_date = $1::date AND data_category = $2 FOR UPDATE`,
+      [input.reportDate, dataCategory],
     );
     const current = existing.rows[0];
 
@@ -342,7 +417,7 @@ export async function upsertShopStockBatch(input: ShopStockUploadInput): Promise
       } satisfies ShopStockUploadResult;
     }
 
-    // 同日重上 = 整批取代：先刪舊批次（FK CASCADE 自動清走明細），再建新批次。
+    // 同日同類別重上 = 整批取代：先刪舊批次（FK CASCADE 自動清走明細），再建新批次。
     // 刻意不用「UPDATE 父行 + DELETE 明細」：那會令同一 batch id 先後代表兩份
     // 不同檔案，audit 亦無從分辨。舊 id / 行數 / hash 會回傳，由 route 寫入 audit。
     let replacedBatch: ShopStockReplacedBatch | null = null;
@@ -350,6 +425,7 @@ export async function upsertShopStockBatch(input: ShopStockUploadInput): Promise
       replacedBatch = {
         id: current.id,
         reportDate: toDateOnly(current.report_date),
+        dataCategory: normalizeDataCategory(current.data_category),
         rowCount: toNumber(current.row_count) ?? 0,
         contentHash: current.content_hash ?? '',
       };
@@ -358,13 +434,14 @@ export async function upsertShopStockBatch(input: ShopStockUploadInput): Promise
 
     const inserted = await client.query<{ id: string }>(
       `INSERT INTO shop_stock_batches
-         (report_date, report_kind, week_label, note, source_rows, row_count, store_count,
+         (report_date, report_kind, data_category, week_label, note, source_rows, row_count, store_count,
           skipped_rows, warn_count, content_hash, uploaded_by)
-       VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [
         input.reportDate,
         reportKind,
+        dataCategory,
         weekLabel,
         input.note ?? '',
         parsed.sourceRows,
@@ -452,7 +529,8 @@ export async function listShopStockBatches(
     query<{ count: string }>('SELECT count(*)::text AS count FROM shop_stock_batches'),
     query<RawBatchRow>(
       `SELECT ${BATCH_COLUMNS} FROM shop_stock_batches
-        ORDER BY report_date DESC, id DESC LIMIT $1 OFFSET $2`,
+        ORDER BY report_date DESC, CASE WHEN data_category = 'p90d_0sales' THEN 0 ELSE 1 END ASC, id DESC
+        LIMIT $1 OFFSET $2`,
       [pageSize, offset],
     ),
   ]);
@@ -507,6 +585,7 @@ export async function updateShopStockBatch(
 
 export interface ShopStockDeleteResult {
   reportDate: string;
+  dataCategory: ShopStockDataCategory;
   weekLabel: string;
   contentHash: string;
   deletedRows: number;
@@ -534,6 +613,7 @@ export async function deleteShopStockBatch(id: string): Promise<ShopStockDeleteR
     const mapped = mapBatchRow(row);
     return {
       reportDate: mapped.report_date,
+      dataCategory: mapped.data_category,
       weekLabel: mapped.week_label,
       contentHash: mapped.content_hash,
       deletedRows: toNumber(counts.rows[0]?.rows) ?? 0,
@@ -568,6 +648,18 @@ export interface ShopStockSeriesPoint {
   total_sku_carry: number | null;
   /** 加權「不良存貨 SKU 佔店內貨品比率」= Σ sku_count_0sale ÷ Σ SKU Carry（小數）；Carry 合計 0/NULL → null */
   ovs_carry_ratio: number | null;
+  /** 該期是否已上載同日 D item 報表 */
+  has_d_item: boolean;
+  /** 全公司 D item Shop Stock Qty (CM) 合計（僅於該期有 D item 報表時有值） */
+  total_d_item_qty: number | null;
+  /** 全公司 D item 存貨值合計（僅於該期有 D item 報表時有值） */
+  total_d_item_value: number | null;
+  /** 全公司加權 D item Shop Turnday (90D COGS) */
+  d_item_turnday: number | null;
+  /** 加權 D item 佔比 = Σ D item Shop Stock Value (CM) ÷ Σ 全店 Shop Stock Value (CM)（小數） */
+  d_item_ratio: number | null;
+  /** D item 佔比對上一期的百分點差 */
+  d_item_wow_delta_pt: number | null;
   /** 加權佔比（0–1 小數）；分母 0/NULL → null */
   ratio: number | null;
   ratio_over2: number | null;
@@ -591,6 +683,12 @@ export interface ShopStockKpi {
   total_sku_carry: number | null;
   ovs_carry_ratio: number | null;
   ovs_carry_ratio_wow_delta_pt: number | null;
+  has_d_item: boolean;
+  total_d_item_qty: number | null;
+  total_d_item_value: number | null;
+  d_item_turnday: number | null;
+  d_item_ratio: number | null;
+  d_item_wow_delta_pt: number | null;
   ratio: number | null;
   ratio_over2: number | null;
   ratio_total: number | null;
@@ -629,6 +727,8 @@ export interface ShopStockGroupPoint {
   sku_count_0sale: number | null;
   total_sku_carry: number | null;
   ovs_carry_ratio: number | null;
+  total_d_item_value: number | null;
+  d_item_ratio: number | null;
 }
 
 export interface ShopStockGroupSeries {
@@ -655,12 +755,22 @@ interface RawCompanyAgg {
   excess_total: unknown;
   soh: unknown;
   sku_count_0sale: unknown;
+  has_d_item: boolean;
+  d_item_qty: unknown;
+  d_item_value: unknown;
 }
 
 interface RawSkuCountRow {
   report_date: string;
   rf_sku_count_text: unknown;
   sku_carry_count_text: unknown;
+}
+
+interface RawDItemTurndayRow {
+  report_date: string;
+  d_item_value: unknown;
+  turnday_text: unknown;
+  daily_cogs_text: unknown;
 }
 
 /** 把一組（可含 null 的）SKU 數合計：全部缺值 → total null，絕不當 0 */
@@ -677,11 +787,12 @@ function sumSkuCount(values: Array<number | null>): { total: number | null; stor
 
 async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockSeriesPoint[]> {
   const params = [from ?? null, to ?? null];
-  const dateFilter = `($1::date IS NULL OR b.report_date >= $1::date)
+  const dateFilter = `b.data_category = 'p90d_0sales'
+        AND ($1::date IS NULL OR b.report_date >= $1::date)
         AND ($2::date IS NULL OR b.report_date <= $2::date)`;
   // RF / SKU Carry 原始值可能是數字或含千分位的文字。先在 TS 安全解析再合計，
   // 避免對缺欄／非法文字做 SQL numeric cast 而令整個 summary API 失敗。
-  const [r, skuRows] = await Promise.all([
+  const [r, skuRows, dItemRows] = await Promise.all([
     query<RawCompanyAgg>(
       `SELECT b.report_date::text AS report_date,
               b.report_kind,
@@ -691,9 +802,16 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
               sum(COALESCE(s.excess_value_over2, 0)) FILTER (WHERE s.shop_stock_value_cm > 0) AS excess_over2,
               sum(COALESCE(s.excess_value_total, 0)) FILTER (WHERE s.shop_stock_value_cm > 0) AS excess_total,
               sum(COALESCE(s.shop_stock_value_cm, 0)) FILTER (WHERE s.shop_stock_value_cm > 0) AS soh,
-              sum(COALESCE(s.sku_count_0sale, 0))::bigint AS sku_count_0sale
+              sum(COALESCE(s.sku_count_0sale, 0))::bigint AS sku_count_0sale,
+              bool_or(db.id IS NOT NULL) AS has_d_item,
+              sum(COALESCE(ds.shop_stock_qty_cm, 0)) FILTER (WHERE s.shop_stock_value_cm > 0 AND db.id IS NOT NULL) AS d_item_qty,
+              sum(COALESCE(ds.shop_stock_value_cm, 0)) FILTER (WHERE s.shop_stock_value_cm > 0 AND db.id IS NOT NULL) AS d_item_value
          FROM shop_stock_batches b
          JOIN shop_stock_snapshots s ON s.batch_id = b.id
+         LEFT JOIN shop_stock_batches db
+           ON db.report_date = b.report_date AND db.data_category = 'd_item'
+         LEFT JOIN shop_stock_snapshots ds
+           ON ds.batch_id = db.id AND ds.site_code = s.site_code
         WHERE ${dateFilter}
         GROUP BY b.report_date, b.report_kind
         ORDER BY b.report_date`,
@@ -706,6 +824,21 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
          FROM shop_stock_batches b
          JOIN shop_stock_snapshots s ON s.batch_id = b.id
         WHERE ${dateFilter}
+        ORDER BY b.report_date, s.site_code`,
+      params,
+    ),
+    query<RawDItemTurndayRow>(
+      `SELECT b.report_date::text AS report_date,
+              ds.shop_stock_value_cm AS d_item_value,
+              ds.payload->>'Shop Turnday (90D COGS)' AS turnday_text,
+              ds.payload->>'P90D Daily COGS' AS daily_cogs_text
+         FROM shop_stock_batches b
+         JOIN shop_stock_snapshots s ON s.batch_id = b.id
+         JOIN shop_stock_batches db
+           ON db.report_date = b.report_date AND db.data_category = 'd_item'
+         JOIN shop_stock_snapshots ds
+           ON ds.batch_id = db.id AND ds.site_code = s.site_code
+        WHERE ${dateFilter} AND s.shop_stock_value_cm > 0
         ORDER BY b.report_date, s.site_code`,
       params,
     ),
@@ -722,13 +855,29 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
     skuByDate.set(date, list);
   }
 
+  const dItemTurndayByDate = new Map<string, Array<{ value: number | null; turnday: number | null; dailyCogs: number | null }>>();
+  for (const row of dItemRows.rows) {
+    const date = toDateOnly(row.report_date);
+    const list = dItemTurndayByDate.get(date) ?? [];
+    list.push({
+      value: toNumber(row.d_item_value),
+      turnday: toPayloadNumber(row.turnday_text),
+      dailyCogs: toPayloadNumber(row.daily_cogs_text),
+    });
+    dItemTurndayByDate.set(date, list);
+  }
+
   const points: ShopStockSeriesPoint[] = r.rows.map((row) => {
     const soh = toNumber(row.soh);
     const excess = toNumber(row.excess_0sale);
+    const hasDItem = Boolean(row.has_d_item);
+    const dItemQty = hasDItem ? toNumber(row.d_item_qty) : null;
+    const dItemValue = hasDItem ? toNumber(row.d_item_value) : null;
     const reportDate = toDateOnly(row.report_date);
     const dayRows = skuByDate.get(reportDate) ?? [];
     const rf = sumSkuCount(dayRows.map((x) => x.rf));
     const carry = sumSkuCount(dayRows.map((x) => x.carry));
+    const dItemTurnday = hasDItem ? weightedTurnday(dItemTurndayByDate.get(reportDate) ?? []) : null;
     return {
       report_date: reportDate,
       report_kind: row.report_kind,
@@ -745,6 +894,12 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
       rf_sku_delta: null,
       total_sku_carry: carry.total,
       ovs_carry_ratio: ratioOf(row.sku_count_0sale, carry.total),
+      has_d_item: hasDItem,
+      total_d_item_qty: dItemQty,
+      total_d_item_value: dItemValue,
+      d_item_turnday: dItemTurnday,
+      d_item_ratio: hasDItem ? ratioOf(dItemValue, soh) : null,
+      d_item_wow_delta_pt: null,
       ratio: ratioOf(excess, soh),
       ratio_over2: ratioOf(row.excess_over2, soh),
       ratio_total: ratioOf(row.excess_total, soh),
@@ -757,6 +912,7 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
     const current = points[i]!;
     const previous = points[i - 1]!;
     current.wow_delta_pt = deltaPt(current.ratio, previous.ratio);
+    current.d_item_wow_delta_pt = deltaPt(current.d_item_ratio, previous.d_item_ratio);
     current.rf_sku_delta = current.total_rf_sku !== null && previous.total_rf_sku !== null
       ? current.total_rf_sku - previous.total_rf_sku
       : null;
@@ -782,6 +938,8 @@ interface RawGroupRow {
   excess_value_0sale: unknown;
   shop_stock_value_cm: unknown;
   sku_carry_count_text: unknown;
+  has_d_item: boolean;
+  d_item_value: unknown;
 }
 
 interface GroupAccumulator {
@@ -794,10 +952,12 @@ interface GroupAccumulator {
   soh: number;
   sku_count: number;
   carry: number;
+  d_item_value: number;
   has_excess: boolean;
   has_soh: boolean;
   has_sku_count: boolean;
   has_carry: boolean;
+  has_d_item: boolean;
 }
 
 interface GroupPeriod {
@@ -844,10 +1004,12 @@ function emptyGroupAccumulator(period: GroupPeriod): GroupAccumulator {
     soh: 0,
     sku_count: 0,
     carry: 0,
+    d_item_value: 0,
     has_excess: false,
     has_soh: false,
     has_sku_count: false,
     has_carry: false,
+    has_d_item: false,
   };
 }
 
@@ -864,6 +1026,11 @@ function addGroupRow(acc: GroupAccumulator, row: RawGroupRow): void {
     if (excess !== null) {
       acc.excess += excess;
       acc.has_excess = true;
+    }
+    if (row.has_d_item) {
+      acc.has_d_item = true;
+      const dItem = toNumber(row.d_item_value);
+      if (dItem !== null) acc.d_item_value += dItem;
     }
   }
 
@@ -898,6 +1065,8 @@ function groupPointOf(
       sku_count_0sale: null,
       total_sku_carry: null,
       ovs_carry_ratio: null,
+      total_d_item_value: null,
+      d_item_ratio: null,
     };
   }
   return {
@@ -913,6 +1082,8 @@ function groupPointOf(
     total_sku_carry: acc.has_carry ? acc.carry : null,
     // 與全公司 ovs_carry_ratio 保持一致：有 Carry 但分子全缺時，現行口徑為 0
     ovs_carry_ratio: acc.has_carry ? acc.sku_count / acc.carry : null,
+    total_d_item_value: acc.has_d_item ? acc.d_item_value : null,
+    d_item_ratio: acc.has_d_item && acc.has_soh ? acc.d_item_value / acc.soh : null,
   };
 }
 
@@ -955,10 +1126,17 @@ async function loadGroupTrend(from?: string, to?: string): Promise<ShopStockGrou
             s.sku_count_0sale,
             s.excess_value_0sale,
             s.shop_stock_value_cm,
-            s.payload->>'No. of SKU Carry' AS sku_carry_count_text
+            s.payload->>'No. of SKU Carry' AS sku_carry_count_text,
+            (db.id IS NOT NULL) AS has_d_item,
+            ds.shop_stock_value_cm AS d_item_value
        FROM shop_stock_batches b
        JOIN shop_stock_snapshots s ON s.batch_id = b.id
-      WHERE ($1::date IS NULL OR b.report_date >= $1::date)
+       LEFT JOIN shop_stock_batches db
+         ON db.report_date = b.report_date AND db.data_category = 'd_item'
+       LEFT JOIN shop_stock_snapshots ds
+         ON ds.batch_id = db.id AND ds.site_code = s.site_code
+      WHERE b.data_category = 'p90d_0sales'
+        AND ($1::date IS NULL OR b.report_date >= $1::date)
         AND ($2::date IS NULL OR b.report_date <= $2::date)
       ORDER BY b.report_date, s.site_code`,
     [from ?? null, to ?? null],
@@ -1083,6 +1261,12 @@ export async function getShopStockSummary(
     total_sku_carry: latest.total_sku_carry,
     ovs_carry_ratio: latest.ovs_carry_ratio,
     ovs_carry_ratio_wow_delta_pt: deltaPt(latest.ovs_carry_ratio, previous?.ovs_carry_ratio ?? null),
+    has_d_item: latest.has_d_item,
+    total_d_item_qty: latest.total_d_item_qty,
+    total_d_item_value: latest.total_d_item_value,
+    d_item_turnday: latest.d_item_turnday,
+    d_item_ratio: latest.d_item_ratio,
+    d_item_wow_delta_pt: deltaPt(latest.d_item_ratio, previous?.d_item_ratio ?? null),
     ratio: latest.ratio,
     ratio_over2: latest.ratio_over2,
     ratio_total: latest.ratio_total,
@@ -1103,6 +1287,8 @@ export interface ShopStockWeekRow extends ShopStockSnapshotRow {
   prev_ratio: number | null;
   /** 上一期的「不良存貨 SKU 佔店內貨品比率」；上期沒有此店／缺值時為 null */
   prev_ovs_carry_ratio: number | null;
+  /** 上一期的 D item 佔比；上期沒有此店／未上載 D item 時為 null */
+  prev_d_item_ratio: number | null;
   prev_rf_sku_count: number | null;
   /** 本店 RF SKU 數與上一期的絕對增減 */
   rf_sku_delta: number | null;
@@ -1110,6 +1296,8 @@ export interface ShopStockWeekRow extends ShopStockSnapshotRow {
   delta_pt: number | null;
   /** 與上一期的百分點差（SKU 比率） */
   ovs_carry_delta_pt: number | null;
+  /** 與上一期的百分點差（D item 佔比） */
+  d_item_delta_pt: number | null;
   /**
    * 不參與排名。來源有兩個：
    *   1. 報表 `Shop Type` 標示 NEW STORE（權威，只有一期資料時仍有效）
@@ -1140,6 +1328,16 @@ export interface ShopStockWeekTotals {
   total_sku_carry: number | null;
   /** 該期加權「不良存貨 SKU 佔店內貨品比率」（小數） */
   ovs_carry_ratio: number | null;
+  /** 該期是否已上載同日 D item 報表 */
+  has_d_item: boolean;
+  /** 該期 D item 存貨件數合計（僅於有 D item 報表時有值） */
+  total_d_item_qty: number | null;
+  /** 該期 D item 存貨值合計（僅於有 D item 報表時有值） */
+  total_d_item_value: number | null;
+  /** 該期全公司加權 D item Shop Turnday (90D COGS) */
+  d_item_turnday: number | null;
+  /** 該期加權 D item 佔比（小數） */
+  d_item_ratio: number | null;
 }
 
 export interface ShopStockWeek {
@@ -1159,22 +1357,50 @@ export interface ShopStockWeek {
 async function previousReportDate(reportDate: string): Promise<string | null> {
   const r = await query<{ report_date: string }>(
     `SELECT report_date::text AS report_date FROM shop_stock_batches
-      WHERE report_date < $1::date ORDER BY report_date DESC LIMIT 1`,
+      WHERE data_category = 'p90d_0sales' AND report_date < $1::date
+      ORDER BY report_date DESC LIMIT 1`,
     [reportDate],
   );
   return r.rows[0] ? toDateOnly(r.rows[0].report_date) : null;
 }
 
-async function loadWeekSnapshots(reportDate: string): Promise<ShopStockSnapshotRow[]> {
-  const r = await query<RawSnapshotRow>(
-    `${SNAPSHOT_SELECT}
+async function loadWeekSnapshots(reportDate: string): Promise<{
+  rows: ShopStockSnapshotRow[];
+  hasDItem: boolean;
+  dItemTurnday: number | null;
+}> {
+  const r = await query<RawSnapshotRow & { has_d_item: boolean }>(
+    `${SNAPSHOT_SELECT},
+       (db.id IS NOT NULL) AS has_d_item,
+       ds.shop_stock_qty_cm AS d_item_qty,
+       ds.shop_stock_value_cm AS d_item_value,
+       ds.payload->>'Shop Turnday (90D COGS)' AS d_item_turnday_text,
+       ds.payload->>'P90D Daily COGS' AS d_item_daily_cogs_text
        FROM shop_stock_snapshots s
        JOIN shop_stock_batches b ON b.id = s.batch_id
-      WHERE b.report_date = $1::date
+       LEFT JOIN shop_stock_batches db
+         ON db.report_date = b.report_date AND db.data_category = 'd_item'
+       LEFT JOIN shop_stock_snapshots ds
+         ON ds.batch_id = db.id AND ds.site_code = s.site_code
+      WHERE b.data_category = 'p90d_0sales' AND b.report_date = $1::date
       ORDER BY s.site_code`,
     [reportDate],
   );
-  return r.rows.map(mapSnapshotRow);
+  const hasDItem = r.rows.some((row) => Boolean(row.has_d_item));
+  const dItemTurnday = hasDItem
+    ? weightedTurnday(
+        r.rows.map((row) => ({
+          value: toNumber(row.d_item_value),
+          turnday: toPayloadNumber(row.d_item_turnday_text),
+          dailyCogs: toPayloadNumber(row.d_item_daily_cogs_text),
+        })),
+      )
+    : null;
+  return {
+    rows: r.rows.map(mapSnapshotRow),
+    hasDItem,
+    dItemTurnday,
+  };
 }
 
 /** 報表 `Shop Type` 標示新店（例：`NEW STORE`、`新店`）→ 只在新店觀察期內生效 */
@@ -1207,7 +1433,7 @@ async function loadFirstSeen(reportDate: string): Promise<Map<string, string>> {
     `SELECT s.site_code, MIN(b.report_date)::text AS first_seen
        FROM shop_stock_snapshots s
        JOIN shop_stock_batches b ON b.id = s.batch_id
-      WHERE b.report_date <= $1::date
+      WHERE b.data_category = 'p90d_0sales' AND b.report_date <= $1::date
       GROUP BY s.site_code`,
     [reportDate],
   );
@@ -1217,19 +1443,22 @@ async function loadFirstSeen(reportDate: string): Promise<Map<string, string>> {
 export async function getShopStockWeek(reportDate: string): Promise<ShopStockWeek | null> {
   const batch = await query<{ report_date: string; report_kind: string }>(
     `SELECT report_date::text AS report_date, report_kind FROM shop_stock_batches
-      WHERE report_date = $1::date`,
+      WHERE data_category = 'p90d_0sales' AND report_date = $1::date`,
     [reportDate],
   );
   const batchRow = batch.rows[0];
   if (!batchRow) return null;
 
   const prevDate = await previousReportDate(reportDate);
-  const [snapshots, prevSnapshots, firstSeenBySite, effectiveOm] = await Promise.all([
+  const [currentLoaded, prevLoaded, firstSeenBySite, effectiveOm] = await Promise.all([
     loadWeekSnapshots(reportDate),
-    prevDate ? loadWeekSnapshots(prevDate) : Promise.resolve<ShopStockSnapshotRow[]>([]),
+    prevDate ? loadWeekSnapshots(prevDate) : Promise.resolve({ rows: [] as ShopStockSnapshotRow[], hasDItem: false, dItemTurnday: null }),
     loadFirstSeen(reportDate),
     getEffectiveOmBySite(),
   ]);
+  const snapshots = currentLoaded.rows;
+  const hasDItem = currentLoaded.hasDItem;
+  const prevSnapshots = prevLoaded.rows;
   const prevBySite = new Map(prevSnapshots.map((row) => [row.site_code, row]));
   const thisDate = toDateOnly(batchRow.report_date);
 
@@ -1239,6 +1468,8 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
       const delta = deltaPt(row.ratio, prev?.ratio ?? null);
       const prevOvsCarry = prev?.ovs_carry_ratio ?? null;
       const ovsCarryDelta = deltaPt(row.ovs_carry_ratio, prevOvsCarry);
+      const prevDItem = prev?.d_item_ratio ?? null;
+      const dItemDelta = deltaPt(row.d_item_ratio, prevDItem);
       const prevRf = prev?.rf_sku_count ?? null;
       const rfDelta = row.rf_sku_count !== null && prevRf !== null
         ? row.rf_sku_count - prevRf
@@ -1263,10 +1494,12 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
         rank: null,
         prev_ratio: prev?.ratio ?? null,
         prev_ovs_carry_ratio: prevOvsCarry,
+        prev_d_item_ratio: prevDItem,
         prev_rf_sku_count: prevRf,
         rf_sku_delta: rfDelta,
         delta_pt: delta,
         ovs_carry_delta_pt: ovsCarryDelta,
+        d_item_delta_pt: dItemDelta,
         is_new: reason !== null,
         is_new_store: flagged,
         new_reason: reason,
@@ -1298,6 +1531,13 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
   const totalExcess = ratioRows.reduce((sum, row) => sum + (row.excess_value_0sale ?? 0), 0);
   const totalSoh = ratioRows.reduce((sum, row) => sum + (row.shop_stock_value_cm ?? 0), 0);
   const companyRatio = ratioOf(totalExcess, totalSoh);
+  const totalDItemQty = hasDItem
+    ? ratioRows.reduce((sum, row) => sum + (row.d_item_qty ?? 0), 0)
+    : null;
+  const totalDItemValue = hasDItem
+    ? ratioRows.reduce((sum, row) => sum + (row.d_item_value ?? 0), 0)
+    : null;
+  const companyDItemRatio = hasDItem ? ratioOf(totalDItemValue, totalSoh) : null;
   const rf = sumSkuCount(snapshots.map((row) => row.rf_sku_count));
   const previousRf = sumSkuCount(prevSnapshots.map((row) => row.rf_sku_count));
   const carry = sumSkuCount(snapshots.map((row) => row.sku_carry_count));
@@ -1323,6 +1563,11 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
         : null,
       total_sku_carry: carry.total,
       ovs_carry_ratio: ratioOf(sku0Total, carry.total),
+      has_d_item: hasDItem,
+      total_d_item_qty: totalDItemQty,
+      total_d_item_value: totalDItemValue,
+      d_item_turnday: currentLoaded.dItemTurnday,
+      d_item_ratio: companyDItemRatio,
     },
     rows,
   };
@@ -1343,6 +1588,16 @@ export interface ShopStockStoreSeriesPoint {
   ovs_carry_ratio: number | null;
   /** 本店 RF SKU 數（No. of RF SKU）；缺值為 null，不當 0 */
   rf_sku_count: number | null;
+  /** 同日 D item Shop Stock Qty (CM)；未上載 D item 時為 null */
+  d_item_qty: number | null;
+  /** 同日 D item 存貨值；未上載 D item 時為 null */
+  d_item_value: number | null;
+  /** 同日 D item Shop Turnday (90D COGS)；未上載 D item 時為 null */
+  d_item_turnday: number | null;
+  /** 本店 D item 佔比 = d_item_value ÷ shop_stock_value_cm */
+  d_item_ratio: number | null;
+  /** 本店 D item 佔比與上一期的百分點差 */
+  d_item_wow_delta_pt: number | null;
 }
 
 export interface ShopStockCompanySeriesPoint {
@@ -1353,6 +1608,12 @@ export interface ShopStockCompanySeriesPoint {
   ovs_carry_ratio: number | null;
   /** 全公司 RF SKU 合計（與單店 RF 數對照用） */
   total_rf_sku: number | null;
+  /** 全公司加權 D item 佔比（小數） */
+  d_item_ratio: number | null;
+  /** 全公司 D item 佔比與上一期的百分點差 */
+  d_item_wow_delta_pt: number | null;
+  /** 全公司加權 D item Shop Turnday (90D COGS) */
+  d_item_turnday: number | null;
 }
 
 export interface ShopStockStoreKpi {
@@ -1375,6 +1636,22 @@ export interface ShopStockStoreKpi {
   ovs_carry_ratio: number | null;
   /** 全公司同日加權「不良存貨 SKU 佔店內貨品比率」 */
   company_ovs_carry_ratio: number | null;
+  /** 本店最新一期 D item Shop Stock Qty (CM) */
+  total_d_item_qty: number | null;
+  /** 本店最新一期 D item 存貨值 */
+  total_d_item_value: number | null;
+  /** 本店最新一期 D item Shop Turnday (90D COGS) */
+  d_item_turnday: number | null;
+  /** 全公司同日加權 D item Shop Turnday (90D COGS) */
+  company_d_item_turnday: number | null;
+  /** 本店最新一期 D item 佔比 */
+  d_item_ratio: number | null;
+  /** 本店 D item 佔比與上一期的百分點差 */
+  d_item_wow_delta_pt: number | null;
+  /** 全公司同日加權 D item 佔比 */
+  company_d_item_ratio: number | null;
+  /** 本店 D item 佔比 - 全公司，百分點 */
+  d_item_delta_vs_company_pt: number | null;
 }
 
 export interface ShopStockStoreView {
@@ -1388,10 +1665,17 @@ export interface ShopStockStoreView {
 
 export async function getShopStockForStore(siteCode: string): Promise<ShopStockStoreView> {
   const r = await query<RawSnapshotRow & { report_date: string; report_kind: string }>(
-    `${SNAPSHOT_SELECT}, b.report_date::text AS report_date, b.report_kind
+    `${SNAPSHOT_SELECT}, b.report_date::text AS report_date, b.report_kind,
+       ds.shop_stock_qty_cm AS d_item_qty,
+       ds.shop_stock_value_cm AS d_item_value,
+       ds.payload->>'Shop Turnday (90D COGS)' AS d_item_turnday_text
        FROM shop_stock_snapshots s
        JOIN shop_stock_batches b ON b.id = s.batch_id
-      WHERE s.site_code = $1
+       LEFT JOIN shop_stock_batches db
+         ON db.report_date = b.report_date AND db.data_category = 'd_item'
+       LEFT JOIN shop_stock_snapshots ds
+         ON ds.batch_id = db.id AND ds.site_code = s.site_code
+      WHERE b.data_category = 'p90d_0sales' AND s.site_code = $1
       ORDER BY b.report_date`,
     [siteCode],
   );
@@ -1407,10 +1691,16 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
       shop_stock_value_cm: row.shop_stock_value_cm,
       ovs_carry_ratio: row.ovs_carry_ratio,
       rf_sku_count: row.rf_sku_count,
+      d_item_qty: row.d_item_qty,
+      d_item_value: row.d_item_value,
+      d_item_turnday: row.d_item_turnday,
+      d_item_ratio: row.d_item_ratio,
+      d_item_wow_delta_pt: null,
     };
   });
   for (let i = 1; i < series.length; i += 1) {
     series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
+    series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, series[i - 1]!.d_item_ratio);
   }
 
   const companySeries = await loadCompanySeries();
@@ -1420,9 +1710,14 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     wow_delta_pt: point.wow_delta_pt,
     ovs_carry_ratio: point.ovs_carry_ratio,
     total_rf_sku: point.total_rf_sku,
+    d_item_ratio: point.d_item_ratio,
+    d_item_wow_delta_pt: point.d_item_wow_delta_pt,
+    d_item_turnday: point.d_item_turnday,
   }));
   const companyByDate = new Map(companySeries.map((point) => [point.report_date, point.ratio]));
   const companyOvsByDate = new Map(companySeries.map((point) => [point.report_date, point.ovs_carry_ratio]));
+  const companyDItemByDate = new Map(companySeries.map((point) => [point.report_date, point.d_item_ratio]));
+  const companyDItemTurndayByDate = new Map(companySeries.map((point) => [point.report_date, point.d_item_turnday]));
 
   const latest = r.rows[r.rows.length - 1];
   if (!latest) {
@@ -1432,6 +1727,8 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
   const latestDate = toDateOnly(latest.report_date);
   const companyRatio = companyByDate.get(latestDate) ?? null;
   const companyOvsRatio = companyOvsByDate.get(latestDate) ?? null;
+  const companyDItemRatio = companyDItemByDate.get(latestDate) ?? null;
+  const companyDItemTurnday = companyDItemTurndayByDate.get(latestDate) ?? null;
   const kpi: ShopStockStoreKpi = {
     report_date: latestDate,
     report_kind: latest.report_kind,
@@ -1448,6 +1745,16 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     delta_vs_company_pt: deltaPt(latestRow.ratio, companyRatio),
     ovs_carry_ratio: latestRow.ovs_carry_ratio,
     company_ovs_carry_ratio: companyOvsRatio,
+    total_d_item_qty: latestRow.d_item_qty,
+    total_d_item_value: latestRow.d_item_value,
+    d_item_turnday: latestRow.d_item_turnday,
+    company_d_item_turnday: companyDItemTurnday,
+    d_item_ratio: latestRow.d_item_ratio,
+    d_item_wow_delta_pt: series[series.length - 2]
+      ? deltaPt(latestRow.d_item_ratio, series[series.length - 2]!.d_item_ratio)
+      : null,
+    company_d_item_ratio: companyDItemRatio,
+    d_item_delta_vs_company_pt: deltaPt(latestRow.d_item_ratio, companyDItemRatio),
   };
 
   return {

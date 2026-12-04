@@ -619,6 +619,7 @@ describe('buildShopStockStoreBuffer', () => {
     expect(headers).toEqual([
       '期別', '週次', '不良存貨佔比', '較上期（pp）',
       '不良存貨 SKU ÷ 店內貨品', '全公司加權佔比', '與全公司差距（pp）',
+      'D item 佔比', '全公司 D item 佔比', 'D item Shop Turnday (90D COGS)',
     ]);
 
     // 全份 workbook（含說明頁）任何一個數值格都唔可以係金額

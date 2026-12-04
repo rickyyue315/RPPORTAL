@@ -657,6 +657,22 @@
     const companySku = k.company_ovs_carry_ratio === null
       ? '全公司暫無對比'
       : `全公司 ${fmtRatio(k.company_ovs_carry_ratio)}`;
+    const companyDItem = k.company_d_item_ratio === null || k.company_d_item_ratio === undefined
+      ? '全公司暫無對比'
+      : `全公司 ${fmtRatio(k.company_d_item_ratio)}`;
+    const dItemSub = k.d_item_ratio === null || k.d_item_ratio === undefined
+      ? '最新一期尚未上載 D item 報表'
+      : `${k.total_d_item_value != null ? `D item ${fmtMoney(k.total_d_item_value)}｜` : ''}${companyDItem}`;
+    const fmtIntVal = (v) => {
+      const n = num(v);
+      return n === null ? '—' : Math.round(n).toLocaleString('en-US');
+    };
+    const dItemTurndaySub = k.d_item_turnday == null
+      ? (k.total_d_item_qty != null ? `D item 件數 ${fmtIntVal(k.total_d_item_qty)}` : '未上載 D item 報表')
+      : [
+          k.total_d_item_qty != null ? `件數 ${fmtIntVal(k.total_d_item_qty)}` : '',
+          k.company_d_item_turnday != null ? `全公司 ${fmtIntVal(k.company_d_item_turnday)} 日` : '',
+        ].filter(Boolean).join('｜');
     kpi.innerHTML = [
       kpiCard(fmtRatio(k.ratio), '不良存貨佔比',
         `${fmtDate(k.report_date)}｜${scope}`, '', deltaNote(k.wow_delta_pt, '較上一期')),
@@ -664,6 +680,10 @@
       kpiCard(fmtMoney(k.total_soh), '店舖存貨值（CM）', scope),
       kpiCard(fmtRatio(k.ovs_carry_ratio), '不良存貨 SKU ÷ Carry SKU',
         `${skuCounts}｜${companySku}`, '', deltaNote(k.ovs_wow_delta_pt, '較上一期')),
+      kpiCard(fmtRatio(k.d_item_ratio), 'D item 佔比',
+        dItemSub, '', k.d_item_ratio != null ? deltaNote(k.d_item_wow_delta_pt, '較上一期') : ''),
+      kpiCard(k.d_item_turnday == null ? '—' : `${fmtIntVal(k.d_item_turnday)} 日`, 'D item Shop Turnday (90D COGS)',
+        dItemTurndaySub),
     ].join('');
   }
 
@@ -781,8 +801,36 @@
     if ($('om_stock_legend_self')) $('om_stock_legend_self').textContent = 'OM 管轄合計';
 
     const isSku = omStockMetric === 'sku';
+    const isDItem = omStockMetric === 'd_item';
     const series = selected ? selected.series : data.series;
     const omSeries = selected ? data.series : [];
+
+    if (isDItem) {
+      const company = (data.company_series || []).filter((row) => row.d_item_ratio !== null && row.d_item_ratio !== undefined);
+      const companyByDate = new Map((data.company_series || []).map((row) => [row.report_date, row.d_item_ratio]));
+      renderRatioTrend({
+        elId: 'om_stock_chart',
+        periodId: 'om_stock_period',
+        noteId: 'om_stock_note',
+        valueKey: 'd_item_ratio',
+        series,
+        omSeries,
+        company,
+        selfLabel,
+        emptyText: '暫無可顯示的 D item 佔比走勢。',
+        emptyNote: '待 RP Team 上載 D item Value 報表後會自動更新。',
+        ariaLabel: 'D item 佔比趨勢',
+        singleText: (row) => `本期 D item 佔比 ${fmtRatio(row.d_item_ratio)}。`,
+        noteText: (usable) => {
+          const last = usable[usable.length - 1];
+          const cmp = companyByDate.get(last.report_date);
+          return `最新一期 D item 佔比：${fmtRatio(last.d_item_ratio)}` +
+            (cmp === null || cmp === undefined ? '；全公司暫無對比。' : `；全公司 ${fmtRatio(cmp)}。`) +
+            ' 公式 = D item 存貨值 ÷ 全店存貨值 (CM)。';
+        },
+      });
+      return;
+    }
 
     if (!isSku) {
       renderRatioTrend({
@@ -853,8 +901,9 @@
     const note = $('om_share_note');
     if (!wrap) return;
     const isSku = omStockMetric === 'sku';
-    const pick = isSku ? (row) => num(row.ovs_carry_ratio) : (row) => num(row.ratio);
-    const numOf = isSku ? (row) => num(row.sku_count_0sale) : (row) => num(row.total_excess);
+    const isDItem = omStockMetric === 'd_item';
+    const pick = isSku ? (row) => num(row.ovs_carry_ratio) : isDItem ? (row) => num(row.d_item_ratio) : (row) => num(row.ratio);
+    const numOf = isSku ? (row) => num(row.sku_count_0sale) : isDItem ? (row) => num(row.total_d_item_value) : (row) => num(row.total_excess);
     const denOf = isSku ? (row) => num(row.total_sku_carry) : (row) => num(row.total_soh);
     const rows = Array.isArray(data.stores) ? data.stores : [];
     if (note) note.textContent = '';
@@ -878,7 +927,8 @@
       groups.push({ key, label: key === 'unassigned' ? '未填 Shop Nature' : String(list[0].shop_nature || '').trim(), rows: list });
     }
 
-    const alert = isSku ? OVS_CARRY_RATIO_ALERT : 0.1;
+    const alert = isSku ? OVS_CARRY_RATIO_ALERT : isDItem ? 0.15 : 0.1;
+    const baseBarColor = isDItem ? '#d97706' : '#0f766e';
     const storeCount = rows.length;
     const periodText = rows.map((row) => row.report_date).filter(Boolean).sort().pop() || '';
     if (note) {
@@ -922,7 +972,7 @@
           ? '2px'
           : `${Math.max(1.5, Math.min(100, (ratio / scaleMax) * 100)).toFixed(1)}%`;
         const overflow = ratio !== null && capped && ratio > scaleMax * 1.02;
-        const barColor = ratio === null ? '#c8d3de' : ratio >= alert ? '#c0392b' : '#0f766e';
+        const barColor = ratio === null ? '#c8d3de' : ratio >= alert ? '#c0392b' : baseBarColor;
         const site = String(row.site_code || '');
         const fullName = String(row.shop || '').trim();
         const tipParts = [
@@ -948,7 +998,7 @@
         const site = String(row.site_code || '');
         const fullName = String(row.shop || '').trim();
         const overflow = ratio !== null && capped && ratio > scaleMax * 1.02;
-        const barColor = ratio === null ? '#c8d3de' : ratio >= alert ? '#c0392b' : '#0f766e';
+        const barColor = ratio === null ? '#c8d3de' : ratio >= alert ? '#c0392b' : baseBarColor;
         const widthStyle = ratio === null || scaleMax <= 0
           ? '0'
           : `${Math.max(1.5, Math.min(100, (ratio / scaleMax) * 100)).toFixed(1)}%`;
@@ -1005,9 +1055,13 @@
       return b.ratio - a.ratio;
     });
     if (!rows.length) {
-      body.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">暫無存貨數據。</td></tr>';
+      body.innerHTML = '<tr><td colspan="12" class="text-center text-secondary">暫無存貨數據。</td></tr>';
       return;
     }
+    const fmtIntCell = (v) => {
+      const n = num(v);
+      return n === null ? '—' : Math.round(n).toLocaleString('en-US');
+    };
     body.innerHTML = rows.map((row) => `<tr>
       <td><button type="button" class="om-link-btn" data-stock-site="${esc(row.site_code)}">${esc(row.site_code)}</button><div class="om-shop">${esc(row.shop || '')}</div></td>
       <td>${row.report_date ? `${esc(fmtDate(row.report_date))}<div class="hint">${esc(row.report_kind || '')}</div>` : '<span class="om-muted">—</span>'}</td>
@@ -1017,6 +1071,10 @@
       <td>${deltaHtml(row.wow_delta_pt)}</td>
       <td>${esc(String(row.sku_count_0sale ?? '—'))} / ${esc(String(row.total_sku_carry ?? '—'))}${row.rf_sku_count !== null && row.rf_sku_count !== undefined ? `<div class="hint">RF ${esc(String(row.rf_sku_count))}</div>` : ''}</td>
       <td>${fmtRatio(row.ovs_carry_ratio)}${row.ovs_wow_delta_pt == null ? '' : `<div class="hint">${deltaHtml(row.ovs_wow_delta_pt)}</div>`}</td>
+      <td>${fmtIntCell(row.total_d_item_qty)}</td>
+      <td>${fmtMoney(row.total_d_item_value)}</td>
+      <td>${fmtRatio(row.d_item_ratio)}${row.d_item_wow_delta_pt == null ? '' : `<div class="hint">${deltaHtml(row.d_item_wow_delta_pt)}</div>`}</td>
+      <td>${row.d_item_turnday == null ? '—' : `${fmtIntCell(row.d_item_turnday)} 日`}</td>
     </tr>`).join('');
     body.querySelectorAll('[data-stock-site]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1043,7 +1101,7 @@
 
   /** 切換走勢口徑：兩個圖卡已合併，只重畫圖與排名，不重新打 API */
   function setStockMetric(metric) {
-    const next = metric === 'sku' ? 'sku' : 'value';
+    const next = metric === 'sku' ? 'sku' : metric === 'd_item' ? 'd_item' : 'value';
     if (next === omStockMetric) return;
     omStockMetric = next;
     document.querySelectorAll('[data-om-stock-metric]').forEach((btn) => {
@@ -1082,7 +1140,11 @@
       title: '存貨走勢',
       subtitle: () => {
         const period = $('om_stock_period')?.textContent || '';
-        const metric = omStockMetric === 'sku' ? '不良存貨 SKU ÷ Carry SKU' : '每週不良存貨佔比';
+        const metric = omStockMetric === 'sku'
+          ? '不良存貨 SKU ÷ Carry SKU'
+          : omStockMetric === 'd_item'
+            ? '每週 D item 佔比'
+            : '每週不良存貨佔比';
         return [metric, period].filter(Boolean).join(' · ');
       },
       filename: () => `NDRF_OM存貨走勢_${state.user?.display_name || state.user?.username || 'OM'}`,
@@ -1091,10 +1153,18 @@
 
     cx.mount('om_share_export', {
       target: () => $('om_share_chart'),
-      title: () => (omStockMetric === 'sku' ? '管轄店舖不良 SKU 比率排名' : '管轄店舖不良佔比排名'),
+      title: () => (omStockMetric === 'sku'
+        ? '管轄店舖不良 SKU 比率排名'
+        : omStockMetric === 'd_item'
+          ? '管轄店舖 D item 佔比排名'
+          : '管轄店舖不良佔比排名'),
       subtitle: () => {
         const scope = $('om_share_note')?.textContent || '';
-        const metric = omStockMetric === 'sku' ? '不良 SKU ÷ Carry SKU' : '不良存貨佔比';
+        const metric = omStockMetric === 'sku'
+          ? '不良 SKU ÷ Carry SKU'
+          : omStockMetric === 'd_item'
+            ? 'D item 佔比'
+            : '不良存貨佔比';
         return [scope, metric].filter(Boolean).join(' · ');
       },
       filename: () => `NDRF_OM店舖排名_${state.user?.display_name || state.user?.username || 'OM'}`,

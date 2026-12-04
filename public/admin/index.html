@@ -560,13 +560,14 @@
             </div>
           </div>
           <div class="card-body collapse show" id="stk-upload-collapse">
-            <p class="text-secondary small">每店佔比 = Excess Stock Value (P90D 0 Sales) ÷ Shop Stock Value (CM)。<b>同一報表日期再上載 = 直接取代舊批次</b>（毋須先刪）；第 1 欄為 <b>Total</b> 的全公司合計列會由伺服器自動剔除，不會計入任何 KPI、排名或趨勢。補錄舊月結時逐檔上載，每檔填實際日期。</p>
+            <p class="text-secondary small">每店不良存貨佔比 = Excess Stock Value (P90D 0 Sales) ÷ Shop Stock Value (CM)；<b>D item 佔比</b> = D item 報表的 Shop Stock Value (CM) ÷ 同日 90日0銷售報表的全店 Shop Stock Value (CM)。<b>同一報表日期＋同一類別再上載 = 直接取代該類別舊批次</b>（90日0銷售 與 D item Value 同日各自獨立存放，互不覆蓋）；第 1 欄為 <b>Total</b> 的全公司合計列會由伺服器自動剔除，不會計入任何 KPI、排名或趨勢。補錄舊月結時逐檔上載，每檔填實際日期。</p>
             <div class="d-flex gap-2 mb-2 flex-wrap align-items-end">
               <div><label class="form-label" for="stk_date">報表日期</label><input type="date" id="stk_date" class="form-control"></div>
+              <div><label class="form-label" for="stk_category">類別</label><select id="stk_category" class="form-select"><option value="p90d_0sales">90日0銷售</option><option value="d_item">D item Value</option></select></div>
               <div><label class="form-label" for="stk_kind">類型</label><select id="stk_kind" class="form-select"><option value="weekly">週更</option><option value="month_end">月結</option><option value="ad_hoc">臨時</option></select></div>
               <div class="flex-grow-1" style="min-width:200px"><label class="form-label" for="stk_note">備註</label><input type="text" id="stk_note" class="form-control" maxlength="200" placeholder="例如 月結補錄 / 重上修正"></div>
               <div style="min-width:220px"><label class="form-label" for="stk_file">Excel (.xlsx)</label><input type="file" id="stk_file" accept=".xlsx" class="form-control"></div>
-              <div class="align-self-end"><button class="btn btn-primary" id="btn_stk_upload" type="button">上載並取代同日批次</button></div>
+              <div class="align-self-end"><button class="btn btn-primary" id="btn_stk_upload" type="button">上載並取代同日同類別批次</button></div>
             </div>
             <div class="hint" id="stk_date_hint">檔名含 <code>23Oct2026</code> 這類日期會自動填入報表日期（可再手改）</div>
             <div id="stk_upload_result"></div>
@@ -598,6 +599,7 @@
                   <div class="seg-switch stk-mtd-metric" id="stk_group_metric" role="group" aria-label="指標口徑">
                     <button class="seg-switch-btn is-active" type="button" data-stk-group-metric="sku" aria-pressed="true">不良 SKU ÷ SKU Carry</button>
                     <button class="seg-switch-btn" type="button" data-stk-group-metric="value" aria-pressed="false">不良存貨值 ÷ 存貨值</button>
+                    <button class="seg-switch-btn" type="button" data-stk-group-metric="d_item" aria-pressed="false">D item 佔比</button>
                   </div>
                   <div class="seg-switch stk-mtd-switch" id="stk_mtd_switch" role="tablist" aria-label="排名顯示方式">
                     <button class="seg-switch-btn" type="button" role="tab" aria-selected="false" data-stk-mtd-view="rank">排行榜</button>
@@ -662,8 +664,12 @@
 
         <div class="card mt-3">
           <div class="card-header">
-            <h3 class="card-title">佔比趨勢（不良存貨 ÷ 店舖存貨）</h3>
+            <h3 class="card-title" id="stk_trend_title">佔比趨勢（不良存貨 ÷ 店舖存貨）</h3>
             <div class="card-actions d-flex flex-wrap gap-2 align-items-center">
+              <div class="seg-switch" id="stk_trend_metric" role="group" aria-label="趨勢圖指標">
+                <button class="seg-switch-btn is-active" type="button" data-stk-trend-metric="ratio" aria-pressed="true">不良存貨佔比</button>
+                <button class="seg-switch-btn" type="button" data-stk-trend-metric="d_item" aria-pressed="false">D item 佔比</button>
+              </div>
               <div class="d-flex align-items-center gap-2">
                 <label class="text-secondary small mb-0 text-nowrap" for="stk_chart_store">店舖</label>
                 <select id="stk_chart_store" class="form-select form-select-sm" style="min-width:210px" aria-label="選擇走勢圖店舖">
@@ -706,15 +712,15 @@
               <summary>每店明細表（全部店舖，可搜尋／排序／分頁）</summary>
               <div class="d-flex gap-2 mt-3 mb-2 flex-wrap align-items-end">
                 <div style="min-width:180px"><label class="form-label" for="stk_q">搜尋（Site / 店舖 / OM / 性質）</label><input type="text" id="stk_q" class="form-control form-control-sm" placeholder="例如 HC63" autocomplete="off"></div>
-                <div><label class="form-label" for="stk_sort">排序</label><select id="stk_sort" class="form-select form-select-sm"><option value="ratio_desc">不良存貨佔比 高→低</option><option value="ratio_asc">不良存貨佔比 低→高</option><option value="ovscarry_desc">不良存貨 SKU÷店內貨品 高→低</option><option value="rf_desc">RF SKU 高→低</option><option value="rf_delta_desc">RF 較上期增加最多</option><option value="excess_desc">不良存貨值 高→低</option><option value="wow_desc">WoW 惡化最多</option></select></div>
+                <div><label class="form-label" for="stk_sort">排序</label><select id="stk_sort" class="form-select form-select-sm"><option value="ratio_desc">不良存貨佔比 高→低</option><option value="ratio_asc">不良存貨佔比 低→高</option><option value="ovscarry_desc">不良存貨 SKU÷店內貨品 高→低</option><option value="ditem_desc">D item 佔比 高→低</option><option value="ditem_turnday_desc">D item Turnday 高→低</option><option value="rf_desc">RF SKU 高→低</option><option value="rf_delta_desc">RF 較上期增加最多</option><option value="excess_desc">不良存貨值 高→低</option><option value="wow_desc">WoW 惡化最多</option></select></div>
                 <div><label class="form-label" for="stk_only">只顯示</label><select id="stk_only" class="form-select form-select-sm"><option value="">全部</option><option value="worse">WoW 惡化</option><option value="better">WoW 改善</option></select></div>
                 <button class="btn btn-sm" id="btn_stk_clear" type="button">重設</button>
               </div>
               <div id="stk_week_error"></div>
               <div class="admin-table-wrap stk-detail-wrap">
                 <table class="table table-vcenter table-hover card-table stk-detail">
-                  <thead><tr><th scope="col">Site</th><th scope="col">店舖</th><th scope="col">OM</th><th scope="col">Shop Nature</th><th scope="col" class="text-end" title="RF = 自動補貨的 SKU 數（參考值，本身不代表好壞）">RF SKU</th><th scope="col" class="text-end" title="與上一期 RF SKU 數的差額">RF 較上期</th><th scope="col" class="text-end" title="不良存貨 SKU 佔店內貨品比率 = No. of Overstock SKU (P90D 0 Sales) ÷ No. of SKU Carry">不良存貨 SKU ÷ 店內貨品</th><th scope="col" class="text-end" title="Excess Stock Value (P90D 0 Sales)">不良存貨值</th><th scope="col" class="text-end" title="Shop Stock Value (CM)">店舖存貨值</th><th scope="col" class="text-end" title="不良存貨值 ÷ 店舖存貨值">不良存貨佔比</th><th scope="col" class="text-end" title="不良存貨佔比與上一期的百分點差">不良存貨佔比 WoW</th></tr></thead>
-                  <tbody id="stk_detail_body"><tr><td colspan="11" class="text-center text-secondary">載入中…</td></tr></tbody>
+                  <thead><tr><th scope="col">Site</th><th scope="col">店舖</th><th scope="col">OM</th><th scope="col">Shop Nature</th><th scope="col" class="text-end" title="RF = 自動補貨的 SKU 數（參考值，本身不代表好壞）">RF SKU</th><th scope="col" class="text-end" title="與上一期 RF SKU 數的差額">RF 較上期</th><th scope="col" class="text-end" title="不良存貨 SKU 佔店內貨品比率 = No. of Overstock SKU (P90D 0 Sales) ÷ No. of SKU Carry">不良存貨 SKU ÷ 店內貨品</th><th scope="col" class="text-end" title="Excess Stock Value (P90D 0 Sales)">不良存貨值</th><th scope="col" class="text-end" title="Shop Stock Value (CM)">店舖存貨值</th><th scope="col" class="text-end" title="不良存貨值 ÷ 店舖存貨值">不良存貨佔比</th><th scope="col" class="text-end" title="不良存貨佔比與上一期的百分點差">不良存貨佔比 WoW</th><th scope="col" class="text-end" title="同日 D item 報表的 Shop Stock Qty (CM)">D item Stock Qty (CM)</th><th scope="col" class="text-end" title="同日 D item 報表的 Shop Stock Value (CM)">D item Stock Value (CM)</th><th scope="col" class="text-end" title="D item 存貨值 ÷ 全店存貨值 (CM)">D item 佔比</th><th scope="col" class="text-end" title="同日 D item 報表的 Shop Turnday (90D COGS)">D item Turnday (90D COGS)</th></tr></thead>
+                  <tbody id="stk_detail_body"><tr><td colspan="15" class="text-center text-secondary">載入中…</td></tr></tbody>
                 </table>
               </div>
               <div class="admin-pagination">
@@ -777,7 +783,7 @@
             <div id="stk_batch_error"></div>
             <div class="table-responsive">
               <table class="table table-vcenter stk-batches">
-                <thead><tr><th scope="col">報表日期</th><th scope="col">類型</th><th scope="col" class="text-end">店數</th><th scope="col" class="text-end">行數</th><th scope="col">備註</th><th scope="col">上載者</th><th scope="col">上載時間</th><th scope="col">驗證</th><th scope="col">操作</th></tr></thead>
+                <thead><tr><th scope="col">報表日期</th><th scope="col">類別</th><th scope="col">類型</th><th scope="col" class="text-end">店數</th><th scope="col" class="text-end">行數</th><th scope="col">備註</th><th scope="col">上載者</th><th scope="col">上載時間</th><th scope="col">驗證</th><th scope="col">操作</th></tr></thead>
                 <tbody id="stk_batches_body"><tr><td colspan="9" class="text-center text-secondary">載入中…</td></tr></tbody>
               </table>
             </div>

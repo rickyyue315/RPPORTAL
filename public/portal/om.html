@@ -209,6 +209,7 @@
           <div class="om-metric-switch" id="om_stock_metric" role="group" aria-label="走勢口徑">
             <button class="om-metric-btn is-active" type="button" data-om-stock-metric="value" aria-pressed="true">每週不良存貨佔比</button>
             <button class="om-metric-btn" type="button" data-om-stock-metric="sku" aria-pressed="false">每週不良存貨 SKU ÷ Carry SKU</button>
+            <button class="om-metric-btn" type="button" data-om-stock-metric="d_item" aria-pressed="false">每週 D item 佔比</button>
           </div>
           <div class="dash-legend" id="om_stock_legend">
             <span class="dash-legend-item" id="om_stock_legend_store" hidden>
@@ -257,6 +258,10 @@
                   <th>較上一期</th>
                   <th>不良 SKU / Carry SKU</th>
                   <th>SKU 比率</th>
+                  <th>D item Stock Qty (CM)</th>
+                  <th>D item Stock Value (CM)</th>
+                  <th>D item 佔比</th>
+                  <th>D item Turnday (90D COGS)</th>
                 </tr>
               </thead>
               <tbody id="om_stock_table_body">

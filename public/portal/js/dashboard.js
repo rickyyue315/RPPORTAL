@@ -3,12 +3,16 @@
   const $ = (id) => document.getElementById(id);
   const p = window.portal;
   const COLOR_SELF = '#0f5c9c';
+  const COLOR_D_ITEM = '#d97706';
   const COLOR_COMPANY = '#94a3b8';
   /** 趨勢圖顯示最近幾個月（店舖端固定 12 個月） */
   const CHART_MONTHS = 12;
 
   let loading = false;
   let currentSite = '';
+  /** 走勢圖口徑：ratio = 不良存貨佔比；d_item = D item 佔比 */
+  let chartMetric = 'ratio';
+  let lastStockState = null;
 
   /** 'YYYY-MM-DD' 往前推 n 個月；月底自動夾到該月最後一日 */
   function monthsBefore(dateStr, n) {
@@ -93,8 +97,8 @@
       .sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)));
   }
 
-  function toPoints(rows) {
-    return rows.map((row) => ({ date: row.report_date, value: num(row.ratio) }));
+  function toPoints(rows, key) {
+    return rows.map((row) => ({ date: row.report_date, value: num(row[key || 'ratio']) }));
   }
 
   /* ---------- 畫面 ---------- */
@@ -180,6 +184,15 @@
     const ovsRatio = firstNum([kpi.ovs_carry_ratio, last && last.ovs_carry_ratio]);
     const companyOvs = firstNum([kpi.company_ovs_carry_ratio]);
     const vsCompany = ovsRatio !== null && companyOvs !== null ? (ovsRatio - companyOvs) * 100 : null;
+    // D item 佔比 = D item 存貨值 ÷ 店舖存貨值；同時顯示 D item 存貨值、件數及 Turnday (90D COGS)
+    const dItemQty = firstNum([kpi.total_d_item_qty, last && last.d_item_qty]);
+    const dItemVal = firstNum([kpi.total_d_item_value, last && last.d_item_value]);
+    const dItemTurnday = firstNum([kpi.d_item_turnday, last && last.d_item_turnday]);
+    const companyDItemTurnday = firstNum([kpi.company_d_item_turnday]);
+    const dItemRatio = firstNum([kpi.d_item_ratio, last && last.d_item_ratio]);
+    const companyDItem = firstNum([kpi.company_d_item_ratio]);
+    const dItemVsCompany = dItemRatio !== null && companyDItem !== null ? (dItemRatio - companyDItem) * 100 : null;
+    const fmtIntVal = (v) => (v === null ? '—' : Math.round(v).toLocaleString('en-US'));
     const dateLabel = last ? `${dashDate(last.report_date)} 期` : '';
     const zeroDivide = ratio === null && soh !== null && Math.abs(soh) < 0.005;
 
@@ -197,6 +210,22 @@
           : (companyOvs === null ? '全公司暫無對比數據' : `全公司 ${fmtRatio(companyOvs)}`),
         '',
         ovsRatio === null || vsCompany === null ? '' : deltaNote(vsCompany, '較全公司')),
+      kpiCard('D item 佔比', fmtRatio(dItemRatio),
+        dItemRatio === null
+          ? '最新一期尚未有 D item 數據'
+          : [
+              dItemVal !== null ? `D item ${fmtMoney(dItemVal)}` : '',
+              companyDItem === null ? '' : `全公司 ${fmtRatio(companyDItem)}`,
+            ].filter(Boolean).join('｜'),
+        '',
+        dItemRatio === null || dItemVsCompany === null ? '' : deltaNote(dItemVsCompany, '較全公司')),
+      kpiCard('D item Shop Turnday (90D COGS)', dItemTurnday === null ? '—' : `${fmtIntVal(dItemTurnday)} 日`,
+        dItemTurnday === null && dItemQty === null
+          ? '最新一期尚未有 D item 數據'
+          : [
+              dItemQty !== null ? `存貨件數 ${fmtIntVal(dItemQty)}` : '',
+              companyDItemTurnday !== null ? `全公司 ${fmtIntVal(companyDItemTurnday)} 日` : '',
+            ].filter(Boolean).join('｜')),
     ].join('');
   }
 
@@ -204,7 +233,10 @@
     const el = $('dash_chart');
     const note = $('dash_chart_note');
     const period = $('dash_chart_period');
+    const titleEl = $('dash_chart_title');
     if (!el) return;
+    const isDItem = chartMetric === 'd_item';
+    if (titleEl) titleEl.textContent = isDItem ? '每週 D item 佔比' : '每週不良存貨佔比';
     if (note) note.textContent = '';
     if (period) period.textContent = '';
 
@@ -226,6 +258,10 @@
 
     if (!usable.length) {
       if (chartApi) chartApi.clear(el); else el.innerHTML = '';
+      if (isDItem) {
+        el.innerHTML = '<div class="ct-empty">最近 12 個月暫無 D item 佔比數據，待 RP Team 上載 D item Value 報表後會自動顯示。</div>';
+        return;
+      }
       renderEmpty('本週未收到此店數據', 'RP Team 在最新的 I14「By Shop」報表未見到你的店舖（或該期店舖存貨值為 0），所以暫時沒有佔比可以顯示。下週報表上載後會自動更新；如有疑問請聯絡 RP Team。');
       return;
     }
@@ -236,8 +272,8 @@
       el.innerHTML = '<div class="ct-empty">目前只有 1 期資料，下週上載後會顯示走勢。</div>';
       if (period) period.textContent = String(usable[0].date).slice(0, 10);
       if (note) {
-        note.textContent = `本期佔比 ${fmtRatio(usable[0].value)}`
-          + (companyAvg !== null ? `；全公司合計（加權）${fmtRatio(companyAvg)}。` : '。');
+        note.textContent = `本期${isDItem ? ' D item ' : ''}佔比 ${fmtRatio(usable[0].value)}`
+          + (!isDItem && companyAvg !== null ? `；全公司合計（加權）${fmtRatio(companyAvg)}。` : '。');
       }
       return;
     }
@@ -253,8 +289,8 @@
 
     const chartSeries = [{
       key: 'shop',
-      label: '本店佔比',
-      color: COLOR_SELF,
+      label: isDItem ? '本店 D item 佔比' : '本店佔比',
+      color: isDItem ? COLOR_D_ITEM : COLOR_SELF,
       points,
     }];
     if (companyUsable.length) {
@@ -273,14 +309,28 @@
       emptyText: '暫無佔比數據',
       yFormat: (v) => `${(Number(v) * 100).toFixed(1)}%`,
       tipFormat: (v) => fmtRatio(v),
-      ariaLabel: `本店不良存貨佔比趨勢，共 ${usable.length} 期，最新 ${fmtRatio(usable[usable.length - 1].value)}`,
+      ariaLabel: `本店${isDItem ? 'D item' : '不良存貨'}佔比趨勢，共 ${usable.length} 期，最新 ${fmtRatio(usable[usable.length - 1].value)}`,
     });
 
     const gaps = points.length - usable.length;
     const parts = [];
-    if (gaps) parts.push(`有 ${gaps} 期店舖存貨值為 0（除零），該期斷線，不會當成 0%。`);
+    if (gaps) {
+      parts.push(isDItem
+        ? `有 ${gaps} 期未上載 D item 報表（或存貨值為 0），該期斷線，不會當成 0%。`
+        : `有 ${gaps} 期店舖存貨值為 0（除零），該期斷線，不會當成 0%。`);
+    }
     parts.push('點或懸停圖表可看該期數值。');
     if (note) note.textContent = parts.join('');
+  }
+
+  function renderCurrentChart() {
+    if (!lastStockState) return;
+    const key = chartMetric === 'd_item' ? 'd_item_ratio' : 'ratio';
+    renderChart(
+      toPoints(lastStockState.rows, key),
+      toPoints(lastStockState.companyRows, key),
+      lastStockState.companyAvg,
+    );
   }
 
   /* ---------- 載入 ---------- */
@@ -306,7 +356,8 @@
 
       showSections();
       renderKpi(data, rows);
-      renderChart(toPoints(rows), toPoints(companyRows), firstNum([data.company_avg_ratio]));
+      lastStockState = { rows, companyRows, companyAvg: firstNum([data.company_avg_ratio]) };
+      renderCurrentChart();
       if (data.has_data === false) {
         showError('最新一期報表未見到你的店舖（圖表顯示的是之前期數）。', 'warning');
       }
@@ -328,6 +379,23 @@
   // 合併頁的登出由 zero-sales.js 綁定；避免同一下點按觸發兩次
   const logout = $('logout_link');
   if (logout && standalone) logout.addEventListener('click', (e) => { e.preventDefault(); p.logout(); });
+
+  const metricSwitch = $('dash_chart_metric');
+  if (metricSwitch) {
+    metricSwitch.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('[data-dash-metric]') : null;
+      if (!btn) return;
+      const next = btn.dataset.dashMetric === 'd_item' ? 'd_item' : 'ratio';
+      if (next === chartMetric) return;
+      chartMetric = next;
+      metricSwitch.querySelectorAll('[data-dash-metric]').forEach((b) => {
+        const active = b.dataset.dashMetric === next;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      renderCurrentChart();
+    });
+  }
 
   let started = false;
   let starting = null;

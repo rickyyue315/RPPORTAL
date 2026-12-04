@@ -177,6 +177,7 @@ import {
   listShopStockBatches,
   updateShopStockBatch,
   upsertShopStockBatch,
+  SHOP_STOCK_DATA_CATEGORIES,
   SHOP_STOCK_REPORT_KINDS,
   ShopStockDateConflictError,
   ShopStockImportError,
@@ -3833,10 +3834,12 @@ const stockUploadSchema = z.object({
   report_date: z.string().trim().refine(isValidIsoDate, '報表日期格式應為 YYYY-MM-DD'),
   // 只接受 migration 026 CHECK 的三個值（weekly / month_end / ad_hoc），不接受別名
   report_kind: z.enum(SHOP_STOCK_REPORT_KINDS).optional().default('weekly'),
+  // 只接受 migration 044 CHECK 的兩個值（p90d_0sales / d_item）
+  data_category: z.enum(SHOP_STOCK_DATA_CATEGORIES).optional().default('p90d_0sales'),
   note: z.string().max(1000).optional().default(''),
 });
 
-/** POST /api/admin/stock/batches — 上載 By Shop 報表；同一 report_date = 直接取代該批 */
+/** POST /api/admin/stock/batches — 上載 By Shop 報表；同一 report_date + data_category = 直接取代該批 */
 adminRouter.post(
   '/stock/batches',
   requireAdmin,
@@ -3859,6 +3862,7 @@ adminRouter.post(
         buffer: file!.buffer,
         reportDate: meta.data.report_date,
         reportKind: meta.data.report_kind ?? 'weekly',
+        dataCategory: meta.data.data_category ?? 'p90d_0sales',
         note: meta.data.note ?? '',
         uploadedBy: req.adminUsername ?? '',
         maxRows: config.maxImportRows,
@@ -3874,8 +3878,9 @@ adminRouter.post(
             batch_id: result.batch.id,
             report_date: result.batch.report_date,
             report_kind: result.batch.report_kind,
+            data_category: result.batch.data_category,
             replaced: result.replaced,
-            // 同日重上會刪掉舊批次，舊 id / 行數 / hash 是唯一可回溯的痕跡
+            // 同日同類別重上會刪掉舊批次，舊 id / 行數 / hash 是唯一可回溯的痕跡
             replaced_batch_id: result.replacedBatch?.id ?? null,
             replaced_row_count: result.replacedBatch?.rowCount ?? null,
             replaced_content_hash: result.replacedBatch?.contentHash ?? null,
@@ -3888,10 +3893,12 @@ adminRouter.post(
         });
       }
       // 新報表可能把店舖轉給新 OM；自動建立對應 OM 帳戶（不阻塞上載）。
-      try {
-        await syncOmPortalAccounts(req.adminUsername ?? 'system');
-      } catch (err) {
-        console.error('[stock] OM account sync failed', err);
+      if (result.batch.data_category === 'p90d_0sales') {
+        try {
+          await syncOmPortalAccounts(req.adminUsername ?? 'system');
+        } catch (err) {
+          console.error('[stock] OM account sync failed', err);
+        }
       }
       res.status(result.replaced || result.noop ? 200 : 201).json({
         ok: true,
@@ -4038,6 +4045,7 @@ adminRouter.delete(
       metadata: {
         batch_id: batchId,
         report_date: result.reportDate,
+        data_category: result.dataCategory,
         week_label: result.weekLabel,
         deleted_rows: result.deletedRows,
         deleted_stores: result.deletedStores,

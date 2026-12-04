@@ -319,6 +319,11 @@ export interface OmStockSeriesPoint {
   ovs_carry_ratio: number | null;
   /** 不良 SKU 比率與上一期的百分點差 */
   ovs_wow_delta_pt: number | null;
+  total_d_item_qty: number | null;
+  total_d_item_value: number | null;
+  d_item_turnday: number | null;
+  d_item_ratio: number | null;
+  d_item_wow_delta_pt: number | null;
 }
 
 export interface OmStockStoreRow {
@@ -339,6 +344,11 @@ export interface OmStockStoreRow {
   rf_sku_count: number | null;
   ovs_carry_ratio: number | null;
   ovs_wow_delta_pt: number | null;
+  total_d_item_qty: number | null;
+  total_d_item_value: number | null;
+  d_item_turnday: number | null;
+  d_item_ratio: number | null;
+  d_item_wow_delta_pt: number | null;
 }
 
 export interface OmStockKpi {
@@ -353,8 +363,15 @@ export interface OmStockKpi {
   total_sku_carry: number | null;
   ovs_carry_ratio: number | null;
   ovs_wow_delta_pt: number | null;
+  total_d_item_qty: number | null;
+  total_d_item_value: number | null;
+  d_item_turnday: number | null;
+  d_item_ratio: number | null;
+  d_item_wow_delta_pt: number | null;
   company_ratio: number | null;
   company_ovs_carry_ratio: number | null;
+  company_d_item_ratio: number | null;
+  company_d_item_turnday: number | null;
   delta_vs_company_pt: number | null;
 }
 
@@ -367,6 +384,9 @@ export interface OmStockCompanySeriesPoint {
   total_sku_carry: number | null;
   ovs_carry_ratio: number | null;
   ovs_wow_delta_pt: number | null;
+  d_item_ratio: number | null;
+  d_item_wow_delta_pt: number | null;
+  d_item_turnday: number | null;
 }
 
 export interface OmStockSummary {
@@ -418,6 +438,14 @@ function skuCount(value: unknown): number | null {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+function payloadNum(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim().replace(/,/g, '');
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
 interface OmStockRawRow {
   site_code: string;
   shop: string;
@@ -429,6 +457,11 @@ interface OmStockRawRow {
   sku_count_0sale: unknown;
   carry_text: unknown;
   rf_text: unknown;
+  has_d_item: boolean;
+  d_item_qty: unknown;
+  d_item_value: unknown;
+  d_item_turnday_text: unknown;
+  d_item_daily_cogs_text: unknown;
 }
 
 export async function getOmStockSummary(username: string, selectedSiteCode = ''): Promise<OmStockSummary> {
@@ -451,10 +484,19 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
             s.shop_stock_value_cm,
             s.sku_count_0sale,
             s.payload->>'No. of SKU Carry' AS carry_text,
-            s.payload->>'No. of RF SKU' AS rf_text
+            s.payload->>'No. of RF SKU' AS rf_text,
+            (db.id IS NOT NULL) AS has_d_item,
+            ds.shop_stock_qty_cm AS d_item_qty,
+            ds.shop_stock_value_cm AS d_item_value,
+            ds.payload->>'Shop Turnday (90D COGS)' AS d_item_turnday_text,
+            ds.payload->>'P90D Daily COGS' AS d_item_daily_cogs_text
        FROM shop_stock_snapshots s
        JOIN shop_stock_batches b ON b.id = s.batch_id
-      WHERE s.site_code = ANY($1::text[])
+       LEFT JOIN shop_stock_batches db
+         ON db.report_date = b.report_date AND db.data_category = 'd_item'
+       LEFT JOIN shop_stock_snapshots ds
+         ON ds.batch_id = db.id AND ds.site_code = s.site_code
+      WHERE b.data_category = 'p90d_0sales' AND s.site_code = ANY($1::text[])
       ORDER BY b.report_date, s.site_code`,
     [siteCodes],
   );
@@ -475,6 +517,11 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       rf_sku_count: null,
       ovs_carry_ratio: null,
       ovs_wow_delta_pt: null,
+      total_d_item_qty: null,
+      total_d_item_value: null,
+      d_item_turnday: null,
+      d_item_ratio: null,
+      d_item_wow_delta_pt: null,
     }));
     return empty;
   }
@@ -488,6 +535,11 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     sku0: number;
     carry: number;
     hasCarry: boolean;
+    dItemQty: number;
+    dItemValue: number;
+    dItemTurndayVal: number;
+    dItemDailyCogs: number;
+    hasDItem: boolean;
   }
   const byDate = new Map<string, Agg>();
   for (const row of r.rows) {
@@ -497,6 +549,10 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     const excess = num(row.excess_value_0sale);
     const sku0 = num(row.sku_count_0sale);
     const carry = skuCount(row.carry_text);
+    const dItemQty = num(row.d_item_qty);
+    const dItem = num(row.d_item_value);
+    const dItemTurnday = payloadNum(row.d_item_turnday_text);
+    const dItemDailyCogs = payloadNum(row.d_item_daily_cogs_text);
     let agg = byDate.get(date);
     if (!agg) {
       agg = {
@@ -508,6 +564,11 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
         sku0: 0,
         carry: 0,
         hasCarry: false,
+        dItemQty: 0,
+        dItemValue: 0,
+        dItemTurndayVal: 0,
+        dItemDailyCogs: 0,
+        hasDItem: false,
       };
       byDate.set(date, agg);
     }
@@ -515,6 +576,21 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     if (soh !== null && soh > 0) {
       agg.soh += soh;
       agg.excess += excess ?? 0;
+      if (row.has_d_item) {
+        agg.hasDItem = true;
+        agg.dItemQty += dItemQty ?? 0;
+        agg.dItemValue += dItem ?? 0;
+        if (dItem !== null && dItem > 0) {
+          let cogs = dItemDailyCogs !== null && dItemDailyCogs > 0 ? dItemDailyCogs : null;
+          if (cogs === null && dItemTurnday !== null && dItemTurnday > 0) {
+            cogs = dItem / dItemTurnday;
+          }
+          if (cogs !== null && cogs > 0) {
+            agg.dItemTurndayVal += dItem;
+            agg.dItemDailyCogs += cogs;
+          }
+        }
+      }
     }
     agg.sku0 += sku0 ?? 0;
     if (carry !== null) {
@@ -537,10 +613,16 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       total_sku_carry: agg.hasCarry ? agg.carry : null,
       ovs_carry_ratio: agg.hasCarry ? ratioOf(agg.sku0, agg.carry) : null,
       ovs_wow_delta_pt: null,
+      total_d_item_qty: agg.hasDItem && agg.soh > 0 ? agg.dItemQty : null,
+      total_d_item_value: agg.hasDItem && agg.soh > 0 ? agg.dItemValue : null,
+      d_item_turnday: agg.hasDItem && agg.dItemDailyCogs > 0 ? agg.dItemTurndayVal / agg.dItemDailyCogs : null,
+      d_item_ratio: agg.hasDItem ? ratioOf(agg.dItemValue, agg.soh) : null,
+      d_item_wow_delta_pt: null,
     }));
   for (let i = 1; i < series.length; i += 1) {
     series[i]!.wow_delta_pt = deltaPt(series[i]!.ratio, series[i - 1]!.ratio);
     series[i]!.ovs_wow_delta_pt = deltaPt(series[i]!.ovs_carry_ratio, series[i - 1]!.ovs_carry_ratio);
+    series[i]!.d_item_wow_delta_pt = deltaPt(series[i]!.d_item_ratio, series[i - 1]!.d_item_ratio);
   }
 
   const company = await getShopStockSummary();
@@ -553,6 +635,9 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     total_sku_carry: point.total_sku_carry,
     ovs_carry_ratio: point.ovs_carry_ratio,
     ovs_wow_delta_pt: null,
+    d_item_ratio: point.d_item_ratio,
+    d_item_wow_delta_pt: point.d_item_wow_delta_pt,
+    d_item_turnday: point.d_item_turnday,
   }));
   for (let i = 1; i < company_series.length; i += 1) {
     company_series[i]!.ovs_wow_delta_pt = deltaPt(
@@ -562,6 +647,8 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
   }
   const companyByDate = new Map(company_series.map((point) => [point.report_date, point.ratio]));
   const companyOvsByDate = new Map(company_series.map((point) => [point.report_date, point.ovs_carry_ratio]));
+  const companyDItemByDate = new Map(company_series.map((point) => [point.report_date, point.d_item_ratio]));
+  const companyDItemTurndayByDate = new Map(company_series.map((point) => [point.report_date, point.d_item_turnday]));
 
   // 每店最新一期（同店按 report_date 升序，取最後兩期計 WoW）
   const rowsByStore = new Map<string, OmStockRawRow[]>();
@@ -592,6 +679,11 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
         rf_sku_count: null,
         ovs_carry_ratio: null,
         ovs_wow_delta_pt: null,
+        total_d_item_qty: null,
+        total_d_item_value: null,
+        d_item_turnday: null,
+        d_item_ratio: null,
+        d_item_wow_delta_pt: null,
       };
     }
     const latestRatio = ratioOf(latest.excess_value_0sale, latest.shop_stock_value_cm);
@@ -600,6 +692,13 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     const prevCarry = previous ? skuCount(previous.carry_text) : null;
     const latestOvs = carry !== null ? ratioOf(latest.sku_count_0sale, carry) : null;
     const prevOvs = previous && prevCarry !== null ? ratioOf(previous.sku_count_0sale, prevCarry) : null;
+    const latestDItemQty = latest.has_d_item ? num(latest.d_item_qty) : null;
+    const latestDItemValue = latest.has_d_item ? num(latest.d_item_value) : null;
+    const latestDItemTurnday = latest.has_d_item ? payloadNum(latest.d_item_turnday_text) : null;
+    const latestDItemRatio = latest.has_d_item ? ratioOf(latest.d_item_value, latest.shop_stock_value_cm) : null;
+    const prevDItemRatio = previous && previous.has_d_item
+      ? ratioOf(previous.d_item_value, previous.shop_stock_value_cm)
+      : null;
     return {
       site_code: store.site_code,
       shop: store.shop,
@@ -615,6 +714,11 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       rf_sku_count: skuCount(latest.rf_text),
       ovs_carry_ratio: latestOvs,
       ovs_wow_delta_pt: deltaPt(latestOvs, prevOvs),
+      total_d_item_qty: latestDItemQty,
+      total_d_item_value: latestDItemValue,
+      d_item_turnday: latestDItemTurnday,
+      d_item_ratio: latestDItemRatio,
+      d_item_wow_delta_pt: deltaPt(latestDItemRatio, prevDItemRatio),
     };
   });
 
@@ -638,15 +742,23 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
           total_sku_carry: carry,
           ovs_carry_ratio: carry !== null ? ratioOf(row.sku_count_0sale, carry) : null,
           ovs_wow_delta_pt: null,
+          total_d_item_qty: row.has_d_item ? num(row.d_item_qty) : null,
+          total_d_item_value: row.has_d_item ? num(row.d_item_value) : null,
+          d_item_turnday: row.has_d_item ? payloadNum(row.d_item_turnday_text) : null,
+          d_item_ratio: row.has_d_item ? ratioOf(row.d_item_value, row.shop_stock_value_cm) : null,
+          d_item_wow_delta_pt: null,
         };
       });
     for (let i = 1; i < selectedSeries.length; i += 1) {
       selectedSeries[i]!.wow_delta_pt = deltaPt(selectedSeries[i]!.ratio, selectedSeries[i - 1]!.ratio);
       selectedSeries[i]!.ovs_wow_delta_pt = deltaPt(selectedSeries[i]!.ovs_carry_ratio, selectedSeries[i - 1]!.ovs_carry_ratio);
+      selectedSeries[i]!.d_item_wow_delta_pt = deltaPt(selectedSeries[i]!.d_item_ratio, selectedSeries[i - 1]!.d_item_ratio);
     }
     const lastSelected = selectedSeries[selectedSeries.length - 1];
     const selectedCompanyRatio = lastSelected ? companyByDate.get(lastSelected.report_date) ?? null : null;
     const selectedCompanyOvs = lastSelected ? companyOvsByDate.get(lastSelected.report_date) ?? null : null;
+    const selectedCompanyDItem = lastSelected ? companyDItemByDate.get(lastSelected.report_date) ?? null : null;
+    const selectedCompanyDItemTurnday = lastSelected ? companyDItemTurndayByDate.get(lastSelected.report_date) ?? null : null;
     const selectedKpi: OmStockKpi | null = lastSelected
       ? {
           report_date: lastSelected.report_date,
@@ -660,8 +772,15 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
           total_sku_carry: lastSelected.total_sku_carry,
           ovs_carry_ratio: lastSelected.ovs_carry_ratio,
           ovs_wow_delta_pt: lastSelected.ovs_wow_delta_pt,
+          total_d_item_qty: lastSelected.total_d_item_qty,
+          total_d_item_value: lastSelected.total_d_item_value,
+          d_item_turnday: lastSelected.d_item_turnday,
+          d_item_ratio: lastSelected.d_item_ratio,
+          d_item_wow_delta_pt: lastSelected.d_item_wow_delta_pt,
           company_ratio: selectedCompanyRatio,
           company_ovs_carry_ratio: selectedCompanyOvs,
+          company_d_item_ratio: selectedCompanyDItem,
+          company_d_item_turnday: selectedCompanyDItemTurnday,
           delta_vs_company_pt: deltaPt(lastSelected.ratio, selectedCompanyRatio),
         }
       : null;
@@ -682,6 +801,8 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
   }
   const companyRatio = companyByDate.get(latestPoint.report_date) ?? null;
   const companyOvsRatio = companyOvsByDate.get(latestPoint.report_date) ?? null;
+  const companyDItemRatio = companyDItemByDate.get(latestPoint.report_date) ?? null;
+  const companyDItemTurnday = companyDItemTurndayByDate.get(latestPoint.report_date) ?? null;
   return {
     has_data: true,
     site_count: stores.length,
@@ -700,8 +821,15 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       total_sku_carry: latestPoint.total_sku_carry,
       ovs_carry_ratio: latestPoint.ovs_carry_ratio,
       ovs_wow_delta_pt: latestPoint.ovs_wow_delta_pt,
+      total_d_item_qty: latestPoint.total_d_item_qty,
+      total_d_item_value: latestPoint.total_d_item_value,
+      d_item_turnday: latestPoint.d_item_turnday,
+      d_item_ratio: latestPoint.d_item_ratio,
+      d_item_wow_delta_pt: latestPoint.d_item_wow_delta_pt,
       company_ratio: companyRatio,
       company_ovs_carry_ratio: companyOvsRatio,
+      company_d_item_ratio: companyDItemRatio,
+      company_d_item_turnday: companyDItemTurnday,
       delta_vs_company_pt: deltaPt(latestPoint.ratio, companyRatio),
     },
     stores: stockStores,

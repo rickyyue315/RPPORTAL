@@ -1583,10 +1583,11 @@
     // 超過 12 個月時，12 個月之前的那一段（去年）用淺色畫
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
 
-    const points = visible.map((row) => ({
-      date: row.report_date,
-      value: num(isDItem ? row.d_item_ratio : row.ratio),
-    }));
+    const points = (isDItem ? visible.filter((row) => row.has_d_item || num(row.d_item_ratio) !== null) : visible)
+      .map((row) => ({
+        date: row.report_date,
+        value: num(isDItem ? row.d_item_ratio : row.ratio),
+      }));
     // 只有真的有 12 個月之前的資料時，才需要分段與圖例；否則一條線到底
     const hasYearPart = !!yearCutoff
       && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
@@ -1846,14 +1847,16 @@
       ? companyRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
       : companyRows;
 
-    const storePoints = visibleStore.map((row) => ({
-      date: row.report_date,
-      value: num(isDItem ? row.d_item_ratio : row.ratio),
-    }));
-    const companyPoints = visibleCompany.map((row) => ({
-      date: row.report_date,
-      value: num(isDItem ? row.d_item_ratio : row.ratio),
-    }));
+    const storePoints = (isDItem ? visibleStore.filter((row) => num(row.d_item_ratio) !== null) : visibleStore)
+      .map((row) => ({
+        date: row.report_date,
+        value: num(isDItem ? row.d_item_ratio : row.ratio),
+      }));
+    const companyPoints = (isDItem ? visibleCompany.filter((row) => num(row.d_item_ratio) !== null) : visibleCompany)
+      .map((row) => ({
+        date: row.report_date,
+        value: num(isDItem ? row.d_item_ratio : row.ratio),
+      }));
     const storeUsable = storePoints.filter((point) => point.value !== null);
     const companyUsable = companyPoints.filter((point) => point.value !== null);
     // 放大波動：兩條線一齊計範圍，否則被壓扁的那條（通常是全公司）會畫出框外

@@ -806,15 +806,18 @@
     const omSeries = selected ? data.series : [];
 
     if (isDItem) {
-      const company = (data.company_series || []).filter((row) => row.d_item_ratio !== null && row.d_item_ratio !== undefined);
+      const hasDItemVal = (row) => row.d_item_ratio !== null && row.d_item_ratio !== undefined;
+      const dSeries = (series || []).filter(hasDItemVal);
+      const dOmSeries = (omSeries || []).filter(hasDItemVal);
+      const company = (data.company_series || []).filter(hasDItemVal);
       const companyByDate = new Map((data.company_series || []).map((row) => [row.report_date, row.d_item_ratio]));
       renderRatioTrend({
         elId: 'om_stock_chart',
         periodId: 'om_stock_period',
         noteId: 'om_stock_note',
         valueKey: 'd_item_ratio',
-        series,
-        omSeries,
+        series: dSeries,
+        omSeries: dOmSeries,
         company,
         selfLabel,
         emptyText: '暫無可顯示的 D item 佔比走勢。',

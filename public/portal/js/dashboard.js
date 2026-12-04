@@ -252,6 +252,11 @@
       companyPoints = companyPoints.filter((row) => String(row.date || '').slice(0, 10) >= cutoff);
     }
 
+    if (isDItem) {
+      points = points.filter((row) => row.value !== null);
+      companyPoints = companyPoints.filter((row) => row.value !== null);
+    }
+
     const usable = points.filter((row) => row.value !== null);
     const companyUsable = companyPoints.filter((row) => row.value !== null);
     const chartApi = globalThis.ChartLite;

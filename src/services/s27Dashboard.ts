@@ -572,10 +572,7 @@ export interface S27SkuQuery {
   pageSize?: number;
 }
 
-function buildSkuWhere(batchId: string, filters: S27SkuQuery): { whereSql: string; params: unknown[] } {
-  const clauses: string[] = ['batch_id = $1'];
-  const params: unknown[] = [batchId];
-
+function appendSkuFilterClauses(clauses: string[], params: unknown[], filters: S27SkuQuery): void {
   if (filters.mch1) {
     params.push(filters.mch1);
     clauses.push(`mch1 = $${params.length}`);
@@ -618,7 +615,12 @@ function buildSkuWhere(batchId: string, filters: S27SkuQuery): { whereSql: strin
       `(sku ILIKE ${p} OR brand ILIKE ${p} OR desc_text ILIKE ${p} OR buyer ILIKE ${p} OR mch2 ILIKE ${p} OR main_prob ILIKE ${p})`,
     );
   }
+}
 
+function buildSkuWhere(batchId: string, filters: S27SkuQuery): { whereSql: string; params: unknown[] } {
+  const clauses: string[] = ['batch_id = $1'];
+  const params: unknown[] = [batchId];
+  appendSkuFilterClauses(clauses, params, filters);
   return { whereSql: clauses.join(' AND '), params };
 }
 
@@ -763,5 +765,359 @@ export async function exportS27SkusForCsv(filters: S27SkuQuery): Promise<{
   return {
     reportDate: String(batch.report_date).slice(0, 10),
     rows: rowsRes.rows.map(mapSkuRow),
+  };
+}
+
+export interface S27GmroiAttributionQuery {
+  fromDate?: string;
+  toDate?: string;
+  mch1?: string;
+  buyer?: string;
+  adjSst?: string;
+  q?: string;
+  limit?: number;
+}
+
+export interface S27GmroiAttributionItem {
+  sku: string;
+  brand: string;
+  desc_text: string;
+  buyer: string;
+  mch1: string;
+  mch2: string;
+  status: 'both' | 'added' | 'removed';
+  fromSales: number;
+  toSales: number;
+  fromGp: number;
+  toGp: number;
+  deltaGp: number;
+  fromStock: number;
+  toStock: number;
+  deltaStock: number;
+  fromShopStock: number;
+  toShopStock: number;
+  deltaShopStock: number;
+  fromWhStock: number;
+  toWhStock: number;
+  deltaWhStock: number;
+  fromGmroi: number | null;
+  toGmroi: number | null;
+  gpEffect: number;
+  stockEffect: number;
+  contribution: number;
+  driver: 'gp_up' | 'gp_down' | 'wh_stock_down' | 'wh_stock_up' | 'shop_stock_down' | 'shop_stock_up';
+}
+
+export interface S27GmroiAttributionSummary {
+  fromDate: string;
+  toDate: string;
+  skuCount: number;
+  addedCount: number;
+  removedCount: number;
+  fromGp: number;
+  toGp: number;
+  deltaGp: number;
+  fromStock: number;
+  toStock: number;
+  deltaStock: number;
+  fromShopStock: number;
+  toShopStock: number;
+  fromWhStock: number;
+  toWhStock: number;
+  fromGmroi: number | null;
+  toGmroi: number | null;
+  deltaGmroi: number | null;
+  gpEffectTotal: number;
+  stockEffectTotal: number;
+}
+
+export interface S27GmroiAttributionResult {
+  availableDates: string[];
+  fromDate: string | null;
+  toDate: string | null;
+  summary: S27GmroiAttributionSummary | null;
+  topPositive: S27GmroiAttributionItem[];
+  topNegative: S27GmroiAttributionItem[];
+}
+
+function classifyAttributionDriver(
+  gpEffect: number,
+  stockEffect: number,
+  deltaShopStock: number,
+  deltaWhStock: number,
+): S27GmroiAttributionItem['driver'] {
+  if (Math.abs(gpEffect) >= Math.abs(stockEffect)) {
+    return gpEffect >= 0 ? 'gp_up' : 'gp_down';
+  }
+  if (Math.abs(deltaWhStock) >= Math.abs(deltaShopStock)) {
+    return stockEffect >= 0 ? 'wh_stock_down' : 'wh_stock_up';
+  }
+  return stockEffect >= 0 ? 'shop_stock_down' : 'shop_stock_up';
+}
+
+/**
+ * Exact period-over-period SKU attribution for 全線 GMROI（含倉庫）:
+ *   ΔGMROI = GMROI_1 - GMROI_0 = Σ_i [ (ΔGP_i - GMROI_0 * ΔStock_i) / S_1 ]
+ * Decomposes each SKU's exact contribution into GP effect and Stock (shop vs warehouse) effect.
+ */
+export async function getS27GmroiAttribution(
+  filters: S27GmroiAttributionQuery,
+): Promise<S27GmroiAttributionResult> {
+  const detailBatchesRes = await query<{ id: string; report_date: string }>(
+    `SELECT id::text, report_date::text
+       FROM s27_batches
+      WHERE has_details = true
+      ORDER BY report_date DESC`,
+  );
+  const batches = detailBatchesRes.rows.map((r) => ({
+    id: r.id,
+    report_date: String(r.report_date).slice(0, 10),
+  }));
+  const availableDates = batches.map((b) => b.report_date);
+
+  if (batches.length < 2) {
+    return {
+      availableDates,
+      fromDate: batches[0]?.report_date ?? null,
+      toDate: batches[0]?.report_date ?? null,
+      summary: null,
+      topPositive: [],
+      topNegative: [],
+    };
+  }
+
+  const toBatch =
+    (filters.toDate ? batches.find((b) => b.report_date === filters.toDate) : undefined) ?? batches[0]!;
+
+  let fromBatch = filters.fromDate ? batches.find((b) => b.report_date === filters.fromDate) : undefined;
+  if (!fromBatch) {
+    // Default to ~1 month (closest to 28-35 days before toBatch), or earliest earlier batch
+    const toMs = new Date(`${toBatch.report_date}T00:00:00Z`).getTime();
+    const targetMs = toMs - 30 * 86400_000;
+    const earlier = batches.filter((b) => b.report_date < toBatch.report_date);
+    if (earlier.length > 0) {
+      fromBatch = earlier.reduce((best, cur) => {
+        const bestDiff = Math.abs(new Date(`${best.report_date}T00:00:00Z`).getTime() - targetMs);
+        const curDiff = Math.abs(new Date(`${cur.report_date}T00:00:00Z`).getTime() - targetMs);
+        return curDiff < bestDiff ? cur : best;
+      });
+    }
+  }
+
+  if (!fromBatch || fromBatch.id === toBatch.id) {
+    return {
+      availableDates,
+      fromDate: fromBatch?.report_date ?? null,
+      toDate: toBatch.report_date,
+      summary: null,
+      topPositive: [],
+      topNegative: [],
+    };
+  }
+
+  // Ensure chronological order if user picked reversed dates
+  if (fromBatch.report_date > toBatch.report_date) {
+    const tmp = fromBatch;
+    fromBatch = toBatch;
+    // eslint-disable-next-line no-param-reassign
+    filters = { ...filters };
+    return getS27GmroiAttribution({
+      ...filters,
+      fromDate: tmp.report_date,
+      toDate: fromBatch.report_date,
+    });
+  }
+
+  const params: unknown[] = [fromBatch.id, toBatch.id];
+  const fClauses: string[] = ['batch_id = $1'];
+  const tClauses: string[] = ['batch_id = $2'];
+  appendSkuFilterClauses(fClauses, params, filters);
+  // Build matching filter clauses for t using the same filter values
+  const tFilterStart = params.length;
+  appendSkuFilterClauses(tClauses, params, filters);
+  void tFilterStart;
+
+  const sql = `
+    WITH f AS (
+      SELECT sku, brand, desc_text, buyer, mch1, mch2,
+             COALESCE(sales_12m, 0)::float8 AS sales_12m,
+             COALESCE(gp_12m, 0)::float8 AS gp_12m,
+             COALESCE(stock_cost, 0)::float8 AS stock_cost,
+             gmroi::float8 AS gmroi,
+             COALESCE(NULLIF(extra_json->>'shopStock', ''), '0')::float8 AS shop_stock,
+             COALESCE(NULLIF(extra_json->>'whStock', ''), '0')::float8 AS wh_stock
+        FROM s27_sku_details
+       WHERE ${fClauses.join(' AND ')}
+    ),
+    t AS (
+      SELECT sku, brand, desc_text, buyer, mch1, mch2,
+             COALESCE(sales_12m, 0)::float8 AS sales_12m,
+             COALESCE(gp_12m, 0)::float8 AS gp_12m,
+             COALESCE(stock_cost, 0)::float8 AS stock_cost,
+             gmroi::float8 AS gmroi,
+             COALESCE(NULLIF(extra_json->>'shopStock', ''), '0')::float8 AS shop_stock,
+             COALESCE(NULLIF(extra_json->>'whStock', ''), '0')::float8 AS wh_stock
+        FROM s27_sku_details
+       WHERE ${tClauses.join(' AND ')}
+    )
+    SELECT
+      COALESCE(t.sku, f.sku) AS sku,
+      COALESCE(NULLIF(t.brand, ''), f.brand, '') AS brand,
+      COALESCE(NULLIF(t.desc_text, ''), f.desc_text, '') AS desc_text,
+      COALESCE(NULLIF(t.buyer, ''), f.buyer, '') AS buyer,
+      COALESCE(NULLIF(t.mch1, ''), f.mch1, '') AS mch1,
+      COALESCE(NULLIF(t.mch2, ''), f.mch2, '') AS mch2,
+      CASE
+        WHEN f.sku IS NULL THEN 'added'
+        WHEN t.sku IS NULL THEN 'removed'
+        ELSE 'both'
+      END AS status,
+      COALESCE(f.sales_12m, 0)::float8 AS from_sales,
+      COALESCE(t.sales_12m, 0)::float8 AS to_sales,
+      COALESCE(f.gp_12m, 0)::float8 AS from_gp,
+      COALESCE(t.gp_12m, 0)::float8 AS to_gp,
+      COALESCE(f.stock_cost, 0)::float8 AS from_stock,
+      COALESCE(t.stock_cost, 0)::float8 AS to_stock,
+      COALESCE(f.shop_stock, 0)::float8 AS from_shop_stock,
+      COALESCE(t.shop_stock, 0)::float8 AS to_shop_stock,
+      COALESCE(f.wh_stock, 0)::float8 AS from_wh_stock,
+      COALESCE(t.wh_stock, 0)::float8 AS to_wh_stock,
+      f.gmroi AS from_gmroi,
+      t.gmroi AS to_gmroi
+    FROM f
+    FULL OUTER JOIN t ON f.sku = t.sku
+  `;
+
+  const res = await query<Record<string, unknown>>(sql, params);
+
+  let fromGp = 0;
+  let toGp = 0;
+  let fromStock = 0;
+  let toStock = 0;
+  let fromShopStock = 0;
+  let toShopStock = 0;
+  let fromWhStock = 0;
+  let toWhStock = 0;
+  let addedCount = 0;
+  let removedCount = 0;
+
+  for (const r of res.rows) {
+    fromGp += Number(r.from_gp ?? 0);
+    toGp += Number(r.to_gp ?? 0);
+    fromStock += Number(r.from_stock ?? 0);
+    toStock += Number(r.to_stock ?? 0);
+    fromShopStock += Number(r.from_shop_stock ?? 0);
+    toShopStock += Number(r.to_shop_stock ?? 0);
+    fromWhStock += Number(r.from_wh_stock ?? 0);
+    toWhStock += Number(r.to_wh_stock ?? 0);
+    if (r.status === 'added') addedCount++;
+    if (r.status === 'removed') removedCount++;
+  }
+
+  const fromGmroi = fromStock > 0 ? fromGp / fromStock : null;
+  const toGmroi = toStock > 0 ? toGp / toStock : null;
+  const deltaGmroi = fromGmroi !== null && toGmroi !== null ? toGmroi - fromGmroi : null;
+
+  const baseGmroi = fromGmroi ?? 0;
+  const denom = toStock > 0 ? toStock : 0;
+
+  const items: S27GmroiAttributionItem[] = [];
+  if (denom > 0 && fromGmroi !== null) {
+    for (const r of res.rows) {
+      const fGp = Number(r.from_gp ?? 0);
+      const tGp = Number(r.to_gp ?? 0);
+      const fSt = Number(r.from_stock ?? 0);
+      const tSt = Number(r.to_stock ?? 0);
+      const fShop = Number(r.from_shop_stock ?? 0);
+      const tShop = Number(r.to_shop_stock ?? 0);
+      const fWh = Number(r.from_wh_stock ?? 0);
+      const tWh = Number(r.to_wh_stock ?? 0);
+
+      const dGp = tGp - fGp;
+      const dSt = tSt - fSt;
+      const dShop = tShop - fShop;
+      const dWh = tWh - fWh;
+
+      const gpEffect = dGp / denom;
+      const stockEffect = (-baseGmroi * dSt) / denom;
+      const contribution = gpEffect + stockEffect;
+
+      if (Math.abs(contribution) < 1e-8 && Math.abs(dGp) < 0.01 && Math.abs(dSt) < 0.01) {
+        continue;
+      }
+
+      items.push({
+        sku: String(r.sku),
+        brand: String(r.brand ?? ''),
+        desc_text: String(r.desc_text ?? ''),
+        buyer: String(r.buyer ?? ''),
+        mch1: String(r.mch1 ?? ''),
+        mch2: String(r.mch2 ?? ''),
+        status: r.status as 'both' | 'added' | 'removed',
+        fromSales: Number(r.from_sales ?? 0),
+        toSales: Number(r.to_sales ?? 0),
+        fromGp: fGp,
+        toGp: tGp,
+        deltaGp: dGp,
+        fromStock: fSt,
+        toStock: tSt,
+        deltaStock: dSt,
+        fromShopStock: fShop,
+        toShopStock: tShop,
+        deltaShopStock: dShop,
+        fromWhStock: fWh,
+        toWhStock: tWh,
+        deltaWhStock: dWh,
+        fromGmroi: toNum(r.from_gmroi),
+        toGmroi: toNum(r.to_gmroi),
+        gpEffect,
+        stockEffect,
+        contribution,
+        driver: classifyAttributionDriver(gpEffect, stockEffect, dShop, dWh),
+      });
+    }
+  }
+
+  const limit = Math.min(100, Math.max(5, filters.limit ?? 30));
+  const topPositive = items
+    .filter((i) => i.contribution > 0)
+    .sort((a, b) => b.contribution - a.contribution)
+    .slice(0, limit);
+  const topNegative = items
+    .filter((i) => i.contribution < 0)
+    .sort((a, b) => a.contribution - b.contribution)
+    .slice(0, limit);
+
+  const gpEffectTotal = denom > 0 ? (toGp - fromGp) / denom : 0;
+  const stockEffectTotal = denom > 0 && fromGmroi !== null ? (-baseGmroi * (toStock - fromStock)) / denom : 0;
+
+  return {
+    availableDates,
+    fromDate: fromBatch.report_date,
+    toDate: toBatch.report_date,
+    summary: {
+      fromDate: fromBatch.report_date,
+      toDate: toBatch.report_date,
+      skuCount: res.rows.length,
+      addedCount,
+      removedCount,
+      fromGp,
+      toGp,
+      deltaGp: toGp - fromGp,
+      fromStock,
+      toStock,
+      deltaStock: toStock - fromStock,
+      fromShopStock,
+      toShopStock,
+      fromWhStock,
+      toWhStock,
+      fromGmroi,
+      toGmroi,
+      deltaGmroi,
+      gpEffectTotal,
+      stockEffectTotal,
+    },
+    topPositive,
+    topNegative,
   };
 }

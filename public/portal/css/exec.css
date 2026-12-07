@@ -597,6 +597,45 @@ tbody tr.clickable:hover { background: #eef6ff; }
 .lightbox-bar { width: 100%; max-width: 1200px; display: flex; justify-content: space-between; align-items: center; color: #fff; margin-bottom: 12px; font-size: 14px; font-weight: 700; }
 .btn-ghost-light { background: rgba(255, 255, 255, 0.14); color: #fff; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 6px; padding: 5px 11px; font-size: 12px; cursor: pointer; }
 
+/* GMROI Attribution */
+.attr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.attr-date-pair { display: flex; align-items: center; gap: 6px; }
+.attr-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+@media (max-width: 1000px) { .attr-summary-strip { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .attr-summary-strip { grid-template-columns: 1fr; } }
+.attr-kpi {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.attr-kpi-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.attr-kpi-val { font-size: 16px; font-weight: 800; color: var(--ink); margin-top: 2px; }
+.attr-kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.attr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 1120px) { .attr-grid { grid-template-columns: 1fr; } }
+.attr-col { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.attr-col-head {
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  border-bottom: 1px solid var(--border);
+}
+.attr-col-head.attr-pos { background: #ecfdf5; color: #166534; }
+.attr-col-head.attr-neg { background: #fef2f2; color: #991b1b; }
+.attr-tbl-wrap { max-height: 360px; overflow-y: auto; }
+.attr-tbl-wrap td { vertical-align: middle; font-size: 12px; }
+.attr-sku-link { cursor: pointer; color: var(--brand); font-weight: 700; text-decoration: none; }
+.attr-sku-link:hover { text-decoration: underline; }
+.attr-sub-line { font-size: 11px; color: var(--muted); }
+.attr-val-pos { color: #166534; font-weight: 700; }
+.attr-val-neg { color: #b91c1c; font-weight: 700; }
+
 @media print {
   .header-controls, .nav-tabs, .filter-bar, .pager-bar, .guide-nav { display: none !important; }
   .exec-header { position: static; box-shadow: none; }

@@ -206,5 +206,38 @@ describe('S27 Executive Dashboard (Plan B)', () => {
     expect(outWs!.rowCount).toBe(3); // 1 header + 2 SKUs
     expect(outWs!.getRow(2).getCell(2).value).toBe('110087702002');
     expect(outWs!.getRow(2).getCell(10).value).toBe('P1 嚴重');
+
+    // 9. Exec fetches GMROI period-over-period SKU attribution
+    // Adjust 2026-12-06 SKU stock & GP slightly to test positive/negative decomposition
+    await db.query(
+      `UPDATE s27_sku_details
+          SET gp_12m = 260000, stock_cost = 60000,
+              extra_json = jsonb_set(extra_json, '{whStock}', '20000'::jsonb)
+        WHERE sku = '110334027001'
+          AND batch_id = (SELECT id FROM s27_batches WHERE report_date = '2026-12-06')`,
+    );
+    await db.query(
+      `UPDATE s27_sku_details
+          SET stock_cost = 150000,
+              extra_json = jsonb_set(extra_json, '{whStock}', '100000'::jsonb)
+        WHERE sku = '110087702002'
+          AND batch_id = (SELECT id FROM s27_batches WHERE report_date = '2026-12-06')`,
+    );
+
+    const attrRes = await execAgent.get('/api/portal/exec/s27/gmroi-attribution?from=2026-11-29&to=2026-12-06');
+    expect(attrRes.status).toBe(200);
+    expect(attrRes.body.availableDates).toEqual(['2026-12-06', '2026-11-29']);
+    expect(attrRes.body.summary.fromDate).toBe('2026-11-29');
+    expect(attrRes.body.summary.toDate).toBe('2026-12-06');
+    const sum = attrRes.body.summary;
+    // Exact decomposition identity: gpEffectTotal + stockEffectTotal === deltaGmroi
+    expect(sum.gpEffectTotal + sum.stockEffectTotal).toBeCloseTo(sum.deltaGmroi, 8);
+    expect(attrRes.body.topPositive).toHaveLength(1);
+    expect(attrRes.body.topPositive[0].sku).toBe('110334027001');
+    expect(attrRes.body.topPositive[0].contribution).toBeGreaterThan(0);
+    expect(attrRes.body.topNegative).toHaveLength(1);
+    expect(attrRes.body.topNegative[0].sku).toBe('110087702002');
+    expect(attrRes.body.topNegative[0].driver).toBe('wh_stock_up');
+    expect(attrRes.body.topNegative[0].contribution).toBeLessThan(0);
   });
 });

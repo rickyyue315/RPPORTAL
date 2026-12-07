@@ -151,6 +151,78 @@
             </div>
           </div>
 
+          <div class="card" id="gmroi_attr_card">
+            <div class="card-head">
+              <div>
+                <h2>全線 GMROI（含倉庫）雙期 SKU 歸因分析</h2>
+                <div class="card-sub">精確拆解兩期之間全線 GMROI 大升／大落的主要貢獻 SKU（區分「毛利變動」與「店舖／倉庫存貨變動」）</div>
+              </div>
+              <div class="attr-controls">
+                <div class="attr-date-pair">
+                  <select id="attr_from_date" class="inline-input" title="期初基準日"></select>
+                  <span class="muted fw-600">→</span>
+                  <select id="attr_to_date" class="inline-input" title="期末比較日"></select>
+                </div>
+                <div class="seg-group" id="attr_preset_btns">
+                  <button type="button" class="seg-btn active" data-preset="1m">近 1 個月</button>
+                  <button type="button" class="seg-btn" data-preset="1w">近 1 週</button>
+                </div>
+                <select id="attr_cate_filter" class="inline-input">
+                  <option value="">全部 Cate</option>
+                </select>
+                <select id="attr_buyer_filter" class="inline-input">
+                  <option value="">全部 Buyer</option>
+                </select>
+                <select id="attr_adjsst_filter" class="inline-input">
+                  <option value="">全部 Adj. SST</option>
+                </select>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="attr-summary-strip" id="attr_summary_strip">
+                <div class="muted">載入歸因分析中…</div>
+              </div>
+              <div class="attr-grid">
+                <div class="attr-col">
+                  <div class="attr-col-head attr-pos">🚀 Top 拉升全線 GMROI 的 SKU</div>
+                  <div class="tbl-wrap attr-tbl-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>SKU / 貨品</th>
+                          <th>Buyer · Cate</th>
+                          <th class="text-right">期初→期末 GMROI</th>
+                          <th class="text-right">Δ 12M GP$</th>
+                          <th class="text-right">Δ 全線存貨（店／倉）</th>
+                          <th class="text-right">GMROI 貢獻</th>
+                        </tr>
+                      </thead>
+                      <tbody id="attr_pos_tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="attr-col">
+                  <div class="attr-col-head attr-neg">📉 Top 拖累全線 GMROI 的 SKU</div>
+                  <div class="tbl-wrap attr-tbl-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>SKU / 貨品</th>
+                          <th>Buyer · Cate</th>
+                          <th class="text-right">期初→期末 GMROI</th>
+                          <th class="text-right">Δ 12M GP$</th>
+                          <th class="text-right">Δ 全線存貨（店／倉）</th>
+                          <th class="text-right">GMROI 貢獻</th>
+                        </tr>
+                      </thead>
+                      <tbody id="attr_neg_tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <div>

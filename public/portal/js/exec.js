@@ -204,12 +204,14 @@
     populateBuyerAndAdjSstDropdowns(data.summary.buyers || [], data.summary.adjSst || []);
     renderOverviewPanels();
     state.skuPage = 1;
-    await loadSkus();
+    await Promise.all([loadSkus(), loadGmroiAttribution({ preset: '1m' })]);
   }
 
   function populateCateDropdown(cates) {
     const sel = $('sku_cate_filter');
+    const attrSel = $('attr_cate_filter');
     const prev = sel.value;
+    const attrPrev = attrSel ? attrSel.value : '';
     const opts = ['<option value="">全部 Cate (MCH1)</option>'];
     cates
       .filter((c) => c.mch1 !== '總計')
@@ -218,18 +220,36 @@
       });
     sel.innerHTML = opts.join('');
     if (prev) sel.value = prev;
+    if (attrSel) {
+      attrSel.innerHTML = ['<option value="">全部 Cate</option>', ...opts.slice(1)].join('');
+      if (attrPrev) attrSel.value = attrPrev;
+    }
   }
 
   function populateBuyerAndAdjSstDropdowns(buyers, adjSst) {
     const bSel = $('sku_buyer_filter');
+    const attrBSel = $('attr_buyer_filter');
     const bPrev = bSel.value;
-    bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...buyers.map((b) => `<option value="${esc(b.buyer)}">${esc(b.buyer)}</option>`)].join('');
+    const attrBPrev = attrBSel ? attrBSel.value : '';
+    const bOpts = buyers.map((b) => `<option value="${esc(b.buyer)}">${esc(b.buyer)}</option>`);
+    bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...bOpts].join('');
     if (bPrev) bSel.value = bPrev;
+    if (attrBSel) {
+      attrBSel.innerHTML = ['<option value="">全部 Buyer</option>', ...bOpts].join('');
+      if (attrBPrev) attrBSel.value = attrBPrev;
+    }
 
     const sSel = $('sku_adjsst_filter');
+    const attrSSel = $('attr_adjsst_filter');
     const sPrev = sSel.value;
-    sSel.innerHTML = ['<option value="">全部 Adj. SST</option>', ...adjSst.map((s) => `<option value="${esc(s.adjSst)}">${esc(s.adjSst)}</option>`)].join('');
+    const attrSPrev = attrSSel ? attrSSel.value : '';
+    const sOpts = adjSst.map((s) => `<option value="${esc(s.adjSst)}">${esc(s.adjSst)}</option>`);
+    sSel.innerHTML = ['<option value="">全部 Adj. SST</option>', ...sOpts].join('');
     if (sPrev) sSel.value = sPrev;
+    if (attrSSel) {
+      attrSSel.innerHTML = ['<option value="">全部 Adj. SST</option>', ...sOpts].join('');
+      if (attrSPrev) attrSSel.value = attrSPrev;
+    }
   }
 
   function renderOverviewPanels() {
@@ -972,7 +992,7 @@
     state.skuPage = 1;
   }
 
-  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '', buyer = '', adjSst = '' }) {
+  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '', buyer = '', adjSst = '', q = '' }) {
     resetSkuFilters();
     if (prob) $('sku_prob_filter').value = prob;
     if (quad) $('sku_quad_filter').value = quad;
@@ -980,9 +1000,157 @@
     if (alert) $('sku_alert_filter').value = alert;
     if (buyer) $('sku_buyer_filter').value = buyer;
     if (adjSst) $('sku_adjsst_filter').value = adjSst;
+    if (q) $('sku_search').value = q;
     switchTab('drilldown');
     void loadSkus();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const DRIVER_BADGE = {
+    gp_up: ['b-success', 'GP 提升'],
+    gp_down: ['b-danger', 'GP 下滑'],
+    wh_stock_down: ['b-success', '倉庫去庫存'],
+    wh_stock_up: ['b-warning', '倉庫補貨'],
+    shop_stock_down: ['b-success', '店舖去庫存'],
+    shop_stock_up: ['b-warning', '店舖補貨'],
+  };
+
+  function fmtSignedM(v) {
+    if (v == null) return '—';
+    const n = Number(v);
+    const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+    const abs = Math.abs(n);
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+  }
+
+  function fmtSignedGmroi(v, d = 3) {
+    if (v == null) return '—';
+    const n = Number(v);
+    const sign = n > 0 ? '+' : '';
+    return `${sign}${n.toFixed(d)}×`;
+  }
+
+  async function loadGmroiAttribution({ preset = '' } = {}) {
+    const strip = $('attr_summary_strip');
+    const posBody = $('attr_pos_tbody');
+    const negBody = $('attr_neg_tbody');
+    if (!strip || !posBody || !negBody) return;
+
+    const toEl = $('attr_to_date');
+    const fromEl = $('attr_from_date');
+    const params = new URLSearchParams();
+
+    const toDate = state.selectedDate || toEl?.value || '';
+    if (preset === '1w' && state.overview?.batches) {
+      const detailDates = state.overview.batches.filter((b) => b.has_details).map((b) => b.report_date);
+      const curTo = toDate || detailDates[0];
+      const idx = detailDates.indexOf(curTo);
+      if (curTo) params.set('to', curTo);
+      if (idx >= 0 && detailDates[idx + 1]) params.set('from', detailDates[idx + 1]);
+    } else if (preset === '1m') {
+      if (toDate) params.set('to', toDate);
+    } else {
+      if (fromEl?.value) params.set('from', fromEl.value);
+      if (toEl?.value) params.set('to', toEl.value);
+    }
+
+    const cate = $('attr_cate_filter')?.value || '';
+    const buyer = $('attr_buyer_filter')?.value || '';
+    const adjSst = $('attr_adjsst_filter')?.value || '';
+    if (cate) params.set('mch1', cate);
+    if (buyer) params.set('buyer', buyer);
+    if (adjSst) params.set('adjSst', adjSst);
+    params.set('limit', '25');
+
+    try {
+      const data = await apiFetch(`/api/portal/exec/s27/gmroi-attribution?${params.toString()}`);
+      const dates = data.availableDates || [];
+      if (fromEl && toEl && dates.length) {
+        const optsHtml = dates.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+        fromEl.innerHTML = optsHtml;
+        toEl.innerHTML = optsHtml;
+        if (data.fromDate) fromEl.value = data.fromDate;
+        if (data.toDate) toEl.value = data.toDate;
+      }
+
+      if (!data.summary) {
+        strip.innerHTML = '<div class="attr-kpi" style="grid-column:1/-1;"><div class="muted">至少需要兩期含 SKU 明細的報表才能進行雙期歸因比較。</div></div>';
+        posBody.innerHTML = '<tr><td colspan="6" class="text-center muted">尚無資料</td></tr>';
+        negBody.innerHTML = '<tr><td colspan="6" class="text-center muted">尚無資料</td></tr>';
+        return;
+      }
+
+      const s = data.summary;
+      const dShop = s.toShopStock - s.fromShopStock;
+      const dWh = s.toWhStock - s.fromWhStock;
+      const deltaCls = (s.deltaGmroi ?? 0) >= 0 ? 'attr-val-pos' : 'attr-val-neg';
+      const gpCls = s.gpEffectTotal >= 0 ? 'attr-val-pos' : 'attr-val-neg';
+      const stCls = s.stockEffectTotal >= 0 ? 'attr-val-pos' : 'attr-val-neg';
+
+      strip.innerHTML = `
+        <div class="attr-kpi">
+          <div class="attr-kpi-lbl">全線 GMROI 變動（${esc(s.fromDate)} → ${esc(s.toDate)}）</div>
+          <div class="attr-kpi-val num">${fmtGmroi(s.fromGmroi)} → ${fmtGmroi(s.toGmroi)} <span class="${deltaCls}">(${fmtSignedGmroi(s.deltaGmroi, 2)})</span></div>
+          <div class="attr-kpi-sub">對比 SKU ${fmtInt(s.skuCount)} 隻（新增 ${fmtInt(s.addedCount)} / 下架 ${fmtInt(s.removedCount)}）</div>
+        </div>
+        <div class="attr-kpi">
+          <div class="attr-kpi-lbl">① 毛利額變動貢獻（分子）</div>
+          <div class="attr-kpi-val num ${gpCls}">${fmtSignedGmroi(s.gpEffectTotal, 3)}</div>
+          <div class="attr-kpi-sub">12M GP$：${fmtM(s.fromGp)} → ${fmtM(s.toGp)}（${fmtSignedM(s.deltaGp)}）</div>
+        </div>
+        <div class="attr-kpi">
+          <div class="attr-kpi-lbl">② 存貨變動貢獻（分母）</div>
+          <div class="attr-kpi-val num ${stCls}">${fmtSignedGmroi(s.stockEffectTotal, 3)}</div>
+          <div class="attr-kpi-sub">總存貨 ${fmtSignedM(s.deltaStock)}（店舖 ${fmtSignedM(dShop)} · 倉庫 ${fmtSignedM(dWh)}）</div>
+        </div>
+        <div class="attr-kpi">
+          <div class="attr-kpi-lbl">解讀提示</div>
+          <div class="attr-kpi-val" style="font-size:13px;font-weight:700;">${Math.abs(s.stockEffectTotal) > Math.abs(s.gpEffectTotal) ? '主要受存貨（庫存水位）變動帶動' : '主要受 12M 毛利額變動帶動'}</div>
+          <div class="attr-kpi-sub">點擊下方任一 SKU 可鑽取明細</div>
+        </div>
+      `;
+
+      const renderRows = (rows, isPos) => {
+        if (!rows.length) {
+          return `<tr><td colspan="6" class="text-center muted">此區間無${isPos ? '正向拉升' : '負向拖累'} SKU</td></tr>`;
+        }
+        return rows
+          .map((r) => {
+            const [bCls, bTxt] = DRIVER_BADGE[r.driver] || ['b-neutral', '變動'];
+            const statusTag = r.status === 'added' ? ' <span class="badge b-info">新增</span>' : r.status === 'removed' ? ' <span class="badge b-neutral">下架</span>' : '';
+            const cCls = r.contribution >= 0 ? 'attr-val-pos' : 'attr-val-neg';
+            return `
+              <tr>
+                <td>
+                  <a class="attr-sku-link" data-attr-sku="${esc(r.sku)}">${esc(r.sku)}</a>${statusTag}
+                  <div class="attr-sub-line">${esc(r.brand)} · ${esc(r.desc_text).slice(0, 26)}</div>
+                </td>
+                <td>
+                  <div>${esc(r.buyer || '—')}</div>
+                  <div class="attr-sub-line">${esc(r.mch1 || '—')}</div>
+                </td>
+                <td class="text-right num">${fmtGmroi(r.fromGmroi)} → ${fmtGmroi(r.toGmroi)}</td>
+                <td class="text-right num ${r.deltaGp >= 0 ? 'attr-val-pos' : 'attr-val-neg'}">${fmtSignedM(r.deltaGp)}</td>
+                <td class="text-right num">
+                  <div>${fmtSignedM(r.deltaStock)}</div>
+                  <div class="attr-sub-line">店 ${fmtSignedM(r.deltaShopStock)} · 倉 ${fmtSignedM(r.deltaWhStock)}</div>
+                </td>
+                <td class="text-right num">
+                  <div class="${cCls}">${fmtSignedGmroi(r.contribution, 3)}</div>
+                  <span class="badge ${bCls}" style="margin-top:2px;">${bTxt}</span>
+                </td>
+              </tr>`;
+          })
+          .join('');
+      };
+
+      posBody.innerHTML = renderRows(data.topPositive || [], true);
+      negBody.innerHTML = renderRows(data.topNegative || [], false);
+    } catch (err) {
+      strip.innerHTML = `<div class="attr-kpi" style="grid-column:1/-1;color:var(--danger);">歸因分析載入失敗：${esc(err.message)}</div>`;
+    }
   }
 
   // Wire all DOM events (zero inline JS)
@@ -1014,6 +1182,28 @@
     $('btn_logout').addEventListener('click', async () => {
       await apiFetch('/api/portal/exec/logout', { method: 'POST' }).catch(() => undefined);
       showLoginView();
+    });
+
+    $('attr_preset_btns').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-preset]');
+      if (!btn) return;
+      document.querySelectorAll('#attr_preset_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      void loadGmroiAttribution({ preset: btn.dataset.preset });
+    });
+
+    ['attr_from_date', 'attr_to_date', 'attr_cate_filter', 'attr_buyer_filter', 'attr_adjsst_filter'].forEach((id) => {
+      $(id).addEventListener('change', () => {
+        if (id === 'attr_from_date' || id === 'attr_to_date') {
+          document.querySelectorAll('#attr_preset_btns .seg-btn').forEach((b) => b.classList.remove('active'));
+        }
+        void loadGmroiAttribution();
+      });
+    });
+
+    $('gmroi_attr_card').addEventListener('click', (e) => {
+      const link = e.target.closest('[data-attr-sku]');
+      if (!link) return;
+      jumpToSkuFilter({ q: link.dataset.attrSku });
     });
 
     $('btn_print').addEventListener('click', () => window.print());

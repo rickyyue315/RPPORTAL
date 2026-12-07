@@ -18,6 +18,7 @@ import {
 } from '../services/portalAuth.js';
 import {
   exportS27SkusForCsv,
+  getS27GmroiAttribution,
   getS27Overview,
   queryS27Skus,
 } from '../services/s27Dashboard.js';
@@ -133,6 +134,27 @@ execRouter.get(
       ? req.query.date
       : undefined;
     const data = await getS27Overview(dateParam);
+    res.json(data);
+  }),
+);
+
+execRouter.get(
+  '/s27/gmroi-attribution',
+  requireExecOrAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = req.query;
+    const fromDate = typeof q.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.from) ? q.from : undefined;
+    const toDate = typeof q.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.to) ? q.to : undefined;
+    const limit = typeof q.limit === 'string' && /^\d+$/.test(q.limit) ? Number(q.limit) : undefined;
+    const data = await getS27GmroiAttribution({
+      fromDate,
+      toDate,
+      mch1: typeof q.mch1 === 'string' ? q.mch1 : undefined,
+      buyer: typeof q.buyer === 'string' ? q.buyer : undefined,
+      adjSst: typeof q.adjSst === 'string' ? q.adjSst : undefined,
+      q: typeof q.q === 'string' ? q.q : undefined,
+      limit,
+    });
     res.json(data);
   }),
 );

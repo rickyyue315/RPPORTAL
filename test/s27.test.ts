@@ -186,10 +186,25 @@ describe('S27 Executive Dashboard (Plan B)', () => {
     expect(histSkus.body.total).toBe(1);
     expect(histSkus.body.rows[0].sku).toBe('110087702002');
 
-    // 8. Exec exports CSV
-    const csv = await execAgent.get('/api/portal/exec/s27/skus/export?date=2026-12-06');
-    expect(csv.status).toBe(200);
-    expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.text).toContain('110087702002');
+    // 8. Exec exports color-coded Excel (.xlsx)
+    const xlsxRes = await execAgent
+      .get('/api/portal/exec/s27/skus/export?date=2026-12-06')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(xlsxRes.status).toBe(200);
+    expect(xlsxRes.headers['content-type']).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    const outWb = new ExcelJS.Workbook();
+    await outWb.xlsx.load(xlsxRes.body as Buffer);
+    const outWs = outWb.getWorksheet('SKU 保留建議明細');
+    expect(outWs).toBeTruthy();
+    expect(outWs!.rowCount).toBe(3); // 1 header + 2 SKUs
+    expect(outWs!.getRow(2).getCell(2).value).toBe('110087702002');
+    expect(outWs!.getRow(2).getCell(10).value).toBe('P1 嚴重');
   });
 });

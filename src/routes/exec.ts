@@ -21,6 +21,7 @@ import {
   getS27Overview,
   queryS27Skus,
 } from '../services/s27Dashboard.js';
+import { buildS27SkuExcelBuffer } from '../lib/s27Export.js';
 
 export const execRouter = Router();
 
@@ -161,13 +162,6 @@ execRouter.get(
   }),
 );
 
-function csvCell(v: unknown): string {
-  const s = String(v ?? '');
-  // Neutralize Excel formula injection on user-facing CSV export
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
-
 execRouter.get(
   '/s27/skus/export',
   requireExecOrAdmin,
@@ -195,49 +189,13 @@ execRouter.get(
       actorRole: actor.kind === 'admin' ? 'admin' : 'exec',
       actor: actor.username,
       ip: getClientIp(req),
-      metadata: { reportDate: actualDate, rowCount: rows.length },
+      metadata: { reportDate: actualDate, rowCount: rows.length, format: 'xlsx' },
     });
 
-    const header = [
-      '報表日期', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Private Label',
-      'MCH1', 'MCH2', '保留分級', '問題等級', '管理處置象限', '問題分數',
-      '12M Net Sales', '12M GP$', '毛利率 GP%', '全線存貨成本',
-      '全線 GMROI', '店舖 GMROI', '周轉日數', '在途採購單件數', '倉庫鎖定件數',
-      '主要問題', '行動警示', '建議行動',
-    ];
-    const lines = [header.map(csvCell).join(',')];
-    for (const r of rows) {
-      lines.push([
-        actualDate ?? '',
-        r.sku,
-        r.brand,
-        r.desc_text,
-        r.buyer,
-        r.is_pl ? '是' : '否',
-        r.mch1,
-        r.mch2,
-        r.tier,
-        r.prob_level,
-        r.quadrant,
-        r.score ?? '',
-        r.sales_12m ?? '',
-        r.gp_12m ?? '',
-        r.gp_pct ?? '',
-        r.stock_cost ?? '',
-        r.gmroi ?? '',
-        r.shop_gmroi ?? '',
-        r.turndays ?? '',
-        r.po_qty,
-        r.blocked_qty,
-        r.main_prob,
-        r.alert_tag,
-        r.extra_json.advice ?? '',
-      ].map(csvCell).join(','));
-    }
-
-    const fname = `S27_SKU_Export_${actualDate ?? 'latest'}.csv`;
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    const buffer = await buildS27SkuExcelBuffer(actualDate, rows);
+    const fname = `S27_SKU_Export_${actualDate ?? 'latest'}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
-    res.send('\uFEFF' + lines.join('\r\n'));
+    res.send(buffer);
   }),
 );

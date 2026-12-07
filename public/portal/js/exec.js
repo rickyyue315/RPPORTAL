@@ -330,7 +330,9 @@
     if (state.trendMetric === 'gmroi') {
       lines = [{ fn: (p) => p.gmroi ?? 0, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` }];
       fmtY = (v) => `${v.toFixed(2)}×`;
-      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>';
+      legendHtml =
+        '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>' +
+        '<span class="badge b-success">↑ 愈高愈好（每 $1 存貨年賺毛利；&lt; 1.00× 代表未回本）</span>';
     } else if (state.trendMetric === 'activeSku') {
       lines = [
         { fn: (p) => p.active_sku, color: '#0f5c9c', fmt: (v) => fmtInt(v) },
@@ -339,15 +341,20 @@
       fmtY = (v) => fmtInt(v);
       legendHtml =
         '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>實質活躍 SKU</span>' +
-        '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>建議理想上限（虛線）</span>';
+        '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>建議理想上限（虛線）</span>' +
+        '<span class="badge b-brand">↓ 貼近綠色理想上限愈好（代表成功精簡長尾）</span>';
     } else if (state.trendMetric === 'probStock') {
       lines = [{ fn: (p) => p.prob_stock / 1e6, color: '#b42318', fmt: (v) => `$${v.toFixed(1)}M` }];
       fmtY = (v) => `$${v.toFixed(0)}M`;
-      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>P1＋P2 問題存貨成本（HK$M）</span>';
+      legendHtml =
+        '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>P1＋P2 問題存貨成本（HK$M）</span>' +
+        '<span class="badge b-success">↓ 愈低愈好（代表問題存貨資金積壓減少）</span>';
     } else {
       lines = [{ fn: (p) => p.po_alert_qty / 1000, color: '#d97706', fmt: (v) => `${Math.round(v)}K` }];
       fmtY = (v) => `${Math.round(v)}K`;
-      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>長尾／停售在途件數（千件）</span>';
+      legendHtml =
+        '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>長尾／停售在途件數（千件）</span>' +
+        '<span class="badge b-success">↓ 愈低愈好（代表冗餘在途採購單已截停）</span>';
     }
 
     const allVals = lines.flatMap((l) => pts.map(l.fn));

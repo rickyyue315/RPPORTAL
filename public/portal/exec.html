@@ -132,19 +132,6 @@
                   <div class="card-sub">點擊任一象限即可鑽取對應 SKU 明細</div>
                 </div>
               </div>
-              <div class="trend-subbar" id="trend_subbar">
-                <div class="trend-subbar-left">
-                  <span class="fw-600 muted">拆解維度：</span>
-                  <div class="seg-group" id="trend_gmroi_dim_btns">
-                    <button type="button" class="seg-btn active" data-dim="company">全公司總計</button>
-                    <button type="button" class="seg-btn" data-dim="adjSst">Adj. SST (6 大類)</button>
-                    <button type="button" class="seg-btn" data-dim="buyer">按 Buyer</button>
-                    <button type="button" class="seg-btn" data-dim="cate">按 Cate</button>
-                  </div>
-                  <select id="trend_gmroi_pick" class="inline-input hidden"></select>
-                </div>
-                <span class="muted" style="font-size:11.5px;">游標停在圓點可查看各期精確數值</span>
-              </div>
               <div class="card-body">
                 <div class="quad-list" id="quad_list"></div>
               </div>
@@ -401,36 +388,6 @@
               </div>
             </div>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>各 Buyer 全線 GMROI 與結構績效</h2>
-                <div class="card-sub">按 1 字頭 Retail Buyer 比較 GMROI、長尾佔比與問題存貨；點擊任一 Buyer 直接檢視其 SKU 明細</div>
-              </div>
-              <input type="text" id="buyer_search" class="inline-input" placeholder="搜尋 Buyer 名稱…" />
-            </div>
-            <div class="tbl-wrap tbl-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th class="sortable" data-sort-tbl="buyer" data-sort-key="buyer">Buyer</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="activeSku">活躍 SKU</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="coreSku">核心保留</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="longTailPct">長尾%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="p1">P1 / P2</th>
-                    <th class="text-right sortable sort-desc" data-sort-tbl="buyer" data-sort-key="sales12m">12M Sales</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gpPct">GP%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="stockCost">全線存貨</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gmroi">全線 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="shopGmroi">店舖 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="probStock">問題存貨</th>
-                  </tr>
-                </thead>
-                <tbody id="buyer_tbody"></tbody>
-              </table>
-            </div>
-          </div>
         </section>
 
         <!-- TAB 3: PROBLEMS & ALERTS -->
@@ -485,35 +442,6 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>各 Buyer 全線 GMROI 與結構績效</h2>
-                <div class="card-sub">按 1 字頭 Retail Buyer 比較 GMROI、長尾佔比與問題存貨；點擊任一 Buyer 直接檢視其 SKU 明細</div>
-              </div>
-              <input type="text" id="buyer_search" class="inline-input" placeholder="搜尋 Buyer 名稱…" />
-            </div>
-            <div class="tbl-wrap tbl-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th class="sortable" data-sort-tbl="buyer" data-sort-key="buyer">Buyer</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="activeSku">活躍 SKU</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="coreSku">核心保留</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="longTailPct">長尾%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="p1">P1 / P2</th>
-                    <th class="text-right sortable sort-desc" data-sort-tbl="buyer" data-sort-key="sales12m">12M Sales</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gpPct">GP%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="stockCost">全線存貨</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gmroi">全線 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="shopGmroi">店舖 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="probStock">問題存貨</th>
-                  </tr>
-                </thead>
-                <tbody id="buyer_tbody"></tbody>
-              </table>
-            </div>
-          </div>
         </section>
 
         <!-- TAB 4: BRAND & SKU DRILL-DOWN -->
@@ -632,35 +560,6 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>各 Buyer 全線 GMROI 與結構績效</h2>
-                <div class="card-sub">按 1 字頭 Retail Buyer 比較 GMROI、長尾佔比與問題存貨；點擊任一 Buyer 直接檢視其 SKU 明細</div>
-              </div>
-              <input type="text" id="buyer_search" class="inline-input" placeholder="搜尋 Buyer 名稱…" />
-            </div>
-            <div class="tbl-wrap tbl-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th class="sortable" data-sort-tbl="buyer" data-sort-key="buyer">Buyer</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="activeSku">活躍 SKU</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="coreSku">核心保留</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="longTailPct">長尾%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="p1">P1 / P2</th>
-                    <th class="text-right sortable sort-desc" data-sort-tbl="buyer" data-sort-key="sales12m">12M Sales</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gpPct">GP%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="stockCost">全線存貨</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gmroi">全線 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="shopGmroi">店舖 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="probStock">問題存貨</th>
-                  </tr>
-                </thead>
-                <tbody id="buyer_tbody"></tbody>
-              </table>
-            </div>
-          </div>
         </section>
 
         <!-- TAB 5: METHODOLOGY (8 VISUAL GUIDES) -->
@@ -863,35 +762,6 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>各 Buyer 全線 GMROI 與結構績效</h2>
-                <div class="card-sub">按 1 字頭 Retail Buyer 比較 GMROI、長尾佔比與問題存貨；點擊任一 Buyer 直接檢視其 SKU 明細</div>
-              </div>
-              <input type="text" id="buyer_search" class="inline-input" placeholder="搜尋 Buyer 名稱…" />
-            </div>
-            <div class="tbl-wrap tbl-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th class="sortable" data-sort-tbl="buyer" data-sort-key="buyer">Buyer</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="activeSku">活躍 SKU</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="coreSku">核心保留</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="longTailPct">長尾%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="p1">P1 / P2</th>
-                    <th class="text-right sortable sort-desc" data-sort-tbl="buyer" data-sort-key="sales12m">12M Sales</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gpPct">GP%</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="stockCost">全線存貨</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="gmroi">全線 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="shopGmroi">店舖 GMROI</th>
-                    <th class="text-right sortable" data-sort-tbl="buyer" data-sort-key="probStock">問題存貨</th>
-                  </tr>
-                </thead>
-                <tbody id="buyer_tbody"></tbody>
-              </table>
-            </div>
-          </div>
         </section>
       </div>
     </main>

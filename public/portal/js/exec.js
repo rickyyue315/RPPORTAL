@@ -1,0 +1,957 @@
+/* S27 Executive Portal — Read-only Dashboard (CSP-safe, no inline handlers) */
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  let csrfToken = '';
+  let state = {
+    actor: null,
+    overview: null,
+    selectedDate: '',
+    trendMetric: 'gmroi',
+    selectedCate: '',
+    skuPage: 1,
+    skuPageSize: 50,
+    skuTotal: 0,
+    skuRows: [],
+  };
+
+  async function ensureCsrf() {
+    if (csrfToken) return csrfToken;
+    try {
+      const d = await fetch('/api/csrf', { credentials: 'same-origin' }).then((r) => r.json());
+      csrfToken = d?.token || '';
+    } catch {
+      csrfToken = '';
+    }
+    return csrfToken;
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (opts.body && !(opts.body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (opts.method && !['GET', 'HEAD', 'OPTIONS'].includes(opts.method.toUpperCase())) {
+      headers['X-CSRF-Token'] = await ensureCsrf();
+    }
+    const res = await fetch(url, { ...opts, headers, credentials: 'same-origin' });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      const err = new Error(data?.error || `請求失敗 (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  const fmtInt = (v) => (v == null ? '—' : Math.round(Number(v)).toLocaleString('en-US'));
+  const fmtPct = (v, d = 1) => (v == null ? '—' : `${(Number(v) * 100).toFixed(d)}%`);
+  const fmtM = (v, d = 1) => {
+    if (v == null) return '—';
+    const n = Number(v);
+    if (Math.abs(n) >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+    if (Math.abs(n) >= 1e6) return `$${(n / 1e6).toFixed(d)}M`;
+    if (Math.abs(n) >= 1e3) return `$${(n / 1e3).toFixed(0)}K`;
+    return `$${Math.round(n).toLocaleString('en-US')}`;
+  };
+  const fmtGmroi = (v) => (v == null ? '—' : `${Number(v).toFixed(2)}×`);
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function gmroiBadge(val) {
+    if (val == null) return '<span class="badge b-muted">—</span>';
+    const n = Number(val);
+    if (n >= 2.5) return `<span class="badge b-success num">${fmtGmroi(n)}</span>`;
+    if (n >= 1.5) return `<span class="badge b-brand num">${fmtGmroi(n)}</span>`;
+    if (n >= 1.0) return `<span class="badge b-warning num">${fmtGmroi(n)}</span>`;
+    return `<span class="badge b-danger num">${fmtGmroi(n)}</span>`;
+  }
+
+  function probBadge(lv) {
+    if (lv === 'P1 嚴重') return '<span class="badge b-danger">P1 嚴重</span>';
+    if (lv === 'P2 優先') return '<span class="badge b-warning">P2 優先</span>';
+    if (lv === 'P3 監察') return '<span class="badge b-brand">P3 監察</span>';
+    if (lv === '正常') return '<span class="badge b-success">正常</span>';
+    return `<span class="badge b-muted">${esc(lv || '—')}</span>`;
+  }
+
+  function deltaBadge(curr, prev, { lowerIsBetter = false, format = 'int' } = {}) {
+    if (prev == null || curr == null) return '<span class="delta flat">首期基準</span>';
+    const diff = Number(curr) - Number(prev);
+    if (Math.abs(diff) < 1e-6) return '<span class="delta flat">持平</span>';
+    const isGood = lowerIsBetter ? diff < 0 : diff > 0;
+    const arrow = diff > 0 ? '▲' : '▼';
+    let txt = '';
+    if (format === 'gmroi') txt = `${arrow} ${Math.abs(diff).toFixed(2)}×`;
+    else if (format === 'money') txt = `${arrow} ${fmtM(Math.abs(diff))}`;
+    else txt = `${arrow} ${fmtInt(Math.abs(diff))}`;
+    return `<span class="delta ${isGood ? 'good' : 'bad'}">${txt}</span>`;
+  }
+
+  function switchTab(tabId) {
+    document.querySelectorAll('#main_tabs .nav-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === tabId);
+    });
+    document.querySelectorAll('.tab-panel').forEach((p) => {
+      p.classList.toggle('active', p.id === `panel-${tabId}`);
+    });
+  }
+
+  function showLoginView(errMsg = '') {
+    $('exec_login_view').classList.remove('hidden');
+    $('exec_app_view').classList.add('hidden');
+    const errEl = $('exec_login_error');
+    if (errMsg) {
+      errEl.textContent = errMsg;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.classList.add('hidden');
+    }
+  }
+
+  function showAppView(actor) {
+    state.actor = actor;
+    $('exec_login_view').classList.add('hidden');
+    $('exec_app_view').classList.remove('hidden');
+    $('actor_label').textContent =
+      actor.kind === 'admin' ? `${actor.displayName}` : `${actor.username} · ${actor.displayName}（唯讀）`;
+  }
+
+  async function loadOverview(dateParam = '') {
+    const qs = dateParam ? `?date=${encodeURIComponent(dateParam)}` : '';
+    const data = await apiFetch(`/api/portal/exec/s27/overview${qs}`);
+    state.overview = data;
+
+    if (!data.selected || !data.summary) {
+      $('empty_state').classList.remove('hidden');
+      $('dashboard_content').classList.add('hidden');
+      $('week_selector').innerHTML = '<option value="">尚無期數</option>';
+      $('meta_period_text').textContent = '尚未上載報表';
+      return;
+    }
+
+    $('empty_state').classList.add('hidden');
+    $('dashboard_content').classList.remove('hidden');
+    state.selectedDate = data.selected.report_date;
+
+    const latestDate = data.batches[0]?.report_date;
+    $('week_selector').innerHTML = data.batches
+      .map((b, i) => {
+        const tag = i === 0 ? '最新' : b.has_details ? '歷史·含明細' : '歷史·僅彙總';
+        return `<option value="${esc(b.report_date)}" ${b.report_date === state.selectedDate ? 'selected' : ''}>${esc(b.report_date)}（${tag}）</option>`;
+      })
+      .join('');
+
+    const isLatest = state.selectedDate === latestDate;
+    $('hist_banner').classList.toggle('hidden', isLatest);
+    $('hist_date_label').textContent = state.selectedDate;
+
+    const pText = data.selected.period_label
+      ? `滾動 12M：${data.selected.period_label}${data.selected.recent_3m_label ? `（近 3M：${data.selected.recent_3m_label}）` : ''}`
+      : `報表基準日：${data.selected.report_date}`;
+    $('meta_period_text').textContent = pText;
+    $('sku_period_badge').textContent = state.selectedDate;
+
+    populateCateDropdown(data.summary.cates || []);
+    renderOverviewPanels();
+    state.skuPage = 1;
+    await loadSkus();
+  }
+
+  function populateCateDropdown(cates) {
+    const sel = $('sku_cate_filter');
+    const prev = sel.value;
+    const opts = ['<option value="">全部 Cate (MCH1)</option>'];
+    cates
+      .filter((c) => c.mch1 !== '總計')
+      .forEach((c) => {
+        opts.push(`<option value="${esc(c.mch1)}">${esc(c.mch1)}</option>`);
+      });
+    sel.innerHTML = opts.join('');
+    if (prev) sel.value = prev;
+  }
+
+  function renderOverviewPanels() {
+    const { selected, previous, summary, trend } = state.overview;
+    if (!selected || !summary) return;
+
+    const catesNoTot = (summary.cates || []).filter((c) => c.mch1 !== '總計');
+    $('tab_cate_count').textContent = `${catesNoTot.length} Cate`;
+    $('tab_prob_count').textContent = fmtInt(selected.p1_count + selected.p2_count);
+    $('tab_sku_count').textContent = fmtInt(selected.total_sku);
+
+    renderKpis(selected, previous);
+    renderTrendChart(trend || []);
+    renderQuadrants(summary.quadrants || []);
+    renderRetentionTable(summary.retention || []);
+    renderPlCompare(summary.plSummary || []);
+    renderCateRanges(catesNoTot);
+    renderMch2Table();
+    renderSstTable(summary.sstSummary || []);
+    renderOverlapTable(summary.overlaps || []);
+    renderProblems(summary.problems || []);
+    renderAlerts(summary.alerts || []);
+    renderQuality(summary.quality || []);
+    renderBrandTable();
+  }
+
+  function renderKpis(s, prev) {
+    const cutPct = s.active_sku > 0 ? ((s.cut_count / s.active_sku) * 100).toFixed(1) : '0.0';
+    const probPct = s.stock_cost > 0 ? fmtPct(s.prob_stock / s.stock_cost) : '—';
+    const cards = [
+      {
+        cls: '',
+        label: '實質活躍 SKU',
+        val: fmtInt(s.active_sku),
+        delta: deltaBadge(s.active_sku, prev?.active_sku, { lowerIsBetter: true }),
+        sub: `理想區間 ${fmtInt(s.ideal_min)}–${fmtInt(s.ideal_max)}`,
+        extra: `按上限可精簡 <strong>${fmtInt(s.cut_count)}</strong> 個（${cutPct}%）`,
+      },
+      {
+        cls: 'success',
+        label: '全線 GMROI（含倉庫）',
+        val: fmtGmroi(s.gmroi),
+        delta: deltaBadge(s.gmroi, prev?.gmroi, { format: 'gmroi' }),
+        sub: `對照：店舖 GMROI ${fmtGmroi(s.shop_gmroi)}`,
+        extra: `全線存貨成本 <strong>${fmtM(s.stock_cost)}</strong>`,
+      },
+      {
+        cls: '',
+        label: '年化 Net Sales (12M)',
+        val: fmtM(s.ann_sales),
+        delta: deltaBadge(s.ann_sales, prev?.ann_sales, { format: 'money' }),
+        sub: `年化 GP$ ${fmtM(s.ann_gp)}`,
+        extra: `綜合毛利率 <strong>${fmtPct(s.gp_pct)}</strong>`,
+      },
+      {
+        cls: 'danger',
+        label: 'P1＋P2 問題存貨成本',
+        val: fmtM(s.prob_stock),
+        delta: deltaBadge(s.prob_stock, prev?.prob_stock, { lowerIsBetter: true, format: 'money' }),
+        sub: `佔全線存貨 ${probPct}`,
+        extra: `P1 嚴重 <strong>${fmtInt(s.p1_count)}</strong> · P2 優先 <strong>${fmtInt(s.p2_count)}</strong>`,
+      },
+      {
+        cls: 'warning',
+        label: '🟡 帶病主力 SKU',
+        val: fmtInt(s.sick_core_count),
+        delta: deltaBadge(s.sick_core_count, prev?.sick_core_count, { lowerIsBetter: true }),
+        sub: '核心高銷但有毛利／周轉異常',
+        extra: '保留但須優先介入救治',
+      },
+      {
+        cls: 'danger',
+        label: '🛑 長尾／停售在途單',
+        val: `${fmtInt(s.po_alert_qty)} 件`,
+        delta: deltaBadge(s.po_alert_qty, prev?.po_alert_qty, { lowerIsBetter: true }),
+        sub: `涉及 ${fmtInt(s.po_alert_sku)} SKU`,
+        extra: '須立即檢視截停或延後交貨',
+      },
+    ];
+
+    $('kpi_grid').innerHTML = cards
+      .map(
+        (c) => `
+      <div class="kpi-card ${c.cls}">
+        <div class="kpi-label"><span>${c.label}</span>${c.delta}</div>
+        <div class="kpi-value num">${c.val}</div>
+        <div class="kpi-sub">${c.sub}</div>
+        <div class="kpi-extra">${c.extra}</div>
+      </div>`,
+      )
+      .join('');
+  }
+
+  function renderTrendChart(pts) {
+    if (!pts.length) {
+      $('trend_chart_wrap').innerHTML = '<div class="muted text-center" style="padding:40px;">尚無趨勢數據</div>';
+      $('trend_legend').innerHTML = '';
+      return;
+    }
+
+    const W = 680;
+    const H = 230;
+    const padL = 56;
+    const padR = 28;
+    const padT = 22;
+    const padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const xAt = (i) => (pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW);
+
+    let lines = [];
+    let legendHtml = '';
+    let fmtY = (v) => String(v);
+
+    if (state.trendMetric === 'gmroi') {
+      lines = [{ fn: (p) => p.gmroi ?? 0, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` }];
+      fmtY = (v) => `${v.toFixed(2)}×`;
+      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>';
+    } else if (state.trendMetric === 'activeSku') {
+      lines = [
+        { fn: (p) => p.active_sku, color: '#0f5c9c', fmt: (v) => fmtInt(v) },
+        { fn: (p) => p.ideal_max, color: '#1e8449', dashed: true, fmt: (v) => fmtInt(v) },
+      ];
+      fmtY = (v) => fmtInt(v);
+      legendHtml =
+        '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>實質活躍 SKU</span>' +
+        '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>建議理想上限（虛線）</span>';
+    } else if (state.trendMetric === 'probStock') {
+      lines = [{ fn: (p) => p.prob_stock / 1e6, color: '#b42318', fmt: (v) => `$${v.toFixed(1)}M` }];
+      fmtY = (v) => `$${v.toFixed(0)}M`;
+      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>P1＋P2 問題存貨成本（HK$M）</span>';
+    } else {
+      lines = [{ fn: (p) => p.po_alert_qty / 1000, color: '#d97706', fmt: (v) => `${Math.round(v)}K` }];
+      fmtY = (v) => `${Math.round(v)}K`;
+      legendHtml = '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>長尾／停售在途件數（千件）</span>';
+    }
+
+    const allVals = lines.flatMap((l) => pts.map(l.fn));
+    const rawMin = Math.min(...allVals);
+    const rawMax = Math.max(...allVals);
+    const span = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.2);
+    const yMin = Math.max(0, rawMin - span * 0.2);
+    const yMax = rawMax + span * 0.2;
+    const yAt = (v) => padT + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
+
+    let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    for (let i = 0; i <= 4; i++) {
+      const val = yMin + ((yMax - yMin) * i) / 4;
+      const y = yAt(val);
+      svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="11">${fmtY(val)}</text>`;
+    }
+
+    pts.forEach((p, i) => {
+      const x = xAt(i);
+      const isSel = p.report_date === state.selectedDate;
+      if (isSel) svg += `<rect x="${x - 22}" y="${padT - 6}" width="44" height="${plotH + 12}" rx="6" fill="#eaf2fb" opacity="0.85" />`;
+      svg += `<text x="${x}" y="${H - 10}" text-anchor="middle" fill="${isSel ? '#0f5c9c' : '#64748b'}" font-weight="${isSel ? '700' : '500'}" font-size="11">${esc(p.report_date.slice(5))}</text>`;
+    });
+
+    lines.forEach((line) => {
+      if (pts.length > 1) {
+        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(line.fn(p)).toFixed(1)}`).join(' ');
+        if (!line.dashed) {
+          const areaD = `${d} L ${xAt(pts.length - 1).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xAt(0).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+          svg += `<path d="${areaD}" fill="${line.color}" opacity="0.07" />`;
+        }
+        svg += `<path d="${d}" fill="none" stroke="${line.color}" stroke-width="${line.dashed ? 2 : 2.8}" ${line.dashed ? 'stroke-dasharray="6 4"' : ''} />`;
+      }
+      pts.forEach((p, i) => {
+        const val = line.fn(p);
+        const x = xAt(i);
+        const y = yAt(val);
+        const isSel = p.report_date === state.selectedDate;
+        svg += `<circle cx="${x}" cy="${y}" r="${isSel ? 5.5 : 3.8}" fill="#fff" stroke="${line.color}" stroke-width="${isSel ? 3 : 2.2}" />`;
+        if (!line.dashed || i === pts.length - 1) {
+          svg += `<text x="${x}" y="${y - 10}" text-anchor="middle" fill="${isSel ? line.color : '#334155'}" font-weight="${isSel ? '800' : '600'}" font-size="11">${line.fmt(val)}</text>`;
+        }
+      });
+    });
+
+    svg += '</svg>';
+    $('trend_chart_wrap').innerHTML = svg;
+    $('trend_legend').innerHTML =
+      legendHtml + (pts.length === 1 ? '<span class="muted">（目前僅有 1 期數據，下週上載後將自動連成每週趨勢線）</span>' : '');
+  }
+
+  function renderQuadrants(rows) {
+    const list = rows.filter((q) => q.quadrant !== '總計');
+    const maxStock = Math.max(1, ...list.map((r) => r.stockCost || 0));
+    const colors = ['#d97706', '#b42318', '#0f5c9c', '#1e8449', '#94a3b8'];
+    const keys = ['帶病主力', '立即停單清貨', '優化調整', '健康主力', ''];
+    $('quad_list').innerHTML = list
+      .map((q, i) => {
+        const pct = Math.max(2, ((q.stockCost || 0) / maxStock) * 100);
+        return `
+        <div class="quad-item" data-jump-quad="${esc(keys[i] || '')}">
+          <div class="quad-top">
+            <span class="quad-name">${esc(q.quadrant)}</span>
+            <span class="badge b-muted num">${fmtInt(q.sku)} SKU (${fmtPct(q.skuShare)})</span>
+          </div>
+          <div class="quad-metrics num">
+            <span>存貨 <strong>${fmtM(q.stockCost)}</strong> (${fmtPct(q.stockShare)})</span>
+            <span>銷售佔比 <strong>${fmtPct(q.salesShare)}</strong></span>
+            <span>GMROI <strong>${fmtGmroi(q.gmroi)}</strong></span>
+            ${q.poQty ? `<span>在途 <strong>${fmtInt(q.poQty)}</strong> 件</span>` : ''}
+          </div>
+          <div class="quad-bar-bg"><div class="quad-bar-fill" style="width:${pct.toFixed(1)}%;background:${colors[i % colors.length]};"></div></div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderRetentionTable(rows) {
+    $('retention_tbody').innerHTML = rows
+      .map((r) => {
+        const isTot = r.tier === '總計';
+        const tierKey = r.tier.includes('非活躍') ? '非活躍／待清' : r.tier;
+        return `
+        <tr class="${isTot ? 'total-row' : 'clickable'}" ${!isTot ? `data-jump-tier="${esc(tierKey)}"` : ''}>
+          <td class="fw-600">${esc(r.tier)}</td>
+          <td class="text-right num">${fmtInt(r.sku)}</td>
+          <td class="text-right num">${fmtPct(r.activeShare)}</td>
+          <td class="text-right num">${fmtM(r.annSales)}</td>
+          <td class="text-right num">
+            <div class="mini-bar-wrap">
+              <span>${fmtPct(r.salesShare)}</span>
+              <div class="mini-bar"><span style="width:${Math.min(100, (r.salesShare || 0) * 100).toFixed(1)}%"></span></div>
+            </div>
+          </td>
+          <td class="text-right num">${fmtM(r.annGp)}</td>
+          <td class="text-right num">${fmtPct(r.gpShare)}</td>
+          <td class="text-right num">${fmtPct(r.gpPct)}</td>
+          <td class="text-right num">${fmtM(r.stockCost)}</td>
+          <td class="text-right">${gmroiBadge(r.gmroi)}</td>
+          <td class="text-right num muted">${fmtGmroi(r.shopGmroi)}</td>
+          <td style="font-size:11.5px;color:var(--muted);max-width:260px;">${esc(r.action)}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  function renderPlCompare(rows) {
+    const list = rows.filter((r) => r.group !== '總計');
+    $('pl_compare').innerHTML = list
+      .map(
+        (r, idx) => `
+      <div class="pl-box ${idx === 0 ? 'highlight' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="fw-700" style="font-size:14px;color:var(--ink);">${idx === 0 ? '⭐ ' : ''}${esc(r.group)}</span>
+          ${gmroiBadge(r.gmroi)}
+        </div>
+        <div class="pl-metrics num">
+          <div><div class="pl-m-label">活躍 SKU</div><div class="pl-m-val">${fmtInt(r.activeSku)}</div></div>
+          <div><div class="pl-m-label">年化 Sales</div><div class="pl-m-val">${fmtM(r.annSales)} <span class="muted" style="font-size:11px;">(${fmtPct(r.salesShare)})</span></div></div>
+          <div><div class="pl-m-label">年化 GP$</div><div class="pl-m-val">${fmtM(r.annGp)} <span class="muted" style="font-size:11px;">(${fmtPct(r.gpShare)})</span></div></div>
+          <div><div class="pl-m-label">毛利率 GP%</div><div class="pl-m-val" style="color:${(r.gpPct || 0) > 0.5 ? 'var(--success)' : 'var(--ink)'};">${fmtPct(r.gpPct)}</div></div>
+          <div><div class="pl-m-label">全線存貨成本</div><div class="pl-m-val">${fmtM(r.stockCost)}</div></div>
+          <div><div class="pl-m-label">長尾佔活躍 %</div><div class="pl-m-val">${fmtPct(r.longTailShare)}</div></div>
+        </div>
+      </div>`,
+      )
+      .join('');
+  }
+
+  function renderCateRanges(rows) {
+    const maxActive = Math.max(1, ...rows.map((c) => c.activeSku || 0));
+    $('cate_range_list').innerHTML = rows
+      .map((c) => {
+        const minP = ((c.idealMin || 0) / maxActive) * 100;
+        const maxP = ((c.idealMax || 0) / maxActive) * 100;
+        const actP = ((c.activeSku || 0) / maxActive) * 100;
+        const isSel = state.selectedCate === c.mch1;
+        return `
+        <div class="cate-bar-row ${isSel ? 'selected' : ''}" data-select-cate="${esc(c.mch1)}">
+          <div>
+            <div class="fw-700" style="color:var(--ink);font-size:12.5px;">${esc(c.mch1)}</div>
+            <div class="muted num" style="font-size:11px;">活躍 ${fmtInt(c.activeSku)} · 理想 ${fmtInt(c.idealMin)}–${fmtInt(c.idealMax)}</div>
+          </div>
+          <div class="range-track">
+            <div class="range-actual" style="width:${Math.min(actP, maxP).toFixed(1)}%"></div>
+            ${actP > maxP ? `<div class="range-excess" style="left:${maxP.toFixed(1)}%;width:${(actP - maxP).toFixed(1)}%"></div>` : ''}
+            <div class="range-ideal" style="left:${minP.toFixed(1)}%;width:${Math.max(1.5, maxP - minP).toFixed(1)}%"></div>
+          </div>
+          <div class="text-right num"><span class="badge ${(c.cutCount || 0) > 200 ? 'b-danger' : (c.cutCount || 0) > 50 ? 'b-warning' : 'b-muted'}">精簡 ${fmtInt(c.cutCount)}</span></div>
+          <div class="text-right num hide-sm">${fmtM(c.annSales)} <span class="muted" style="font-size:11px;">(${fmtPct(c.gpPct, 0)})</span></div>
+          <div class="text-right hide-sm">${gmroiBadge(c.gmroi)}</div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderMch2Table() {
+    const list = state.overview?.summary?.mch2s || [];
+    const q = ($('mch2_search').value || '').trim().toLowerCase();
+    const sortKey = $('mch2_sort').value;
+    let rows = list.filter((r) => {
+      if (state.selectedCate && r.mch1 !== state.selectedCate) return false;
+      if (q && !(r.mch2.toLowerCase().includes(q) || r.mch1.toLowerCase().includes(q))) return false;
+      return true;
+    });
+    rows = [...rows].sort((a, b) => {
+      if (sortKey === 'gmroiAsc') return (a.gmroi ?? 99) - (b.gmroi ?? 99);
+      return (b[sortKey] || 0) - (a[sortKey] || 0);
+    });
+    $('mch2_tbody').innerHTML = rows
+      .map(
+        (r) => `
+      <tr>
+        <td class="muted" style="font-size:11.5px;">${esc(r.mch1)}</td>
+        <td class="fw-600">${esc(r.mch2)}</td>
+        <td class="text-right num">${fmtInt(r.activeSku)}</td>
+        <td class="text-right num muted">${fmtInt(r.idealMin)}–${fmtInt(r.idealMax)}</td>
+        <td class="text-right num fw-700" style="color:${(r.cutCount || 0) > 50 ? 'var(--danger)' : 'var(--body)'};">${fmtInt(r.cutCount)}</td>
+        <td class="text-right num">${fmtPct(r.cutPct)}</td>
+        <td class="text-right num">${fmtM(r.annSales)}</td>
+        <td class="text-right num">${fmtPct(r.gpPct)}</td>
+        <td class="text-right">${gmroiBadge(r.gmroi)}</td>
+        <td class="text-right num">${fmtM(r.probStock)}</td>
+        <td style="font-size:11.5px;color:var(--muted);max-width:220px;">${esc(r.advice)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function renderSstTable(rows) {
+    $('sst_tbody').innerHTML = rows
+      .map(
+        (r) => `
+      <tr class="${r.sst === '總計' ? 'total-row' : ''}">
+        <td class="fw-600">${esc(r.sst)}</td>
+        <td class="text-center">${r.isPl === '是' ? '<span class="badge b-brand">PL</span>' : '<span class="muted">—</span>'}</td>
+        <td class="text-right num">${fmtInt(r.activeSku)}</td>
+        <td class="text-right num">${fmtM(r.annSales)}</td>
+        <td class="text-right num">${fmtPct(r.gpPct)}</td>
+        <td class="text-right">${gmroiBadge(r.gmroi)}</td>
+        <td class="text-right num">${fmtPct(r.longTailShare)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function renderOverlapTable(rows) {
+    $('overlap_tbody').innerHTML = rows
+      .map(
+        (r) => `
+      <tr>
+        <td><div class="fw-600">${esc(r.mch2)}</div><div class="muted" style="font-size:11px;">${esc(r.func)}</div></td>
+        <td class="fw-600">${esc(r.band)}</td>
+        <td class="text-right num">${fmtInt(r.activeSku)}</td>
+        <td class="text-right num" style="color:${(r.longTailPct || 0) > 0.35 ? 'var(--danger)' : 'var(--body)'};font-weight:600;">${fmtPct(r.longTailPct)}</td>
+        <td class="text-right">${gmroiBadge(r.gmroi)}</td>
+        <td style="font-size:11.5px;">${esc(r.status)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function renderProblems(rows) {
+    const list = rows.filter((p) => !p.level.includes('總計') && !p.level.includes('不計'));
+    $('prob_grid').innerHTML = list
+      .map(
+        (p) => `
+      <div class="prob-card" data-jump-prob="${esc(p.level)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          ${probBadge(p.level)}
+          <span class="muted num" style="font-size:11.5px;">平均分 ${p.avgScore ?? '—'}</span>
+        </div>
+        <div style="font-size:22px;font-weight:800;color:var(--ink);" class="num">${fmtInt(p.sku)} <span style="font-size:12px;font-weight:600;color:var(--muted);">SKU</span></div>
+        <div style="font-size:12px;color:var(--body);margin-top:6px;" class="num">
+          全線存貨：<strong>${fmtM(p.stockCost)}</strong>（${fmtPct(p.stockShare)}）<br/>
+          全線 GMROI：<strong>${fmtGmroi(p.gmroi)}</strong> · 在途 <strong>${fmtInt(p.poQty)}</strong> 件
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:8px;border-top:1px dashed var(--border);padding-top:6px;">${esc((p.desc || '').slice(0, 62))}${(p.desc || '').length > 62 ? '…' : ''}</div>
+      </div>`,
+      )
+      .join('');
+  }
+
+  function renderAlerts(rows) {
+    const keyMap = ['在途採購單', '缺貨預警', '零銷售', '高折扣', '存貨嚴重積壓', '倉庫鎖定', ''];
+    $('alerts_tbody').innerHTML = rows
+      .map((a, i) => {
+        const isTot = a.type.startsWith('總計');
+        const fk = keyMap[i] || '';
+        return `
+        <tr class="${isTot ? 'total-row' : 'clickable'}" ${!isTot && fk ? `data-jump-alert="${esc(fk)}"` : ''}>
+          <td class="fw-700">${esc(a.type)}</td>
+          <td style="font-size:11.5px;color:var(--muted);max-width:240px;">${esc(a.rule)}</td>
+          <td class="text-right num fw-700">${fmtInt(a.sku)}</td>
+          <td class="text-right num">${fmtM(a.stockCost)}</td>
+          <td class="text-right num">${fmtInt(a.poQty)}</td>
+          <td class="text-right num">${fmtInt(a.blockedQty)}</td>
+          <td style="font-size:11.5px;color:var(--body);max-width:240px;">${esc(a.action)}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  function renderQuality(rows) {
+    $('quality_tbody').innerHTML = rows
+      .map(
+        (q) => `
+      <tr>
+        <td class="fw-600">${esc(q.item)}</td>
+        <td class="text-right num fw-700">${fmtInt(q.sku)}</td>
+        <td class="text-right num">${fmtPct(q.share)}</td>
+        <td style="font-size:12px;color:var(--muted);">${esc(q.impact)}</td>
+        <td style="font-size:12px;">${esc(q.action)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function renderBrandTable() {
+    const list = state.overview?.summary?.brands || [];
+    const q = ($('brand_search').value || '').trim().toLowerCase();
+    const rows = list.filter((b) => !q || b.brand.toLowerCase().includes(q));
+    $('brand_tbody').innerHTML = rows
+      .map(
+        (b) => `
+      <tr class="clickable" data-brand-filter="${esc(b.brand.split(' - ')[0] || b.brand)}">
+        <td class="fw-700" style="color:var(--ink);">${esc(b.brand)}</td>
+        <td class="text-right num">${fmtInt(b.activeSku)}</td>
+        <td class="text-right num">${fmtInt(b.coreSku)}</td>
+        <td class="text-right num">${fmtPct(b.longTailPct)}</td>
+        <td class="text-right num"><span style="color:var(--danger);font-weight:700;">${fmtInt(b.p1)}</span> / <span style="color:var(--warning);font-weight:700;">${fmtInt(b.p2)}</span></td>
+        <td class="text-right num">${fmtM(b.annSales)}</td>
+        <td class="text-right num">${fmtPct(b.gpPct)}</td>
+        <td class="text-right">${gmroiBadge(b.gmroi)}</td>
+        <td class="text-right num">${fmtM(b.probStock)}</td>
+        <td class="text-right num">${fmtInt(b.poQty)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function buildSkuQueryParams(includePaging = true) {
+    const params = new URLSearchParams();
+    if (state.selectedDate) params.set('date', state.selectedDate);
+    const q = ($('sku_search').value || '').trim();
+    if (q) params.set('q', q);
+    if ($('sku_cate_filter').value) params.set('mch1', $('sku_cate_filter').value);
+    if ($('sku_prob_filter').value) params.set('probLevel', $('sku_prob_filter').value);
+    if ($('sku_quad_filter').value) params.set('quadrant', $('sku_quad_filter').value);
+    if ($('sku_tier_filter').value) params.set('tier', $('sku_tier_filter').value);
+    if ($('sku_alert_filter').value) params.set('alert', $('sku_alert_filter').value);
+    if ($('sku_sort').value) params.set('sort', $('sku_sort').value);
+    if (includePaging) {
+      params.set('page', String(state.skuPage));
+      params.set('pageSize', String(state.skuPageSize));
+    }
+    return params.toString();
+  }
+
+  async function loadSkus() {
+    $('sku_tbody').innerHTML = '<tr><td colspan="11" class="text-center muted" style="padding:24px;">載入 SKU 明細中…</td></tr>';
+    try {
+      const data = await apiFetch(`/api/portal/exec/s27/skus?${buildSkuQueryParams(true)}`);
+      state.skuTotal = data.total || 0;
+      state.skuRows = data.rows || [];
+      if (!data.hasDetails) {
+        $('sku_count_subtitle').textContent = '此歷史期數僅保留彙總數據，SKU 明細已按留存週期歸檔';
+        $('sku_tbody').innerHTML = '<tr><td colspan="11" class="text-center muted" style="padding:28px;">此歷史期數的逐條 SKU 明細已超過留存週期，請切換較近期數查閱明細。</td></tr>';
+        $('sku_pager_info').textContent = '0 筆';
+        $('btn_prev_page').disabled = true;
+        $('btn_next_page').disabled = true;
+        return;
+      }
+      const totalPages = Math.max(1, Math.ceil(state.skuTotal / state.skuPageSize));
+      $('sku_count_subtitle').textContent = `符合條件：共 ${fmtInt(state.skuTotal)} 條 SKU（第 ${state.skuPage} / ${totalPages} 頁）`;
+      $('sku_pager_info').textContent = `顯示第 ${state.skuTotal === 0 ? 0 : (state.skuPage - 1) * state.skuPageSize + 1}–${Math.min(state.skuPage * state.skuPageSize, state.skuTotal)} 條，共 ${fmtInt(state.skuTotal)} 條`;
+      $('btn_prev_page').disabled = state.skuPage <= 1;
+      $('btn_next_page').disabled = state.skuPage >= totalPages;
+
+      if (!state.skuRows.length) {
+        $('sku_tbody').innerHTML = '<tr><td colspan="11" class="text-center muted" style="padding:28px;">沒有符合條件的 SKU</td></tr>';
+        return;
+      }
+
+      $('sku_tbody').innerHTML = state.skuRows
+        .map(
+          (s, idx) => `
+        <tr class="clickable" data-sku-idx="${idx}">
+          <td>
+            <div class="fw-700 num" style="color:var(--brand);">${esc(s.sku)}</div>
+            <div style="font-size:11.5px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(s.desc_text)}">${esc(s.desc_text)}</div>
+          </td>
+          <td>
+            <div class="fw-600" style="font-size:12px;">${esc(s.brand)}</div>
+            <div class="muted" style="font-size:11px;">${esc(s.buyer)}</div>
+          </td>
+          <td style="font-size:11.5px;">${esc((s.mch1 || '').split(' - ')[1] || s.mch1)}</td>
+          <td><span class="badge b-muted">${esc(s.tier)}</span></td>
+          <td>${probBadge(s.prob_level)}</td>
+          <td class="text-right num">${fmtM(s.sales_12m)}</td>
+          <td class="text-right num">${fmtPct(s.gp_pct)}</td>
+          <td class="text-right num fw-600">${fmtM(s.stock_cost)}</td>
+          <td class="text-right">${gmroiBadge(s.gmroi)}</td>
+          <td class="text-right num">${s.po_qty ? fmtInt(s.po_qty) : '<span class="faint">0</span>'}</td>
+          <td style="font-size:11.5px;max-width:210px;">
+            <div>${esc(s.main_prob || '—')}</div>
+            ${s.alert_tag ? `<div style="color:var(--danger);font-size:11px;margin-top:2px;">${esc(s.alert_tag)}</div>` : ''}
+          </td>
+        </tr>`,
+        )
+        .join('');
+    } catch (e) {
+      $('sku_tbody').innerHTML = `<tr><td colspan="11" class="text-center" style="color:var(--danger);padding:24px;">載入失敗：${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  function openSkuDrawer(idx) {
+    const s = state.skuRows[idx];
+    if (!s) return;
+    const ex = s.extra_json || {};
+    $('dr_sku_code').textContent = `${s.sku} · ${s.brand} · 期數 ${state.selectedDate}`;
+    $('dr_sku_desc').textContent = s.desc_text;
+    $('dr_sku_meta').textContent = `${s.mch1} / ${s.mch2} · Buyer: ${s.buyer} · 零售價 HK$${fmtInt(ex.price)} (${ex.band || '—'})`;
+    $('dr_body').innerHTML = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        ${probBadge(s.prob_level)}
+        <span class="badge b-brand">${esc(s.tier)}</span>
+        <span class="badge b-muted">${esc(s.quadrant)}</span>
+        ${s.is_pl ? '<span class="badge b-success">Private Label</span>' : ''}
+      </div>
+      <div class="kv-grid num">
+        <div class="kv-box"><div class="k">12M Net Sales</div><div class="v">${fmtM(s.sales_12m)}</div></div>
+        <div class="kv-box"><div class="k">12M GP$ / 毛利率</div><div class="v">${fmtM(s.gp_12m)} <span class="muted" style="font-size:12px;">(${fmtPct(s.gp_pct)})</span></div></div>
+        <div class="kv-box"><div class="k">全線 GMROI（含倉庫）</div><div class="v">${fmtGmroi(s.gmroi)}</div></div>
+        <div class="kv-box"><div class="k">店舖 GMROI（對照）</div><div class="v">${fmtGmroi(s.shop_gmroi)}</div></div>
+        <div class="kv-box"><div class="k">全線存貨成本（店 / 倉）</div><div class="v">${fmtM(s.stock_cost)}<div class="muted" style="font-size:11px;font-weight:500;">店 ${fmtM(ex.shopStock)} / 倉 ${fmtM(ex.whStock)}</div></div></div>
+        <div class="kv-box"><div class="k">全線存貨件數 / 周轉日數</div><div class="v">${fmtInt(ex.stockQty)} 件 / ${fmtInt(s.turndays)} 日</div></div>
+        <div class="kv-box"><div class="k">在途採購單 / 倉庫鎖定</div><div class="v" style="color:${s.po_qty > 0 ? 'var(--danger)' : 'var(--ink)'};">${fmtInt(s.po_qty)} / ${fmtInt(s.blocked_qty)} 件</div></div>
+        <div class="kv-box"><div class="k">鋪貨店數 / 近 3M 趨勢</div><div class="v">${fmtInt(ex.carryShops)} 店 · <span style="font-size:12px;">${esc(ex.trend3m || '—')}</span></div></div>
+      </div>
+      <div style="background:var(--surface-soft);border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:12px;">
+        <div style="font-size:12px;font-weight:700;color:var(--ink);margin-bottom:6px;">診斷與行動建議</div>
+        <div style="font-size:12.5px;margin-bottom:6px;"><strong>保留／精簡原因：</strong>${esc(ex.reason || '—')}</div>
+        <div style="font-size:12.5px;margin-bottom:6px;"><strong>主要問題（分數 ${s.score ?? '—'}）：</strong>${esc(s.main_prob || '無')}</div>
+        ${s.alert_tag ? `<div style="font-size:12.5px;margin-bottom:6px;color:var(--danger);"><strong>採購警示：</strong>${esc(s.alert_tag)}</div>` : ''}
+        <div style="font-size:12.5px;color:var(--brand);font-weight:600;"><strong>建議行動：</strong>${esc(ex.advice || '維持監察')}</div>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);margin-top:10px;">
+        供應商：${esc(ex.vendor || '—')} · Source Sub Type：${esc(ex.sst || '—')} · 狀態：${esc(ex.status || '—')}
+      </div>`;
+    $('drawer_backdrop').classList.add('open');
+    $('sku_drawer').classList.add('open');
+  }
+
+  function closeDrawer() {
+    $('drawer_backdrop').classList.remove('open');
+    $('sku_drawer').classList.remove('open');
+  }
+
+  function closeLightbox() {
+    $('img_lightbox').classList.remove('open');
+  }
+
+  function resetSkuFilters() {
+    ['sku_search', 'sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
+      (id) => { $(id).value = ''; },
+    );
+    $('sku_sort').value = 'stock_desc';
+    state.skuPage = 1;
+  }
+
+  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '' }) {
+    resetSkuFilters();
+    if (prob) $('sku_prob_filter').value = prob;
+    if (quad) $('sku_quad_filter').value = quad;
+    if (tier) $('sku_tier_filter').value = tier;
+    if (alert) $('sku_alert_filter').value = alert;
+    switchTab('drilldown');
+    void loadSkus();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Wire all DOM events (zero inline JS)
+  function bindEvents() {
+    $('exec_login_form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('exec_login_btn');
+      btn.disabled = true;
+      $('exec_login_error').classList.add('hidden');
+      try {
+        const res = await apiFetch('/api/portal/exec/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: $('exec_username').value.trim(),
+            password: $('exec_password').value.trim(),
+          }),
+        });
+        showAppView(res.actor);
+        const dateFromUrl = new URLSearchParams(window.location.search).get('date') || '';
+        await loadOverview(dateFromUrl);
+      } catch (err) {
+        $('exec_login_error').textContent = err.message || '登入失敗';
+        $('exec_login_error').classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('btn_logout').addEventListener('click', async () => {
+      await apiFetch('/api/portal/exec/logout', { method: 'POST' }).catch(() => undefined);
+      showLoginView();
+    });
+
+    $('btn_print').addEventListener('click', () => window.print());
+
+    $('week_selector').addEventListener('change', (e) => {
+      void loadOverview(e.target.value);
+    });
+
+    $('btn_back_latest').addEventListener('click', () => {
+      const latest = state.overview?.batches?.[0]?.report_date;
+      if (latest) void loadOverview(latest);
+    });
+
+    $('main_tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (btn) switchTab(btn.dataset.tab);
+    });
+
+    $('trend_metric_btns').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-metric]');
+      if (!btn) return;
+      state.trendMetric = btn.dataset.metric;
+      document.querySelectorAll('#trend_metric_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderTrendChart(state.overview?.trend || []);
+    });
+
+    $('quad_list').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-jump-quad]');
+      if (item && item.dataset.jumpQuad) jumpToSkuFilter({ quad: item.dataset.jumpQuad });
+    });
+
+    $('retention_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-jump-tier]');
+      if (tr && tr.dataset.jumpTier) jumpToSkuFilter({ tier: tr.dataset.jumpTier });
+    });
+
+    $('cate_range_list').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-select-cate]');
+      if (!row) return;
+      const cate = row.dataset.selectCate;
+      state.selectedCate = state.selectedCate === cate ? '' : cate;
+      $('btn_clear_cate').classList.toggle('hidden', !state.selectedCate);
+      $('mch2_subtitle').textContent = state.selectedCate ? `已篩選 Cate：${state.selectedCate}` : '顯示全部 MCH1 之 MCH2 明細';
+      renderCateRanges((state.overview?.summary?.cates || []).filter((c) => c.mch1 !== '總計'));
+      renderMch2Table();
+    });
+
+    $('btn_clear_cate').addEventListener('click', () => {
+      state.selectedCate = '';
+      $('btn_clear_cate').classList.add('hidden');
+      $('mch2_subtitle').textContent = '顯示全部 MCH1 之 MCH2 明細';
+      renderCateRanges((state.overview?.summary?.cates || []).filter((c) => c.mch1 !== '總計'));
+      renderMch2Table();
+    });
+
+    $('mch2_search').addEventListener('input', renderMch2Table);
+    $('mch2_sort').addEventListener('change', renderMch2Table);
+
+    $('prob_grid').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-jump-prob]');
+      if (card && card.dataset.jumpProb) jumpToSkuFilter({ prob: card.dataset.jumpProb });
+    });
+
+    $('alerts_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-jump-alert]');
+      if (tr && tr.dataset.jumpAlert) jumpToSkuFilter({ alert: tr.dataset.jumpAlert });
+    });
+
+    $('brand_search').addEventListener('input', renderBrandTable);
+    $('brand_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-brand-filter]');
+      if (!tr) return;
+      $('sku_search').value = tr.dataset.brandFilter;
+      state.skuPage = 1;
+      void loadSkus();
+    });
+
+    let searchTimer = null;
+    $('sku_search').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.skuPage = 1;
+        void loadSkus();
+      }, 280);
+    });
+
+    ['sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter', 'sku_sort'].forEach(
+      (id) => {
+        $(id).addEventListener('change', () => {
+          state.skuPage = 1;
+          void loadSkus();
+        });
+      },
+    );
+
+    $('btn_reset_sku').addEventListener('click', () => {
+      resetSkuFilters();
+      void loadSkus();
+    });
+
+    $('btn_export_csv').addEventListener('click', () => {
+      window.location.href = `/api/portal/exec/s27/skus/export?${buildSkuQueryParams(false)}`;
+    });
+
+    $('btn_prev_page').addEventListener('click', () => {
+      if (state.skuPage > 1) {
+        state.skuPage--;
+        void loadSkus();
+      }
+    });
+
+    $('btn_next_page').addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(state.skuTotal / state.skuPageSize));
+      if (state.skuPage < totalPages) {
+        state.skuPage++;
+        void loadSkus();
+      }
+    });
+
+    $('sku_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-sku-idx]');
+      if (tr) openSkuDrawer(Number(tr.dataset.skuIdx));
+    });
+
+    $('drawer_backdrop').addEventListener('click', closeDrawer);
+    $('btn_close_drawer').addEventListener('click', closeDrawer);
+
+    $('guide_nav').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-guide-filter]');
+      if (!btn) return;
+      const g = btn.dataset.guideFilter;
+      document.querySelectorAll('#guide_nav .guide-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('#panel-methodology .guide-section').forEach((sec) => {
+        sec.classList.toggle('hidden', g !== 'all' && sec.dataset.guide !== g);
+      });
+    });
+
+    document.querySelectorAll('[data-lightbox="true"]').forEach((fig) => {
+      fig.addEventListener('click', () => {
+        const img = fig.querySelector('img');
+        const cap = fig.querySelector('.gmroi-fig-cap span');
+        $('lb_img').src = img.src;
+        $('lb_caption').textContent = cap ? cap.textContent : img.alt;
+        $('img_lightbox').classList.add('open');
+      });
+    });
+
+    $('img_lightbox').addEventListener('click', (e) => {
+      if (e.target === $('img_lightbox')) closeLightbox();
+    });
+    $('btn_close_lightbox').addEventListener('click', closeLightbox);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeLightbox();
+        closeDrawer();
+      }
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    try {
+      const me = await apiFetch('/api/portal/exec/me');
+      showAppView(me.actor);
+      const dateFromUrl = new URLSearchParams(window.location.search).get('date') || '';
+      await loadOverview(dateFromUrl);
+    } catch {
+      showLoginView();
+    }
+  }
+
+  void init();
+})();

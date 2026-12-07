@@ -157,6 +157,8 @@ export const config = {
   publicWriteSuspensionAt: isoDate('PUBLIC_WRITE_SUSPENSION_AT', '2026-08-11T23:59:59+08:00'),
   ipRetentionDays: int('IP_RETENTION_DAYS', 365),
   maxUploadBytes: int('MAX_UPLOAD_MB', 5) * 1024 * 1024,
+  s27MaxUploadBytes: Math.max(5, int('S27_MAX_UPLOAD_MB', 25)) * 1024 * 1024,
+  s27DetailRetentionWeeks: Math.max(4, int('S27_DETAIL_RETENTION_WEEKS', 26)),
   maxImportRows: int('MAX_IMPORT_ROWS', 1000),
   exportFileRetentionDays: Math.max(1, int('EXPORT_FILE_RETENTION_DAYS', 90)),
   auditRetentionDays: Math.max(1, int('AUDIT_RETENTION_DAYS', 730)),

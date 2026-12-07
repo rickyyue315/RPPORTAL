@@ -96,12 +96,15 @@ import {
   type DesignatedSkuMatter,
 } from '../services/designatedSku.js';
 import { omRouter } from './om.js';
+import { execRouter } from './exec.js';
 
 export const portalRouter = Router();
 
 // OM（營運經理）專用 API；與店舖 portal 共用 session / CSRF，但角色與
 // 資料範圍完全分開（只可存取最新存貨報表 OM = 登入 OM 名稱的店舖）。
 portalRouter.use('/om', omRouter);
+// 管理層（Executive）唯讀 S27 儀表板 API
+portalRouter.use('/exec', execRouter);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -238,6 +241,10 @@ portalRouter.post(
     if (!user) {
       await recordLoginAttempt(normalized, ip, false);
       res.status(401).json({ error: '使用者名稱不正確或帳戶已停用' });
+      return;
+    }
+    if (user.role === 'exec') {
+      res.status(403).json({ error: '管理層帳戶請由 /portal/exec.html 專頁登入' });
       return;
     }
     const mode = resolveAuthMode(user);

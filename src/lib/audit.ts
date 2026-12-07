@@ -83,6 +83,11 @@ export type AuditEventType =
   | 'designated_sku_reply_fields_updated'
   | 'designated_sku_item_added'
   | 'designated_sku_item_updated'
+  | 's27_batch_imported'
+  | 's27_batch_deleted'
+  | 's27_import_error'
+  | 's27_exec_export'
+  | 's27_exec_account_created'
   | 'om_zero_sales_reply'
   | 'om_designated_sku_reply'
   | 'backup_downloaded'
@@ -93,7 +98,7 @@ export type AuditEventType =
 
 interface AuditInput {
   eventType: AuditEventType;
-  actorRole?: 'applicant' | 'admin' | 'store' | 'buyer' | 'sct' | 'om';
+  actorRole?: 'applicant' | 'admin' | 'store' | 'buyer' | 'sct' | 'om' | 'exec';
   actor?: string;
   submissionId?: string;
   applicationNo?: string;

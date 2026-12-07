@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { query, withTransaction } from '../db/pool.js';
 import { config, isWeakPortalSecret } from '../config.js';
 
-export type PortalUserRole = 'store' | 'buyer' | 'sct' | 'om';
+export type PortalUserRole = 'store' | 'buyer' | 'sct' | 'om' | 'exec';
 
 export interface PortalUserRow {
   id: string;
@@ -118,6 +118,12 @@ export type PortalAuthMode = 'reject' | 'shared' | 'per_user';
  */
 export function resolveAuthMode(user: PortalLoginUser | null | undefined): PortalAuthMode {
   if (!user || !user.active) return 'reject';
+  if (user.role === 'exec') {
+    // 管理層帳戶一律強制個人強密碼，絕不允許共用密碼登入。
+    return user.initial_password !== null && user.password_hash.startsWith('scrypt$')
+      ? 'per_user'
+      : 'reject';
+  }
   if (user.role !== 'store' && user.role !== 'om') return 'shared';
   if (user.initial_password !== null && user.password_hash.startsWith('scrypt$')) return 'per_user';
   return 'shared';
@@ -125,6 +131,7 @@ export function resolveAuthMode(user: PortalLoginUser | null | undefined): Porta
 
 /** Whether the shared password is still accepted for this role. */
 export function sharedPasswordEnabledFor(role: PortalUserRole): boolean {
+  if (role === 'exec') return false;
   if (role === 'om') return config.portalOmSharedPasswordEnabled;
   if (role === 'store') return config.portalStoreSharedPasswordEnabled;
   return true; // buyer / sct are out of scope and always keep the shared password

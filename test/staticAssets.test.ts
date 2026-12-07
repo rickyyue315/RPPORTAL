@@ -440,7 +440,7 @@ describe('static asset freshness', () => {
 
     const nav = html.slice(html.indexOf('id="admin_nav_links"'), html.indexOf('id="nav_refresh_note"'));
     const tabs = [...nav.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
-    expect(tabs).toEqual(['overview', 'list', 'export', 'zero-sales', 'stock', 'designated-sku', 'system']);
+    expect(tabs).toEqual(['overview', 'list', 'export', 'zero-sales', 'stock', 'designated-sku', 's27', 'system']);
 
     // 舊的分頁殼不應再存在，但舊連結要靠 alias 仍然可用
     expect(html).not.toContain('id="panel-batches"');

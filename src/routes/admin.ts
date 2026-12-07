@@ -232,7 +232,10 @@ import {
   type DesignatedSkuMatter,
 } from '../services/designatedSku.js';
 
+import { adminS27Router } from './adminS27.js';
+
 export const adminRouter = Router();
+adminRouter.use('/s27', adminS27Router);
 
 const upload = multer({
   storage: multer.memoryStorage(),

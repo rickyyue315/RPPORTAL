@@ -34,6 +34,7 @@
         <a href="?tab=zero-sales" role="tab" id="tab-zero-sales" data-tab="zero-sales" aria-controls="panel-zero-sales" aria-selected="false" tabindex="-1">零銷售</a>
         <a href="?tab=stock" role="tab" id="tab-stock" data-tab="stock" aria-controls="panel-stock" aria-selected="false" tabindex="-1">存貨 Dashboard</a>
         <a href="?tab=designated-sku" role="tab" id="tab-designated-sku" data-tab="designated-sku" aria-controls="panel-designated-sku" aria-selected="false" tabindex="-1">指定SKU回覆</a>
+        <a href="?tab=s27" role="tab" id="tab-s27" data-tab="s27" aria-controls="panel-s27" aria-selected="false" tabindex="-1">S27 管理層</a>
         <a href="?tab=system" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system" aria-selected="false" tabindex="-1">系統</a>
       </div>
       <span class="nav-refresh"><span class="pulse-dot" title="每分鐘自動更新"></span><span id="nav_refresh_note">每分鐘自動更新</span><button class="btn btn-sm btn-outline-primary" id="btn_manual_refresh" type="button">立即更新</button></span>
@@ -1705,6 +1706,103 @@
         </div>
         </section>
 
+        <section class="admin-tab-panel" id="panel-s27" data-tab-panel="s27" role="tabpanel" aria-labelledby="tab-s27" hidden>
+        <!-- ============ S27 管理層儀表板（Plan B） ============ -->
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div class="admin-section-title mb-0">S27 公司級 SKU 組合與 GMROI（管理層專頁）</div>
+          <a class="btn btn-primary btn-sm" href="/portal/exec.html" target="_blank" rel="noopener">↗ 預覽管理層儀表板 (/portal/exec.html)</a>
+        </div>
+
+        <div class="card mb-3">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title mb-0">上載每週 S27 Excel 報表</h3>
+              <div class="text-secondary small mt-1" id="s27_retention_hint">上限 25 MB · 串流解析 13 個工作表並同步更新管理層儀表板（同日期自動覆蓋）</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="s27_upload_msg"></div>
+            <form id="s27_upload_form" class="row g-3 align-items-end">
+              <div class="col-md-6">
+                <label class="form-label" for="s27_file_input">S27 Excel 檔案（.xlsx）</label>
+                <input type="file" id="s27_file_input" class="form-control" accept=".xlsx" required />
+              </div>
+              <div class="col-md-3">
+                <label class="form-label" for="s27_date_override">報表基準日（可留空自動識別）</label>
+                <input type="date" id="s27_date_override" class="form-control" />
+              </div>
+              <div class="col-md-3">
+                <button type="submit" id="s27_upload_btn" class="btn btn-primary w-100">上載並更新管理層儀表板</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card mb-3">
+          <div class="card-header"><h3 class="card-title mb-0">已上載每週批次（支援管理層切換過去幾週歷史明細）</h3></div>
+          <div class="table-responsive">
+            <table class="table table-vcenter card-table">
+              <thead>
+                <tr>
+                  <th>報表基準日</th>
+                  <th>檔案名稱</th>
+                  <th class="text-end">總 SKU / 活躍</th>
+                  <th class="text-end">全線 GMROI</th>
+                  <th>明細狀態</th>
+                  <th>最後更新</th>
+                  <th class="text-end">操作</th>
+                </tr>
+              </thead>
+              <tbody id="s27_batches_tbody">
+                <tr><td colspan="7" class="text-center text-secondary py-3">載入中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mb-3">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title mb-0">管理層唯讀帳號（Role: exec）</h3>
+              <div class="text-secondary small mt-1">獨立強密碼登入 <code>/portal/exec.html</code>，完全隔離營運後台權限；日後可隨時新增帳號或停用</div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="s27_exec_msg"></div>
+            <form id="s27_exec_create_form" class="row g-2 align-items-end mb-3">
+              <div class="col-md-4">
+                <label class="form-label" for="s27_exec_username">登入帳號（英數，例如 EXEC01）</label>
+                <input type="text" id="s27_exec_username" class="form-control" placeholder="EXEC01" required />
+              </div>
+              <div class="col-md-5">
+                <label class="form-label" for="s27_exec_display">顯示名稱</label>
+                <input type="text" id="s27_exec_display" class="form-control" placeholder="例如 管理層 / Director" required />
+              </div>
+              <div class="col-md-3">
+                <button type="submit" id="s27_exec_create_btn" class="btn btn-outline-primary w-100">＋ 新增管理層帳號</button>
+              </div>
+            </form>
+            <div class="table-responsive">
+              <table class="table table-vcenter card-table">
+                <thead>
+                  <tr>
+                    <th>帳號</th>
+                    <th>顯示名稱</th>
+                    <th>個人密碼</th>
+                    <th>最後登入</th>
+                    <th>狀態</th>
+                    <th class="text-end">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="s27_exec_accounts_tbody">
+                  <tr><td colspan="6" class="text-center text-secondary py-3">載入中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        </section>
+
       </div>
     </div>
   </div>
@@ -1800,6 +1898,7 @@
 <script src="/js/admin-stock.js"></script>
 <script src="/js/z90-paste.js"></script>
 <script src="/js/admin-zero90.js"></script>
+<script src="/js/admin-s27.js"></script>
 <script src="/js/admin-ui.js"></script>
 <script src="/js/version.js"></script>
 </body>

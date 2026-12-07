@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S27 全公司 SKU 組合與 GMROI — 管理層專頁 | RP Connect</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/portal/css/exec.css" />
+</head>
+<body>
+
+  <!-- Dedicated Executive Login Gate -->
+  <section id="exec_login_view" class="exec-login-wrap hidden">
+    <div class="exec-login-card">
+      <div class="login-brand">
+        <div class="brand-logo">S27</div>
+        <div>
+          <h1>管理層專頁登入</h1>
+          <div class="login-sub">RP Connect · 全公司 SKU 組合與 GMROI 儀表板</div>
+        </div>
+      </div>
+      <div id="exec_login_error" class="login-err hidden"></div>
+      <form id="exec_login_form" autocomplete="off">
+        <label for="exec_username">管理層帳號</label>
+        <input id="exec_username" type="text" placeholder="例如 EXEC01" required autocomplete="username" />
+        <label for="exec_password">個人密碼</label>
+        <input id="exec_password" type="password" placeholder="請輸入管理員發放的個人密碼" required autocomplete="current-password" />
+        <button id="exec_login_btn" type="submit" class="btn btn-primary btn-full">登入管理層儀表板</button>
+      </form>
+      <div class="login-foot">此頁面僅限管理層唯讀查閱；所有登入與匯出均作安全稽核記錄。</div>
+    </div>
+  </section>
+
+  <!-- Authenticated Executive App -->
+  <div id="exec_app_view" class="hidden">
+    <header class="exec-header">
+      <div class="exec-header-inner">
+        <div class="header-top">
+          <div class="brand-block">
+            <div class="brand-logo">S27</div>
+            <div class="brand-title">
+              <h1>全公司 SKU 組合與 GMROI 管理層儀表板</h1>
+              <div class="sub">
+                <span>RP Connect · Executive Portal</span>
+                <span>·</span>
+                <span id="meta_period_text">載入中…</span>
+                <span>·</span>
+                <span>僅計 1 字頭 Retail Buyer</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="header-controls">
+            <div class="week-picker-wrap">
+              <label for="week_selector">📅 報表期數</label>
+              <select id="week_selector"></select>
+            </div>
+            <div class="role-pill">
+              <span class="role-dot"></span>
+              <span id="actor_label">管理層（唯讀）</span>
+            </div>
+            <button id="btn_print" type="button" class="btn btn-sm">🖨️ 列印</button>
+            <button id="btn_logout" type="button" class="btn btn-sm">登出</button>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" id="main_tabs">
+          <button type="button" class="nav-tab active" data-tab="overview">📊 總覽與每週趨勢</button>
+          <button type="button" class="nav-tab" data-tab="assortment">🗂️ 品類結構與理想 SKU <span class="tab-count" id="tab_cate_count">—</span></button>
+          <button type="button" class="nav-tab" data-tab="problems">🚨 問題診斷與採購警示 <span class="tab-count" id="tab_prob_count">—</span></button>
+          <button type="button" class="nav-tab" data-tab="drilldown">🔎 Brand 與 SKU 明細 <span class="tab-count" id="tab_sku_count">—</span></button>
+          <button type="button" class="nav-tab" data-tab="methodology">📘 口徑與規則說明</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- Empty state when no batch has been uploaded yet -->
+      <div id="empty_state" class="empty-state hidden">
+        <h2>尚未上載 S27 報表</h2>
+        <p class="muted">請先由管理員在 NDRF Portal 後台「S27 管理層」分頁上載每週 Excel 報表。</p>
+      </div>
+
+      <div id="dashboard_content" class="hidden">
+        <div id="hist_banner" class="hist-banner hidden">
+          <div>⏳ <strong>正在檢視歷史快照：<span id="hist_date_label"></span></strong>（此期數之彙總與 SKU 歷史明細已同步切換）</div>
+          <button type="button" id="btn_back_latest" class="btn btn-sm">返回最新期數</button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section class="tab-panel active" id="panel-overview">
+          <div class="kpi-grid" id="kpi_grid"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>每週核心指標趨勢</h2>
+                  <div class="card-sub">隨每週上載自動累積時間軸，追蹤精簡進度與存貨回報改善</div>
+                </div>
+                <div class="seg-group" id="trend_metric_btns">
+                  <button type="button" class="seg-btn active" data-metric="gmroi">全線 GMROI</button>
+                  <button type="button" class="seg-btn" data-metric="activeSku">活躍 SKU vs 理想</button>
+                  <button type="button" class="seg-btn" data-metric="probStock">P1+P2 問題存貨</button>
+                  <button type="button" class="seg-btn" data-metric="poAlert">長尾在途件數</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="trend_chart_wrap"></div>
+                <div class="chart-legend" id="trend_legend"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>5 大管理處置象限</h2>
+                  <div class="card-sub">點擊任一象限即可鑽取對應 SKU 明細</div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="quad-list" id="quad_list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>保留分級總覽（全公司 12M 實績與全線 GMROI）</h2>
+                <div class="card-sub">按 MCH2 獨立分級後全公司彙總；點擊任一分級可篩選對應 SKU</div>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>保留分級</th>
+                    <th class="text-right">SKU 數</th>
+                    <th class="text-right">佔活躍 %</th>
+                    <th class="text-right">年化 Net Sales</th>
+                    <th class="text-right">銷售佔比</th>
+                    <th class="text-right">年化 GP$</th>
+                    <th class="text-right">毛利佔比</th>
+                    <th class="text-right">毛利率 GP%</th>
+                    <th class="text-right">全線存貨成本</th>
+                    <th class="text-right">全線 GMROI</th>
+                    <th class="text-right">店舖 GMROI</th>
+                    <th>管理行動建議</th>
+                  </tr>
+                </thead>
+                <tbody id="retention_tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: ASSORTMENT -->
+        <section class="tab-panel" id="panel-assortment">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Private Label vs 非 Private Label 結構對比</h2>
+                <div class="card-sub">比較毛利率、全線 GMROI 及長尾比例</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="pl-compare" id="pl_compare"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>各 Cate（MCH1）活躍 SKU vs 理想區間（下限–上限）</h2>
+                <div class="card-sub">淺藍＝活躍數，深藍框＝理想區間，紅段＝超出上限建議精簡；點擊任一 Cate 篩選下方 MCH2</div>
+              </div>
+              <button type="button" class="btn btn-sm hidden" id="btn_clear_cate">顯示全部 Cate</button>
+            </div>
+            <div class="card-body" id="cate_range_list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>MCH2 理想 SKU 數量與精簡潛力明細</h2>
+                <div class="card-sub" id="mch2_subtitle">顯示全部 MCH1 之 MCH2 明細</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="mch2_search" class="inline-input" placeholder="搜尋 MCH2 名稱…" />
+                <select id="mch2_sort" class="inline-input">
+                  <option value="cutCount">按建議精簡數（多→少）</option>
+                  <option value="annSales">按年化銷售額（高→低）</option>
+                  <option value="gmroiAsc">按全線 GMROI（低→高）</option>
+                  <option value="probStock">按問題存貨成本（高→低）</option>
+                </select>
+              </div>
+            </div>
+            <div class="tbl-wrap tbl-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>MCH1</th>
+                    <th>MCH2</th>
+                    <th class="text-right">活躍 SKU</th>
+                    <th class="text-right">理想區間</th>
+                    <th class="text-right">建議精簡</th>
+                    <th class="text-right">精簡幅度</th>
+                    <th class="text-right">年化 Sales</th>
+                    <th class="text-right">毛利率</th>
+                    <th class="text-right">全線 GMROI</th>
+                    <th class="text-right">問題存貨</th>
+                    <th>管理建議</th>
+                  </tr>
+                </thead>
+                <tbody id="mch2_tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2-eq">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Source Sub Type 績效分析</h2>
+                  <div class="card-sub">不同採購來源的毛利率、GMROI 與長尾佔比</div>
+                </div>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Source Sub Type</th>
+                      <th class="text-center">PL</th>
+                      <th class="text-right">活躍 SKU</th>
+                      <th class="text-right">年化 Sales</th>
+                      <th class="text-right">GP%</th>
+                      <th class="text-right">GMROI</th>
+                      <th class="text-right">長尾%</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sst_tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>價格帶與功能同質化擁擠度</h2>
+                  <div class="card-sub">標示同質化嚴重的細分價格帶，優先精簡重複長尾</div>
+                </div>
+              </div>
+              <div class="tbl-wrap tbl-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>MCH2 / Function</th>
+                      <th>價格帶</th>
+                      <th class="text-right">活躍</th>
+                      <th class="text-right">長尾%</th>
+                      <th class="text-right">GMROI</th>
+                      <th>擁擠評估</th>
+                    </tr>
+                  </thead>
+                  <tbody id="overlap_tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: PROBLEMS & ALERTS -->
+        <section class="tab-panel" id="panel-problems">
+          <div class="prob-grid" id="prob_grid"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>7 大採購行動警示總覽</h2>
+                <div class="card-sub">點擊任何警示類別直接跳至「SKU 明細」並篩出相關問題貨品</div>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>警示類別</th>
+                    <th>觸發條件</th>
+                    <th class="text-right">涉及 SKU</th>
+                    <th class="text-right">涉及全線存貨成本</th>
+                    <th class="text-right">在途採購單件數</th>
+                    <th class="text-right">倉庫鎖定件數</th>
+                    <th>建議行動</th>
+                  </tr>
+                </thead>
+                <tbody id="alerts_tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>主檔資料質素檢查</h2>
+                <div class="card-sub">可能影響分類、GMROI 或理想數量計算準確度之資料缺漏</div>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>檢查項目</th>
+                    <th class="text-right">涉及 SKU 數</th>
+                    <th class="text-right">佔全部 SKU %</th>
+                    <th>影響</th>
+                    <th>建議行動</th>
+                  </tr>
+                </thead>
+                <tbody id="quality_tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: BRAND & SKU DRILL-DOWN -->
+        <section class="tab-panel" id="panel-drilldown">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Top 品牌全年績效與問題存貨</h2>
+                <div class="card-sub">點擊任一品牌即在下方 SKU 明細表篩選該品牌貨品</div>
+              </div>
+              <input type="text" id="brand_search" class="inline-input" placeholder="搜尋品牌名稱…" />
+            </div>
+            <div class="tbl-wrap" style="max-height:300px;overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Brand</th>
+                    <th class="text-right">活躍 SKU</th>
+                    <th class="text-right">核心保留</th>
+                    <th class="text-right">長尾%</th>
+                    <th class="text-right">P1 / P2</th>
+                    <th class="text-right">年化 Sales</th>
+                    <th class="text-right">GP%</th>
+                    <th class="text-right">全線 GMROI</th>
+                    <th class="text-right">問題存貨</th>
+                    <th class="text-right">在途件數</th>
+                  </tr>
+                </thead>
+                <tbody id="brand_tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>SKU 保留建議明細（<span id="sku_period_badge">—</span>）</h2>
+                <div class="card-sub" id="sku_count_subtitle">載入中…</div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="btn_reset_sku" class="btn btn-sm">↺ 重設篩選</button>
+                <button type="button" id="btn_export_csv" class="btn btn-sm btn-primary">⬇ 匯出篩選清單 (CSV)</button>
+              </div>
+            </div>
+            <div class="filter-bar">
+              <input type="text" id="sku_search" placeholder="搜尋 SKU / Brand / 品名 / Buyer…" />
+              <select id="sku_cate_filter"><option value="">全部 Cate (MCH1)</option></select>
+              <select id="sku_prob_filter">
+                <option value="">全部問題等級</option>
+                <option value="P1 嚴重">P1 嚴重</option>
+                <option value="P2 優先">P2 優先</option>
+                <option value="P3 監察">P3 監察</option>
+                <option value="正常">正常</option>
+              </select>
+              <select id="sku_quad_filter">
+                <option value="">全部處置象限</option>
+                <option value="帶病主力">🟡 帶病主力</option>
+                <option value="立即停單清貨">🔴 立即停單清貨</option>
+                <option value="優化調整">🟠 優化調整</option>
+                <option value="健康主力">🟢 健康主力</option>
+              </select>
+              <select id="sku_tier_filter">
+                <option value="">全部保留分級</option>
+                <option value="核心保留">核心保留</option>
+                <option value="高毛利／PL策略保護">高毛利／PL策略保護</option>
+                <option value="新品保護">新品保護</option>
+                <option value="觀察優化">觀察優化</option>
+                <option value="長尾精簡候選">長尾精簡候選</option>
+                <option value="非活躍／待清">非活躍／待清</option>
+              </select>
+              <select id="sku_alert_filter">
+                <option value="">全部採購警示</option>
+                <option value="在途採購單">🛑 長尾/停售有在途單</option>
+                <option value="缺貨預警">🚨 主力品缺貨預警</option>
+                <option value="零銷售">⚠️ 連續零銷售</option>
+                <option value="高折扣">💸 高折扣/毛利惡化</option>
+                <option value="存貨嚴重積壓">📦 存貨嚴重積壓</option>
+                <option value="倉庫鎖定">🔒 倉庫鎖定存貨</option>
+              </select>
+              <select id="sku_sort">
+                <option value="stock_desc">按存貨成本（高→低）</option>
+                <option value="sales_desc">按 12M Sales（高→低）</option>
+                <option value="score_desc">按問題分數（高→低）</option>
+                <option value="gmroi_asc">按 GMROI（低→高）</option>
+                <option value="po_desc">按在途件數（多→少）</option>
+              </select>
+            </div>
+            <div class="tbl-wrap tbl-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>SKU / 品名</th>
+                    <th>Brand / Buyer</th>
+                    <th>Cate</th>
+                    <th>保留分級</th>
+                    <th>問題等級</th>
+                    <th class="text-right">12M Sales</th>
+                    <th class="text-right">GP%</th>
+                    <th class="text-right">全線存貨</th>
+                    <th class="text-right">GMROI</th>
+                    <th class="text-right">在途件數</th>
+                    <th>主要問題 / 警示</th>
+                  </tr>
+                </thead>
+                <tbody id="sku_tbody"></tbody>
+              </table>
+            </div>
+            <div class="pager-bar">
+              <span id="sku_pager_info">—</span>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="btn_prev_page" class="btn btn-sm">← 上一頁</button>
+                <button type="button" id="btn_next_page" class="btn btn-sm">下一頁 →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: METHODOLOGY (8 VISUAL GUIDES) -->
+        <section class="tab-panel" id="panel-methodology">
+          <div class="guide-nav" id="guide_nav">
+            <span class="fw-700" style="color:var(--ink);font-size:12.5px;margin-right:4px;">🖼️ 圖解導覽：</span>
+            <button type="button" class="guide-pill active" data-guide-filter="all">全部 8 張圖解</button>
+            <button type="button" class="guide-pill" data-guide-filter="gmroi">1–4. GMROI 與四大參數（官方原圖）</button>
+            <button type="button" class="guide-pill" data-guide-filter="problem">5. P1 / P2 / P3 問題評分</button>
+            <button type="button" class="guide-pill" data-guide-filter="retention">6. 保留分級與理想 SKU</button>
+            <button type="button" class="guide-pill" data-guide-filter="quadrant">7. 5 大管理處置象限</button>
+            <button type="button" class="guide-pill" data-guide-filter="alerts">8. 7 大採購行動警示</button>
+          </div>
+
+          <div class="guide-section" data-guide="gmroi">
+            <div class="infog-card">
+              <div class="infog-tag">GMROI 官方圖解 1–4 / 8（直接沿用報表內建說明圖片）</div>
+              <div class="infog-head">
+                <div>
+                  <h3>GMROI 概念、虛擬實戰案例、決策四象限與四大核心參數</h3>
+                  <div class="infog-sub">直接沿用 S27 報表原版高清教學圖解；點擊任何一張圖片可全螢幕放大閱讀</div>
+                </div>
+                <div class="infog-callout">🔍 點擊圖片可放大檢視</div>
+              </div>
+              <div class="gmroi-gallery">
+                <div class="gmroi-fig" data-lightbox="true">
+                  <img src="/images/s27/gmroi-1.webp" alt="圖解 1/4：什麼是 GMROI？（公式與區間解讀）" loading="lazy" />
+                  <div class="gmroi-fig-cap"><span>圖解 1/4：什麼是 GMROI？（公式與區間解讀）</span><span class="zoom-hint">🔍 點擊放大</span></div>
+                </div>
+                <div class="gmroi-fig" data-lightbox="true">
+                  <img src="/images/s27/gmroi-2.webp" alt="圖解 2/4：4 款虛擬美妝 SKU 實戰對比" loading="lazy" />
+                  <div class="gmroi-fig-cap"><span>圖解 2/4：4 款虛擬美妝 SKU 實戰對比</span><span class="zoom-hint">🔍 點擊放大</span></div>
+                </div>
+                <div class="gmroi-fig" data-lightbox="true">
+                  <img src="/images/s27/gmroi-3.webp" alt="圖解 3/4：GMROI 營運影響與決策四象限" loading="lazy" />
+                  <div class="gmroi-fig-cap"><span>圖解 3/4：GMROI 營運影響與決策四象限</span><span class="zoom-hint">🔍 點擊放大</span></div>
+                </div>
+                <div class="gmroi-fig" data-lightbox="true">
+                  <img src="/images/s27/gmroi-4.webp" alt="圖解 4/4：四大核心參數與設定影響解讀" loading="lazy" />
+                  <div class="gmroi-fig-cap"><span>圖解 4/4：四大核心參數與設定影響解讀</span><span class="zoom-hint">🔍 點擊放大</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-section" data-guide="problem">
+            <div class="infog-card">
+              <div class="infog-tag">問題診斷圖解 5 / 8</div>
+              <div class="infog-head">
+                <div>
+                  <h3>問題分數（0–100 分）與 P1／P2／P3 等級圖解</h3>
+                  <div class="infog-sub">回答「這件貨現時有多不健康？」— 綜合五大營運維度扣分，並設有新品／季節品防誤判保護</div>
+                </div>
+                <div class="infog-callout">分數愈高 ＝ 問題愈嚴重（滿分 100 分）</div>
+              </div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--ink);">① 問題分數五大評分維度配重（滿分 100 分）</div>
+              <div class="pillar-bar">
+                <div class="pillar-seg" style="width:25%;background:#0f5c9c;">銷售動能 25</div>
+                <div class="pillar-seg" style="width:25%;background:#1e8449;">毛利質素 25</div>
+                <div class="pillar-seg" style="width:25%;background:#d97706;">存貨效率 25</div>
+                <div class="pillar-seg" style="width:15%;background:#7c3aed;">鋪貨 15</div>
+                <div class="pillar-seg" style="width:10%;background:#b42318;">供應鏈 10</div>
+              </div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-top:12px;">② 評分門檻刻度尺（0 → 18 → 35 → 55 → 100 分）</div>
+              <div class="scale-gauge">
+                <div class="scale-zone" style="background:#eafaf1;color:#1e8449;border-right:2px solid #fff;"><span>🟢 正常</span><span>&lt; 18 分</span></div>
+                <div class="scale-zone" style="background:#eaf2fb;color:#0f5c9c;border-right:2px solid #fff;"><span>🔵 P3 監察</span><span>18–34 分</span></div>
+                <div class="scale-zone" style="background:#fef3c7;color:#92600a;border-right:2px solid #fff;"><span>🟠 P2 優先</span><span>35–54 分</span></div>
+                <div class="scale-zone" style="background:#fdecea;color:#b42318;"><span>🔴 P1 嚴重（即時處理）</span><span>≥ 55 分</span></div>
+              </div>
+              <div class="prob-guide-grid">
+                <div class="pg-card" style="border-color:#f5c6c2;">
+                  <div class="pg-top" style="background:#b42318;"><span>🔴 P1 嚴重</span><span>≥ 55 分</span></div>
+                  <div class="pg-body">
+                    <ul><li>12M 零銷且存貨 ≥ $10,000</li><li>負毛利（&lt;0%）且年銷 ≥ $10萬或存貨 ≥ $1萬</li><li>長尾／低效品仍有在途採購單</li><li>高銷主力急迫缺貨（Code 1/2）</li><li>嚴重積壓存貨 ≥ $50,000 或多項問題累加 ≥ 55 分</li></ul>
+                    <div class="pg-foot" style="background:#fdecea;color:#b42318;">⚡ 即時處理：截停在途單、救缺貨與負毛利、清貨釋放現金</div>
+                  </div>
+                </div>
+                <div class="pg-card" style="border-color:#f0c36d;">
+                  <div class="pg-top" style="background:#d97706;"><span>🟠 P2 優先</span><span>35–54 分</span></div>
+                  <div class="pg-body">
+                    <ul><li>12M 零銷且存貨 $2,000–$9,999</li><li>小額負毛利或超低毛利（&lt;10%）</li><li>連續 ≥ 6 個月零銷（非季節品）</li><li>倉店錯配（倉 ≥ $1萬且店零貨或倉佔 ≥ 85%）</li><li>一般主力缺貨 / 91–240日新品未達標 / 停售餘貨 ≥ $2萬</li></ul>
+                    <div class="pg-foot" style="background:#fef9e7;color:#92600a;">📅 本週跟進：倉店調撥、檢討促銷毛利或啟動淘汰審批</div>
+                  </div>
+                </div>
+                <div class="pg-card" style="border-color:#cfe0f2;">
+                  <div class="pg-top" style="background:#0f5c9c;"><span>🔵 P3 監察</span><span>18–34 分</span></div>
+                  <div class="pg-body">
+                    <ul><li>小額零銷餘貨（&lt; $2,000）</li><li>毛利 &lt; 15% 或高折扣（≥30%）低毛利</li><li>MTD 毛利急跌 ≥ 8pp</li><li>鋪貨 ≥ 20 店但有銷店 &lt; 40%</li><li>倉庫 Blocked／QI 鎖定存貨或同質化末位 20%</li></ul>
+                    <div class="pg-foot" style="background:#eaf2fb;color:#0f5c9c;">👀 定期監察：縮減鋪貨店數、檢視折扣、跟進鎖定貨品</div>
+                  </div>
+                </div>
+                <div class="pg-card" style="border-color:#a9dfbf;">
+                  <div class="pg-top" style="background:#1e8449;"><span>🟢 正常</span><span>&lt; 18 分</span></div>
+                  <div class="pg-body">
+                    <ul><li>銷售動能、毛利質素、存貨周轉與鋪貨效率均達健康水平</li><li><strong>🛡️ 防誤判保護</strong>：上市 ≤ 90 日新品、SUMMER／WINTER 季節品、節日品及試用裝不因淡季被誤推上 P1</li></ul>
+                    <div class="pg-foot" style="background:#eafaf1;color:#1e8449;">✅ 維持現有供應、補貨與陳列策略</div>
+                  </div>
+                </div>
+                <div class="pg-card">
+                  <div class="pg-top" style="background:#64748b;"><span>⚪ — (不計)</span><span>不評分</span></div>
+                  <div class="pg-body">
+                    <ul><li>休眠主檔（12M 無銷、無貨、無在途單、無鋪貨）</li><li>已停售且無存貨、無在途單、無倉庫鎖定存貨</li></ul>
+                    <div class="pg-foot" style="background:#eef2f6;color:#475569;">🧹 不佔用現金；直接於系統關閉轉為 Inactive</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-section" data-guide="retention">
+            <div class="infog-card">
+              <div class="infog-tag">保留分級與理想區間 6 / 8</div>
+              <div class="infog-head">
+                <div>
+                  <h3>保留分級判定瀑布流 & 理想 SKU 區間計算圖解</h3>
+                  <div class="infog-sub">回答「這件貨應該保留定精簡？」— 先剔除空主檔，再於每個 MCH2 內按優先序獨立分級</div>
+                </div>
+                <div class="infog-callout">MCH2 獨立計算 → 精確加總至 Cate 與全公司</div>
+              </div>
+              <div class="wf-flow">
+                <div class="wf-step" style="border-top:3px solid #64748b;">
+                  <div class="fw-700" style="color:#475569;margin-bottom:4px;"><span class="wf-step-num" style="background:#64748b;">0</span>剔除非活躍與休眠主檔</div>
+                  <div style="font-size:11.5px;color:var(--muted);">先篩除 <strong>非活躍／待清</strong> 與 <strong>休眠主檔</strong>，確保理想數量不被空主檔扭曲 → 得到<strong>實質活躍基數</strong>。</div>
+                </div>
+                <div class="wf-step" style="border-top:3px solid #0f5c9c;">
+                  <div class="fw-700" style="color:#0f5c9c;margin-bottom:4px;"><span class="wf-step-num" style="background:#0f5c9c;">1</span>必留 & 新品保護</div>
+                  <div style="font-size:11.5px;color:var(--muted);"><strong>必留 (Must Carry)</strong> 優先保留；其次為上市 <strong>≤ 90 日之新品保護</strong>（給予成長觀察期）。</div>
+                </div>
+                <div class="wf-step" style="border-top:3px solid #1e8449;">
+                  <div class="fw-700" style="color:#1e8449;margin-bottom:4px;"><span class="wf-step-num" style="background:#1e8449;">2</span>核心保留 & 策略保護</div>
+                  <div style="font-size:11.5px;color:var(--muted);"><strong>核心保留</strong>：Top 80%（銷售或毛利）且 GMROI ≥ 1.0（或 A1–A3 高周轉主力）；其次為 <strong>高毛利／PL 保護</strong> 與 <strong>季節品保護</strong>。</div>
+                </div>
+                <div class="wf-step" style="border-top:3px solid #b42318;">
+                  <div class="fw-700" style="color:#b42318;margin-bottom:4px;"><span class="wf-step-num" style="background:#b42318;">3</span>觀察優化 vs 長尾精簡</div>
+                  <div style="font-size:11.5px;color:var(--muted);"><strong>觀察優化</strong>：過渡區間；跌出 <strong>Top 95% 轉折點</strong>或 12M 零銷即列為 <strong>長尾精簡候選</strong>。</div>
+                </div>
+              </div>
+              <div class="ideal-eq-box">
+                <div class="ideal-eq-col">
+                  <div style="font-size:12px;color:#93c5fd;font-weight:700;">理想 SKU 下限（精簡底線）</div>
+                  <div style="font-size:14.5px;font-weight:800;margin:6px 0;">（必留 ＋ 核心保留 ＋ 高毛利/PL保護 ＋ 季節品保護）× 1.12</div>
+                  <div style="font-size:11.5px;color:#cbd5e1;">其中 <strong>× 1.12（+12%）</strong> 為預留給新品引入與試銷的合理貨架配額。</div>
+                </div>
+                <div class="ideal-eq-col">
+                  <div style="font-size:12px;color:#86efac;font-weight:700;">理想 SKU 上限（寬鬆上限）與建議精簡數</div>
+                  <div style="font-size:14.5px;font-weight:800;margin:6px 0;">理想下限 ＋ 達標過渡品（店均月銷 ≥ 1.0 或全線周轉 ≤ 120 日）</div>
+                  <div style="font-size:11.5px;color:#cbd5e1;"><strong>建議精簡 SKU 數</strong> ＝ 實質活躍 SKU － 理想上限。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-section" data-guide="quadrant">
+            <div class="infog-card">
+              <div class="infog-tag">管理處置象限 7 / 8</div>
+              <div class="infog-head">
+                <div>
+                  <h3>5 大管理處置象限（保留分級 × 健康程度 2D 決策矩陣）</h3>
+                  <div class="infog-sub">把「第一層：要不要留」與「第二層：健不健康」交叉配對，直接對應 5 種具體處置動作</div>
+                </div>
+                <div class="infog-callout">一眼鎖定「帶病主力」與「立即停單清貨」</div>
+              </div>
+              <div class="matrix-grid">
+                <div></div>
+                <div class="matrix-hdr" style="background:#eafaf1;color:#1e8449;">✅ 健康 / 輕微監察（正常 · P3）</div>
+                <div class="matrix-hdr" style="background:#fdecea;color:#b42318;">🚨 有顯著異常（P1 嚴重 · P2 優先）</div>
+                <div class="matrix-hdr" style="background:#eaf2fb;color:#0f5c9c;flex-direction:column;"><span>應保留商品</span><span style="font-size:11px;font-weight:500;color:var(--muted);">核心 / PL / 季節 / 新品</span></div>
+                <div class="matrix-cell" style="background:#f0fdf4;border-color:#86efac;"><div class="fw-700" style="font-size:14px;color:#166534;margin-bottom:4px;">🟢 健康主力（維持供應）</div><div style="font-size:12px;">公司賺錢引擎！銷售、毛利與周轉俱佳。<br/><strong>行動</strong>：確保貨源穩定、維持陳列面、嚴防斷貨。</div></div>
+                <div class="matrix-cell" style="background:#fffbeb;border-color:#fcd34d;"><div class="fw-700" style="font-size:14px;color:#92400e;margin-bottom:4px;">🟡 帶病主力（保留但須即時介入）</div><div style="font-size:12px;"><strong>最值錢的改善池！</strong>核心高銷但有缺貨、倉店錯配或毛利惡化。<br/><strong>行動</strong>：救治優先級最高，修好即見效。</div></div>
+                <div class="matrix-hdr" style="background:#fef9e7;color:#92600a;flex-direction:column;"><span>過渡 / 長尾 / 待清</span><span style="font-size:11px;font-weight:500;color:var(--muted);">觀察 / 長尾 / 停售有貨</span></div>
+                <div class="matrix-cell" style="background:#eff6ff;border-color:#93c5fd;"><div class="fw-700" style="font-size:14px;color:#1e40af;margin-bottom:4px;">🟠 優化調整（觀察／輕微異常）</div><div style="font-size:12px;">表現平平或處於轉折點邊緣。<br/><strong>行動</strong>：縮減鋪貨分店數、控制補貨量、觀察下季表現。</div></div>
+                <div class="matrix-cell" style="background:#fef2f2;border-color:#fca5a5;"><div class="fw-700" style="font-size:14px;color:#991b1b;margin-bottom:4px;">🔴 立即停單清貨（長尾／停售＋嚴重問題）</div><div style="font-size:12px;">資金黑洞！低效長尾或停售品且積壓存貨或有在途單。<br/><strong>行動</strong>：立即截停 PO、安排促銷清貨、騰出資金與貨架。</div></div>
+                <div class="matrix-hdr" style="background:#eef2f6;color:#475569;flex-direction:column;"><span>空主檔</span><span style="font-size:11px;font-weight:500;color:var(--muted);">休眠 / 無貨停售</span></div>
+                <div class="matrix-cell" style="grid-column:span 2;background:#f8fafc;border-color:#cbd5e1;"><div class="fw-700" style="font-size:14px;color:#475569;margin-bottom:4px;">⚪ 主檔清理（休眠／無貨停售）</div><div style="font-size:12px;color:#64748b;">12 個月零銷、零存貨、零在途單，完全不佔用現金流。由系統批次關閉轉為 Inactive。</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-section" data-guide="alerts">
+            <div class="infog-card">
+              <div class="infog-tag">採購行動警示 8 / 8</div>
+              <div class="infog-head">
+                <div>
+                  <h3>7 大採購行動警示速查圖解</h3>
+                  <div class="infog-sub">把複雜數據濃縮為採購會議每週必追的 7 個即時動作；在「問題診斷」分頁點擊任一類別即可直達對應 SKU</div>
+                </div>
+                <div class="infog-callout">每週例會 15 分鐘快速對焦異常</div>
+              </div>
+              <div class="alert-guide-grid">
+                <div class="ag-card" style="border-top-color:#b42318;"><div class="fw-700" style="color:#b42318;margin-bottom:5px;">🛑 長尾／停售有在途單</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">長尾、停售或低效觀察品仍有未到貨 PO。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 立即檢視取消或延遲交貨。</div></div>
+                <div class="ag-card" style="border-top-color:#dc2626;"><div class="fw-700" style="color:#dc2626;margin-bottom:5px;">🚨 主力品缺貨預警</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">核心保留／必留主力觸發 Potential OOS。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 優先催貨、安排急補或倉店調撥。</div></div>
+                <div class="ag-card" style="border-top-color:#d97706;"><div class="fw-700" style="color:#92600a;margin-bottom:5px;">⚠️ 連續零銷售（≥3M）</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">非新品／非季節品連續 3 個月零銷仍有貨。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 檢查陳列與定價，及早清貨。</div></div>
+                <div class="ag-card" style="border-top-color:#ea580c;"><div class="fw-700" style="color:#c2410c;margin-bottom:5px;">💸 高折扣／毛利惡化</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">負毛利、高折扣拖低毛利或 MTD 急跌 ≥8pp。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 覆核促銷機制與供應商補貼。</div></div>
+                <div class="ag-card" style="border-top-color:#7c3aed;"><div class="fw-700" style="color:#6d28d9;margin-bottom:5px;">📦 存貨嚴重積壓</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">全線周轉日數超過理想周轉 2 倍以上。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 暫停補貨並配合主題促銷去化。</div></div>
+                <div class="ag-card" style="border-top-color:#0f5c9c;"><div class="fw-700" style="color:#0f5c9c;margin-bottom:5px;">🔒 倉庫鎖定存貨</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">倉庫有 Blocked 或 QI 鎖定件數未能發店。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 通知倉務／QA 跟進放行或退貨。</div></div>
+                <div class="ag-card" style="border-top-color:#0d9488;"><div class="fw-700" style="color:#0f766e;margin-bottom:5px;">📍 鋪貨範圍過廣</div><div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">鋪貨 ≥20 店但實際有銷店不足 40%。</div><div style="font-size:11.5px;font-weight:600;color:var(--ink);">👉 收窄至高產出核心分店。</div></div>
+                <div class="ag-card" style="border-top-color:#072c4d;background:#eaf2fb;"><div class="fw-700" style="color:#072c4d;margin-bottom:5px;">🧭 主要問題優先序</div><div style="font-size:11.5px;color:#334155;">單品若觸發多項異常，系統自動按嚴重度取<strong>第 1 項作「主要問題」</strong>，方便直接分派跟進。</div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- SKU Detail Slide-over Drawer -->
+  <div class="drawer-backdrop" id="drawer_backdrop"></div>
+  <aside class="drawer" id="sku_drawer">
+    <div class="drawer-head">
+      <div>
+        <div style="font-size:12px;color:var(--brand);font-weight:700;" id="dr_sku_code"></div>
+        <div style="font-size:15px;font-weight:800;color:var(--ink);margin-top:2px;" id="dr_sku_desc"></div>
+        <div style="font-size:12px;color:var(--muted);margin-top:3px;" id="dr_sku_meta"></div>
+      </div>
+      <button type="button" id="btn_close_drawer" class="btn btn-sm">✕ 關閉</button>
+    </div>
+    <div class="drawer-body" id="dr_body"></div>
+  </aside>
+
+  <!-- Fullscreen Lightbox for Official GMROI Infographics -->
+  <div class="lightbox" id="img_lightbox">
+    <div class="lightbox-bar">
+      <span id="lb_caption"></span>
+      <button type="button" id="btn_close_lightbox" class="btn-ghost-light">✕ 關閉放大檢視 (ESC)</button>
+    </div>
+    <img id="lb_img" src="" alt="" />
+  </div>
+
+  <script src="/portal/js/exec.js"></script>
+</body>
+</html>

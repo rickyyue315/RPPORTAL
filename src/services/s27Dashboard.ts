@@ -1,6 +1,11 @@
 import { query, withTransaction } from '../db/pool.js';
 import { config } from '../config.js';
-import type { S27ParsedWorkbook, S27SummaryJson } from '../lib/s27Xlsx.js';
+import {
+  buildAdjSstSummary,
+  type S27BuyerRow,
+  type S27ParsedWorkbook,
+  type S27SummaryJson,
+} from '../lib/s27Xlsx.js';
 
 export interface S27BatchMeta {
   id: string;
@@ -397,6 +402,71 @@ export async function getS27Overview(reportDate?: string): Promise<{
   );
   const summary = sumRes.rows[0]?.summary_json ?? null;
 
+  if (summary) {
+    if (!summary.adjSst || summary.adjSst.length === 0) {
+      summary.adjSst = buildAdjSstSummary(summary.sstSummary || []);
+    }
+    if ((!summary.buyers || summary.buyers.length === 0) && selected.has_details) {
+      const bRes = await query<{
+        buyer: string;
+        active_sku: string;
+        core_sku: string;
+        lt_sku: string;
+        lt_stock: string;
+        p1: string;
+        p2: string;
+        prob_stock: string;
+        sales_12m: string;
+        gp_12m: string;
+        stock_cost: string;
+        shop_stock: string;
+      }>(
+        `SELECT buyer,
+                count(*) FILTER (WHERE tier NOT IN ('休眠主檔 (無銷無貨無單)', '非活躍／待清 (Discontinued/Pending)') AND tier NOT LIKE '非活躍%')::text AS active_sku,
+                count(*) FILTER (WHERE tier = '核心保留')::text AS core_sku,
+                count(*) FILTER (WHERE tier = '長尾精簡候選')::text AS lt_sku,
+                COALESCE(sum(stock_cost) FILTER (WHERE tier = '長尾精簡候選'), 0)::text AS lt_stock,
+                count(*) FILTER (WHERE prob_level = 'P1 嚴重')::text AS p1,
+                count(*) FILTER (WHERE prob_level = 'P2 優先')::text AS p2,
+                COALESCE(sum(stock_cost) FILTER (WHERE prob_level IN ('P1 嚴重', 'P2 優先')), 0)::text AS prob_stock,
+                COALESCE(sum(sales_12m), 0)::text AS sales_12m,
+                COALESCE(sum(gp_12m), 0)::text AS gp_12m,
+                COALESCE(sum(stock_cost), 0)::text AS stock_cost,
+                COALESCE(sum(NULLIF(extra_json->>'shopStock', '')::numeric), 0)::text AS shop_stock
+           FROM s27_sku_details
+          WHERE batch_id = $1 AND buyer <> ''
+          GROUP BY buyer
+          ORDER BY sum(sales_12m) DESC NULLS LAST`,
+        [selected.id],
+      );
+      summary.buyers = bRes.rows.map((r): S27BuyerRow => {
+        const activeSku = Number(r.active_sku);
+        const ltSku = Number(r.lt_sku);
+        const sales12m = Number(r.sales_12m);
+        const gp12m = Number(r.gp_12m);
+        const stockCost = Number(r.stock_cost);
+        const shopStock = Number(r.shop_stock);
+        return {
+          buyer: r.buyer,
+          activeSku,
+          coreSku: Number(r.core_sku),
+          longTailSku: ltSku,
+          longTailPct: activeSku > 0 ? Math.round((ltSku / activeSku) * 10000) / 10000 : null,
+          longTailStock: Number(r.lt_stock),
+          p1: Number(r.p1),
+          p2: Number(r.p2),
+          probStock: Number(r.prob_stock),
+          sales12m,
+          gp12m,
+          gpPct: sales12m > 0 ? Math.round((gp12m / sales12m) * 10000) / 10000 : null,
+          stockCost,
+          gmroi: stockCost > 0 ? Math.round((gp12m / stockCost) * 100) / 100 : null,
+          shopGmroi: shopStock > 0 ? Math.round((gp12m / shopStock) * 100) / 100 : null,
+        };
+      });
+    }
+  }
+
   const trend: S27TrendPoint[] = [...batches]
     .reverse()
     .slice(-26)
@@ -427,6 +497,8 @@ export interface S27SkuQuery {
   reportDate?: string;
   q?: string;
   mch1?: string;
+  buyer?: string;
+  adjSst?: string;
   probLevel?: string;
   quadrant?: string;
   tier?: string;
@@ -444,6 +516,17 @@ function buildSkuWhere(batchId: string, filters: S27SkuQuery): { whereSql: strin
   if (filters.mch1) {
     params.push(filters.mch1);
     clauses.push(`mch1 = $${params.length}`);
+  }
+  if (filters.buyer) {
+    params.push(filters.buyer);
+    clauses.push(`buyer = $${params.length}`);
+  }
+  if (filters.adjSst) {
+    const prefix = filters.adjSst.slice(0, 2);
+    if (/^\d{2}$/.test(prefix)) {
+      params.push(`${prefix}%`);
+      clauses.push(`extra_json->>'sst' LIKE $${params.length}`);
+    }
   }
   if (filters.probLevel) {
     params.push(filters.probLevel);

@@ -192,6 +192,38 @@ export interface S27BrandRow {
   advice: string;
 }
 
+export interface S27AdjSstRow {
+  adjSst: string;
+  isPl: string;
+  activeSku: number;
+  annSales: number;
+  salesShare: number | null;
+  annGp: number;
+  gpShare: number | null;
+  gpPct: number | null;
+  stockCost: number;
+  gmroi: number | null;
+  longTailShare: number | null;
+}
+
+export interface S27BuyerRow {
+  buyer: string;
+  activeSku: number;
+  coreSku: number;
+  longTailSku: number;
+  longTailPct: number | null;
+  longTailStock: number;
+  p1: number;
+  p2: number;
+  probStock: number;
+  sales12m: number;
+  gp12m: number;
+  gpPct: number | null;
+  stockCost: number;
+  gmroi: number | null;
+  shopGmroi: number | null;
+}
+
 export interface S27SummaryJson {
   retention: S27RetentionRow[];
   quadrants: S27QuadrantRow[];
@@ -200,6 +232,8 @@ export interface S27SummaryJson {
   alerts: S27AlertRow[];
   plSummary: S27PlRow[];
   sstSummary: S27SstRow[];
+  adjSst?: S27AdjSstRow[];
+  buyers?: S27BuyerRow[];
   cates: S27CateRow[];
   mch2s: S27Mch2Row[];
   overlaps: S27OverlapRow[];
@@ -386,6 +420,64 @@ async function readSheetNameMap(filePath: string): Promise<Map<number, string>> 
   return map;
 }
 
+export function mapAdjSst(sst: string): string {
+  const s = sst.trim();
+  if (s.startsWith('01')) return '01 - Local';
+  if (s.startsWith('02')) return '02 - Parallel Import';
+  if (s.startsWith('03')) return '03 - Private Label';
+  if (s.startsWith('04')) return '04 - Sole Agent';
+  if (s.startsWith('05')) return '05 - Para-Prem';
+  if (s.startsWith('08')) return '08 - Exclusive';
+  return s || '其他';
+}
+
+export function buildAdjSstSummary(sstSummary: S27SstRow[]): S27AdjSstRow[] {
+  const groups = new Map<
+    string,
+    { isPl: string; activeSku: number; annSales: number; annGp: number; stockCost: number; ltWeighted: number }
+  >();
+  let totalSales = 0;
+  let totalGp = 0;
+
+  for (const r of sstSummary) {
+    if (r.sst === '總計') continue;
+    const key = mapAdjSst(r.sst);
+    totalSales += r.annSales || 0;
+    totalGp += r.annGp || 0;
+    const g = groups.get(key) ?? {
+      isPl: r.isPl,
+      activeSku: 0,
+      annSales: 0,
+      annGp: 0,
+      stockCost: 0,
+      ltWeighted: 0,
+    };
+    g.activeSku += r.activeSku || 0;
+    g.annSales += r.annSales || 0;
+    g.annGp += r.annGp || 0;
+    g.stockCost += r.stockCost || 0;
+    g.ltWeighted += (r.activeSku || 0) * (r.longTailShare || 0);
+    if (r.isPl === '是') g.isPl = '是';
+    groups.set(key, g);
+  }
+
+  return [...groups.entries()]
+    .map(([adjSst, g]) => ({
+      adjSst,
+      isPl: g.isPl,
+      activeSku: g.activeSku,
+      annSales: Math.round(g.annSales * 100) / 100,
+      salesShare: totalSales > 0 ? Math.round((g.annSales / totalSales) * 10000) / 10000 : null,
+      annGp: Math.round(g.annGp * 100) / 100,
+      gpShare: totalGp > 0 ? Math.round((g.annGp / totalGp) * 10000) / 10000 : null,
+      gpPct: g.annSales > 0 ? Math.round((g.annGp / g.annSales) * 10000) / 10000 : null,
+      stockCost: Math.round(g.stockCost * 100) / 100,
+      gmroi: g.stockCost > 0 ? Math.round((g.annGp / g.stockCost) * 100) / 100 : null,
+      longTailShare: g.activeSku > 0 ? Math.round((g.ltWeighted / g.activeSku) * 10000) / 10000 : null,
+    }))
+    .sort((a, b) => b.annSales - a.annSales);
+}
+
 export async function parseS27WorkbookFile(
   filePath: string,
   originalFilename = '',
@@ -402,6 +494,8 @@ export async function parseS27WorkbookFile(
     alerts: [],
     plSummary: [],
     sstSummary: [],
+    adjSst: [],
+    buyers: [],
     cates: [],
     mch2s: [],
     overlaps: [],
@@ -472,12 +566,13 @@ export async function parseS27WorkbookFile(
     }
 
     if (name === '保留分級 Summary') {
-      let mode: 'none' | 'retention' | 'quadrant' = 'none';
+      let mode: 'none' | 'retention' | 'quadrant' | 'buyer' = 'none';
       let hMap = new Map<string, number>();
       for await (const arr of rowIter) {
         if (isRowEmpty(arr)) {
           if (mode === 'retention' && summary.retention.length > 0) mode = 'none';
           if (mode === 'quadrant' && summary.quadrants.length > 0) mode = 'none';
+          if (mode === 'buyer' && (summary.buyers?.length ?? 0) > 0) mode = 'none';
           continue;
         }
         const first = cellText(arr[0]);
@@ -488,6 +583,11 @@ export async function parseS27WorkbookFile(
         }
         if (first === '管理處置象限' && summary.quadrants.length === 0) {
           mode = 'quadrant';
+          hMap = buildHeaderMap(arr);
+          continue;
+        }
+        if (first === 'Buyer' && (summary.buyers?.length ?? 0) === 0) {
+          mode = 'buyer';
           hMap = buildHeaderMap(arr);
           continue;
         }
@@ -538,6 +638,28 @@ export async function parseS27WorkbookFile(
             advice: cellText(getByAlias(arr, hMap, ['管理處置建議'])),
           });
           if (first === '總計') mode = 'none';
+        } else if (mode === 'buyer') {
+          if (!first || first.startsWith('④') || first === '總計') {
+            mode = 'none';
+            continue;
+          }
+          summary.buyers!.push({
+            buyer: first,
+            activeSku: cellInt(getByAlias(arr, hMap, ['實質活躍 SKU 數'])),
+            coreSku: cellInt(getByAlias(arr, hMap, ['核心保留'])),
+            longTailSku: cellInt(getByAlias(arr, hMap, ['長尾精簡候選'])),
+            longTailPct: cellNum(getByAlias(arr, hMap, ['長尾佔活躍 %']), 4),
+            longTailStock: cellNum(getByAlias(arr, hMap, ['長尾全線存貨成本']), 2) ?? 0,
+            p1: cellInt(getByAlias(arr, hMap, ['P1 嚴重數'])),
+            p2: cellInt(getByAlias(arr, hMap, ['P2 優先數'])),
+            probStock: cellNum(getByAlias(arr, hMap, ['問題存貨成本']), 2) ?? 0,
+            sales12m: 0,
+            gp12m: 0,
+            gpPct: null,
+            stockCost: 0,
+            gmroi: cellNum(getByAlias(arr, hMap, ['全線 GMROI (含倉庫)']), 2),
+            shopGmroi: null,
+          });
         }
       }
       continue;
@@ -939,6 +1061,34 @@ export async function parseS27WorkbookFile(
 
   if (!reportDate && originalFilename) {
     reportDate = inferDateFromFilename(originalFilename);
+  }
+
+  // Build Adj. SST summary (6 grouped source types)
+  summary.adjSst = buildAdjSstSummary(summary.sstSummary);
+
+  // Enrich Buyer rows with 12M Sales, GP$, GP%, Stock Cost, and Shop GMROI from SKU details
+  const buyerAgg = new Map<string, { sales: number; gp: number; stock: number; shopStock: number }>();
+  for (const s of skus) {
+    if (!s.buyer) continue;
+    const g = buyerAgg.get(s.buyer) ?? { sales: 0, gp: 0, stock: 0, shopStock: 0 };
+    g.sales += s.sales_12m ?? 0;
+    g.gp += s.gp_12m ?? 0;
+    g.stock += s.stock_cost ?? 0;
+    g.shopStock += Number(s.extra_json.shopStock ?? 0);
+    buyerAgg.set(s.buyer, g);
+  }
+  for (const b of summary.buyers ?? []) {
+    const g = buyerAgg.get(b.buyer);
+    if (g) {
+      b.sales12m = Math.round(g.sales * 100) / 100;
+      b.gp12m = Math.round(g.gp * 100) / 100;
+      b.stockCost = Math.round(g.stock * 100) / 100;
+      b.gpPct = g.sales > 0 ? Math.round((g.gp / g.sales) * 10000) / 10000 : null;
+      b.shopGmroi = g.shopStock > 0 ? Math.round((g.gp / g.shopStock) * 100) / 100 : null;
+      if (b.gmroi === null && g.stock > 0) {
+        b.gmroi = Math.round((g.gp / g.stock) * 100) / 100;
+      }
+    }
   }
 
   const cateTot = summary.cates.find((c) => c.mch1 === '總計');

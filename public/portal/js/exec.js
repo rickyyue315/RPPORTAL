@@ -9,6 +9,7 @@
     selectedDate: '',
     trendMetric: 'gmroi',
     selectedCate: '',
+    sstMode: 'adj',
     skuPage: 1,
     skuPageSize: 50,
     skuTotal: 0,
@@ -17,6 +18,7 @@
     skuSortDir: 'desc',
     tableSort: {
       brand: { key: 'annSales', dir: 'desc' },
+      buyer: { key: 'sales12m', dir: 'desc' },
       mch2: { key: 'cutCount', dir: 'desc' },
       sst: { key: null, dir: 'desc' },
       overlap: { key: null, dir: 'desc' },
@@ -197,6 +199,7 @@
     $('sku_period_badge').textContent = state.selectedDate;
 
     populateCateDropdown(data.summary.cates || []);
+    populateBuyerAndAdjSstDropdowns(data.summary.buyers || [], data.summary.adjSst || []);
     renderOverviewPanels();
     state.skuPage = 1;
     await loadSkus();
@@ -215,6 +218,18 @@
     if (prev) sel.value = prev;
   }
 
+  function populateBuyerAndAdjSstDropdowns(buyers, adjSst) {
+    const bSel = $('sku_buyer_filter');
+    const bPrev = bSel.value;
+    bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...buyers.map((b) => `<option value="${esc(b.buyer)}">${esc(b.buyer)}</option>`)].join('');
+    if (bPrev) bSel.value = bPrev;
+
+    const sSel = $('sku_adjsst_filter');
+    const sPrev = sSel.value;
+    sSel.innerHTML = ['<option value="">全部 Adj. SST</option>', ...adjSst.map((s) => `<option value="${esc(s.adjSst)}">${esc(s.adjSst)}</option>`)].join('');
+    if (sPrev) sSel.value = sPrev;
+  }
+
   function renderOverviewPanels() {
     const { selected, previous, summary, trend } = state.overview;
     if (!selected || !summary) return;
@@ -231,7 +246,8 @@
     renderPlCompare(summary.plSummary || []);
     renderCateRanges(catesNoTot);
     renderMch2Table();
-    renderSstTable(summary.sstSummary || []);
+    renderSstTable(summary.sstSummary || [], summary.adjSst || []);
+    renderBuyerTable();
     renderOverlapTable(summary.overlaps || []);
     renderProblems(summary.problems || []);
     renderAlerts(summary.alerts || []);
@@ -549,19 +565,54 @@
       .join('');
   }
 
-  function renderSstTable(rows) {
-    const sorted = sortRows(rows, 'sst', (r) => r.sst === '總計');
+  function renderSstTable(rawRows, adjRows) {
+    const isAdj = state.sstMode === 'adj' && adjRows && adjRows.length > 0;
+    const normalized = (isAdj ? adjRows : rawRows).map((r) => ({
+      ...r,
+      label: isAdj ? r.adjSst : r.sst,
+      isTotal: !isAdj && r.sst === '總計',
+    }));
+    const sorted = sortRows(normalized, 'sst', (r) => r.isTotal);
     $('sst_tbody').innerHTML = sorted
       .map(
         (r) => `
-      <tr class="${r.sst === '總計' ? 'total-row' : ''}">
-        <td class="fw-600">${esc(r.sst)}</td>
+      <tr class="${r.isTotal ? 'total-row' : isAdj ? 'clickable' : ''}" ${!r.isTotal && isAdj ? `data-jump-adjsst="${esc(r.label)}"` : ''}>
+        <td class="fw-600">${esc(r.label)}</td>
         <td class="text-center">${r.isPl === '是' ? '<span class="badge b-brand">PL</span>' : '<span class="muted">—</span>'}</td>
         <td class="text-right num">${fmtInt(r.activeSku)}</td>
         <td class="text-right num">${fmtM(r.annSales)}</td>
         <td class="text-right num">${fmtPct(r.gpPct)}</td>
         <td class="text-right">${gmroiBadge(r.gmroi)}</td>
         <td class="text-right num">${fmtPct(r.longTailShare)}</td>
+      </tr>`,
+      )
+      .join('');
+  }
+
+  function renderBuyerTable() {
+    const list = state.overview?.summary?.buyers || [];
+    const q = ($('buyer_search').value || '').trim().toLowerCase();
+    const filtered = list.filter((b) => !q || b.buyer.toLowerCase().includes(q));
+    const rows = sortRows(filtered, 'buyer');
+    if (!rows.length) {
+      $('buyer_tbody').innerHTML = '<tr><td colspan="11" class="text-center muted" style="padding:20px;">沒有 Buyer 資料</td></tr>';
+      return;
+    }
+    $('buyer_tbody').innerHTML = rows
+      .map(
+        (b) => `
+      <tr class="clickable" data-jump-buyer="${esc(b.buyer)}">
+        <td class="fw-700" style="color:var(--ink);">${esc(b.buyer)}</td>
+        <td class="text-right num">${fmtInt(b.activeSku)}</td>
+        <td class="text-right num">${fmtInt(b.coreSku)}</td>
+        <td class="text-right num">${fmtPct(b.longTailPct)}</td>
+        <td class="text-right num"><span style="color:var(--danger);font-weight:700;">${fmtInt(b.p1)}</span> / <span style="color:var(--warning);font-weight:700;">${fmtInt(b.p2)}</span></td>
+        <td class="text-right num">${fmtM(b.sales12m)}</td>
+        <td class="text-right num">${fmtPct(b.gpPct)}</td>
+        <td class="text-right num">${fmtM(b.stockCost)}</td>
+        <td class="text-right">${gmroiBadge(b.gmroi)}</td>
+        <td class="text-right num muted">${fmtGmroi(b.shopGmroi)}</td>
+        <td class="text-right num">${fmtM(b.probStock)}</td>
       </tr>`,
       )
       .join('');
@@ -678,6 +729,8 @@
     const q = ($('sku_search').value || '').trim();
     if (q) params.set('q', q);
     if ($('sku_cate_filter').value) params.set('mch1', $('sku_cate_filter').value);
+    if ($('sku_buyer_filter').value) params.set('buyer', $('sku_buyer_filter').value);
+    if ($('sku_adjsst_filter').value) params.set('adjSst', $('sku_adjsst_filter').value);
     if ($('sku_prob_filter').value) params.set('probLevel', $('sku_prob_filter').value);
     if ($('sku_quad_filter').value) params.set('quadrant', $('sku_quad_filter').value);
     if ($('sku_tier_filter').value) params.set('tier', $('sku_tier_filter').value);
@@ -796,7 +849,7 @@
   }
 
   function resetSkuFilters() {
-    ['sku_search', 'sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
+    ['sku_search', 'sku_cate_filter', 'sku_buyer_filter', 'sku_adjsst_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
       (id) => { $(id).value = ''; },
     );
     $('sku_sort').value = 'stock_desc';
@@ -806,12 +859,14 @@
     state.skuPage = 1;
   }
 
-  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '' }) {
+  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '', buyer = '', adjSst = '' }) {
     resetSkuFilters();
     if (prob) $('sku_prob_filter').value = prob;
     if (quad) $('sku_quad_filter').value = quad;
     if (tier) $('sku_tier_filter').value = tier;
     if (alert) $('sku_alert_filter').value = alert;
+    if (buyer) $('sku_buyer_filter').value = buyer;
+    if (adjSst) $('sku_adjsst_filter').value = adjSst;
     switchTab('drilldown');
     void loadSkus();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -945,11 +1000,32 @@
       const sum = state.overview?.summary;
       if (!sum) return;
       if (tbl === 'brand') renderBrandTable();
+      else if (tbl === 'buyer') renderBuyerTable();
       else if (tbl === 'mch2') renderMch2Table();
-      else if (tbl === 'sst') renderSstTable(sum.sstSummary || []);
+      else if (tbl === 'sst') renderSstTable(sum.sstSummary || [], sum.adjSst || []);
       else if (tbl === 'overlap') renderOverlapTable(sum.overlaps || []);
       else if (tbl === 'retention') renderRetentionTable(sum.retention || []);
       else if (tbl === 'alerts') renderAlerts(sum.alerts || []);
+    });
+
+    $('sst_mode_btns').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sst-mode]');
+      if (!btn) return;
+      state.sstMode = btn.dataset.sstMode;
+      document.querySelectorAll('#sst_mode_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      const sum = state.overview?.summary;
+      if (sum) renderSstTable(sum.sstSummary || [], sum.adjSst || []);
+    });
+
+    $('sst_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-jump-adjsst]');
+      if (tr && tr.dataset.jumpAdjsst) jumpToSkuFilter({ adjSst: tr.dataset.jumpAdjsst });
+    });
+
+    $('buyer_search').addEventListener('input', renderBuyerTable);
+    $('buyer_tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-jump-buyer]');
+      if (tr && tr.dataset.jumpBuyer) jumpToSkuFilter({ buyer: tr.dataset.jumpBuyer });
     });
 
     $('prob_grid').addEventListener('click', (e) => {
@@ -980,7 +1056,7 @@
       }, 280);
     });
 
-    ['sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
+    ['sku_cate_filter', 'sku_buyer_filter', 'sku_adjsst_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
       (id) => {
         $(id).addEventListener('change', () => {
           state.skuPage = 1;

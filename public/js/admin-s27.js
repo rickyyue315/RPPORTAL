@@ -2,6 +2,40 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let loaded = false;
+  let csrfToken = '';
+
+  async function ensureCsrf(force = false) {
+    if (!csrfToken || force) {
+      const d = await fetch('/api/csrf', { credentials: 'same-origin' }).then((r) => r.json());
+      csrfToken = d?.token || '';
+    }
+    return csrfToken;
+  }
+
+  async function adminApi(url, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (opts.body && !(opts.body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (opts.method && !['GET', 'HEAD', 'OPTIONS'].includes(opts.method.toUpperCase())) {
+      headers['X-CSRF-Token'] = await ensureCsrf();
+    }
+    const res = await fetch(url, { ...opts, headers, credentials: 'same-origin' });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      if (res.status === 401) {
+        window.location.href = '/admin/login.html';
+        throw new Error('登入已過期，請重新登入');
+      }
+      throw new Error(data?.error || `請求失敗 (${res.status})`);
+    }
+    return data;
+  }
 
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +58,7 @@
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary py-3">載入中…</td></tr>';
     try {
-      const data = await globalThis.NDRF.api('/api/admin/s27/batches');
+      const data = await adminApi('/api/admin/s27/batches');
       const hint = $('s27_retention_hint');
       if (hint) {
         hint.textContent = `上限 ${data.maxUploadMb || 25} MB · SKU 歷史明細自動保留最近 ${data.detailRetentionWeeks || 26} 週（彙總趨勢永久留底）`;
@@ -61,7 +95,7 @@
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-3">載入中…</td></tr>';
     try {
-      const data = await globalThis.NDRF.api('/api/admin/s27/exec-accounts');
+      const data = await adminApi('/api/admin/s27/exec-accounts');
       const rows = data.accounts || [];
       if (!rows.length) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">尚未建立管理層帳號，請在上方新增（例如 EXEC01）</td></tr>';
@@ -109,7 +143,7 @@
           fd.append('file', file);
           const customDate = ($('s27_date_override')?.value || '').trim();
           if (customDate) fd.append('report_date', customDate);
-          const res = await globalThis.NDRF.api('/api/admin/s27/import', {
+          const res = await adminApi('/api/admin/s27/import', {
             method: 'POST',
             body: fd,
           });
@@ -139,7 +173,7 @@
         if (!confirm(`確定要刪除期數 ${date} 的 S27 報表及所有明細？此操作不可復原。`)) return;
         btn.disabled = true;
         try {
-          await globalThis.NDRF.api(`/api/admin/s27/batches/${encodeURIComponent(btn.dataset.s27Del)}`, {
+          await adminApi(`/api/admin/s27/batches/${encodeURIComponent(btn.dataset.s27Del)}`, {
             method: 'DELETE',
           });
           showMsg('s27_upload_msg', 'success', `已刪除期數 ${date}`);
@@ -161,7 +195,7 @@
         btn.disabled = true;
         showMsg('s27_exec_msg', '', '');
         try {
-          const res = await globalThis.NDRF.api('/api/admin/s27/exec-accounts', {
+          const res = await adminApi('/api/admin/s27/exec-accounts', {
             method: 'POST',
             body: JSON.stringify({ username, display_name: displayName }),
           });
@@ -198,7 +232,7 @@
           if (!confirm(`確定要為 ${resetBtn.dataset.execName} 重新產生個人密碼？舊密碼會即時失效。`)) return;
           resetBtn.disabled = true;
           try {
-            const res = await globalThis.NDRF.api(
+            const res = await adminApi(
               `/api/admin/s27/exec-accounts/${encodeURIComponent(resetBtn.dataset.execReset)}/reset-password`,
               { method: 'POST' },
             );
@@ -216,7 +250,7 @@
           const nextActive = toggleBtn.dataset.execActive !== '1';
           toggleBtn.disabled = true;
           try {
-            await globalThis.NDRF.api(
+            await adminApi(
               `/api/admin/s27/exec-accounts/${encodeURIComponent(toggleBtn.dataset.execToggle)}/active`,
               { method: 'PATCH', body: JSON.stringify({ active: nextActive }) },
             );

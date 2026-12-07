@@ -1007,13 +1007,20 @@
   }
 
   const DRIVER_BADGE = {
-    gp_up: ['b-success', 'GP 提升'],
-    gp_down: ['b-danger', 'GP 下滑'],
-    wh_stock_down: ['b-success', '倉庫去庫存'],
-    wh_stock_up: ['b-warning', '倉庫補貨'],
-    shop_stock_down: ['b-success', '店舖去庫存'],
-    shop_stock_up: ['b-warning', '店舖補貨'],
+    gp_up: ['b-success', 'GP 實質提升'],
+    gp_down: ['b-danger', 'GP 實質下滑'],
+    wh_stock_down: ['b-info', '減倉拉升（分母減）'],
+    wh_stock_up: ['b-warning', '倉庫入貨（分母增）'],
+    shop_stock_down: ['b-info', '減店存拉升（分母減）'],
+    shop_stock_up: ['b-warning', '店舖補貨（分母增）'],
   };
+
+  function resolveAttrDriverBadge(r) {
+    if ((r.driver === 'wh_stock_down' || r.driver === 'shop_stock_down') && r.gpEffect > 0 && r.gpEffect >= r.stockEffect * 0.25) {
+      return ['b-success', '好賣＋減庫存'];
+    }
+    return DRIVER_BADGE[r.driver] || ['b-neutral', '變動'];
+  }
 
   function fmtSignedM(v) {
     if (v == null) return '—';
@@ -1089,6 +1096,23 @@
       const gpCls = s.gpEffectTotal >= 0 ? 'attr-val-pos' : 'attr-val-neg';
       const stCls = s.stockEffectTotal >= 0 ? 'attr-val-pos' : 'attr-val-neg';
 
+      const absTotal = Math.abs(s.gpEffectTotal) + Math.abs(s.stockEffectTotal);
+      const stockShare = absTotal > 0 ? Math.abs(s.stockEffectTotal) / absTotal : 0;
+      const hintTitle =
+        stockShare >= 0.6
+          ? '主要由存貨變動（分母）帶動'
+          : 1 - stockShare >= 0.6
+            ? '主要由 12M 毛利額（分子）帶動'
+            : '毛利與存貨變動共同帶動';
+      const hintSub =
+        stockShare >= 0.6
+          ? (s.deltaGmroi ?? 0) >= 0
+            ? '非純靠毛利增長；若後續大貨補倉，GMROI 可能回吐'
+            : '主要因大貨入倉／庫存增加推高分母所致'
+          : 1 - stockShare >= 0.6
+            ? '反映實質銷售與毛利結構變化；點擊 SKU 可鑽取明細'
+            : '分子 (GP) 與分母 (存貨) 均有顯著貢獻；點擊 SKU 可鑽取';
+
       strip.innerHTML = `
         <div class="attr-kpi">
           <div class="attr-kpi-lbl">全線 GMROI 變動（${esc(s.fromDate)} → ${esc(s.toDate)}）</div>
@@ -1107,8 +1131,8 @@
         </div>
         <div class="attr-kpi">
           <div class="attr-kpi-lbl">解讀提示</div>
-          <div class="attr-kpi-val" style="font-size:13px;font-weight:700;">${Math.abs(s.stockEffectTotal) > Math.abs(s.gpEffectTotal) ? '主要受存貨（庫存水位）變動帶動' : '主要受 12M 毛利額變動帶動'}</div>
-          <div class="attr-kpi-sub">點擊下方任一 SKU 可鑽取明細</div>
+          <div class="attr-kpi-val" style="font-size:13px;font-weight:700;">${hintTitle}</div>
+          <div class="attr-kpi-sub">${hintSub}</div>
         </div>
       `;
 
@@ -1118,9 +1142,13 @@
         }
         return rows
           .map((r) => {
-            const [bCls, bTxt] = DRIVER_BADGE[r.driver] || ['b-neutral', '變動'];
+            const [bCls, bTxt] = resolveAttrDriverBadge(r);
             const statusTag = r.status === 'added' ? ' <span class="badge b-info">新增</span>' : r.status === 'removed' ? ' <span class="badge b-neutral">下架</span>' : '';
             const cCls = r.contribution >= 0 ? 'attr-val-pos' : 'attr-val-neg';
+            const unrecoveredTag =
+              r.contribution > 0 && r.toGmroi != null && r.toGmroi < 1
+                ? '<div class="attr-sub-line" style="color:var(--warning);font-weight:700;">仍 &lt; 1.00× 未回本</div>'
+                : '';
             return `
               <tr>
                 <td>
@@ -1131,7 +1159,10 @@
                   <div>${esc(r.buyer || '—')}</div>
                   <div class="attr-sub-line">${esc(r.mch1 || '—')}</div>
                 </td>
-                <td class="text-right num">${fmtGmroi(r.fromGmroi)} → ${fmtGmroi(r.toGmroi)}</td>
+                <td class="text-right num">
+                  <div>${fmtGmroi(r.fromGmroi)} → ${fmtGmroi(r.toGmroi)}</div>
+                  ${unrecoveredTag}
+                </td>
                 <td class="text-right num ${r.deltaGp >= 0 ? 'attr-val-pos' : 'attr-val-neg'}">${fmtSignedM(r.deltaGp)}</td>
                 <td class="text-right num">
                   <div>${fmtSignedM(r.deltaStock)}</div>

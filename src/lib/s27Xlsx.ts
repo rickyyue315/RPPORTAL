@@ -481,12 +481,12 @@ export async function parseS27WorkbookFile(
           continue;
         }
         const first = cellText(arr[0]);
-        if (first === '保留分級') {
+        if (first === '保留分級' && summary.retention.length === 0) {
           mode = 'retention';
           hMap = buildHeaderMap(arr);
           continue;
         }
-        if (first === '管理處置象限') {
+        if (first === '管理處置象限' && summary.quadrants.length === 0) {
           mode = 'quadrant';
           hMap = buildHeaderMap(arr);
           continue;
@@ -649,12 +649,12 @@ export async function parseS27WorkbookFile(
           continue;
         }
         const first = cellText(arr[0]);
-        if (first === 'Private Label 分類') {
+        if (first === 'Private Label 分類' && summary.plSummary.length === 0) {
           mode = 'pl';
           hMap = buildHeaderMap(arr);
           continue;
         }
-        if (first === 'Source Sub Type') {
+        if (first === 'Source Sub Type' && summary.sstSummary.length === 0) {
           mode = 'sst';
           hMap = buildHeaderMap(arr);
           continue;
@@ -705,7 +705,7 @@ export async function parseS27WorkbookFile(
           continue;
         }
         const first = cellText(arr[0]);
-        if (first === 'MCH1') {
+        if (first === 'MCH1' && summary.cates.length === 0) {
           active = true;
           hMap = buildHeaderMap(arr);
           continue;
@@ -750,7 +750,7 @@ export async function parseS27WorkbookFile(
           continue;
         }
         const first = cellText(arr[0]);
-        if (first === 'MCH1') {
+        if (first === 'MCH1' && summary.mch2s.length === 0) {
           active = true;
           hMap = buildHeaderMap(arr);
           continue;
@@ -794,7 +794,7 @@ export async function parseS27WorkbookFile(
           continue;
         }
         const first = cellText(arr[0]);
-        if (first === 'MCH1') {
+        if (first === 'MCH1' && summary.overlaps.length === 0) {
           active = true;
           hMap = buildHeaderMap(arr);
           continue;

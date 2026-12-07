@@ -427,7 +427,14 @@
   }
 
   function renderRetentionTable(rows) {
-    const sorted = sortRows(rows, 'retention', (r) => r.tier === '總計');
+    // Keep only the first occurrence of each tier (protects existing uploaded batches from cross-tab duplicates)
+    const seen = new Set();
+    const unique = rows.filter((r) => {
+      if (seen.has(r.tier)) return false;
+      seen.add(r.tier);
+      return true;
+    });
+    const sorted = sortRows(unique, 'retention', (r) => r.tier === '總計');
     $('retention_tbody').innerHTML = sorted
       .map((r) => {
         const isTot = r.tier === '總計';

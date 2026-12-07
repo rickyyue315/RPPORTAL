@@ -8,6 +8,8 @@
     overview: null,
     selectedDate: '',
     trendMetric: 'gmroi',
+    trendGmroiDim: 'company',
+    trendGmroiPick: '__TOP5__',
     selectedCate: '',
     sstMode: 'adj',
     skuPage: 1,
@@ -322,7 +324,42 @@
       .join('');
   }
 
+  function syncTrendSubbar() {
+    const bar = $('trend_subbar');
+    if (!bar) return;
+    bar.classList.toggle('hidden', state.trendMetric !== 'gmroi');
+    const pick = $('trend_gmroi_pick');
+    if (state.trendMetric !== 'gmroi' || (state.trendGmroiDim !== 'buyer' && state.trendGmroiDim !== 'cate')) {
+      pick.classList.add('hidden');
+      return;
+    }
+    pick.classList.remove('hidden');
+    const sum = state.overview?.summary;
+    const prev = pick.value;
+    if (state.trendGmroiDim === 'buyer') {
+      const buyers = sum?.buyers || [];
+      pick.innerHTML = [
+        '<option value="__TOP5__">Top 5 銷售額 Buyer 對比</option>',
+        ...buyers.map((b) => `<option value="${esc(b.buyer)}">${esc(b.buyer)} vs 全公司</option>`),
+      ].join('');
+    } else {
+      const cates = (sum?.cates || []).filter((c) => c.mch1 !== '總計');
+      pick.innerHTML = [
+        '<option value="__TOP5__">Top 5 銷售額 Cate 對比</option>',
+        ...cates.map((c) => `<option value="${esc(c.mch1)}">${esc(c.mch1)} vs 全公司</option>`),
+      ].join('');
+    }
+    if (prev && [...pick.options].some((o) => o.value === prev)) {
+      pick.value = prev;
+      state.trendGmroiPick = prev;
+    } else {
+      pick.value = '__TOP5__';
+      state.trendGmroiPick = '__TOP5__';
+    }
+  }
+
   function renderTrendChart(pts) {
+    syncTrendSubbar();
     if (!pts.length) {
       $('trend_chart_wrap').innerHTML = '<div class="muted text-center" style="padding:40px;">尚無趨勢數據</div>';
       $('trend_legend').innerHTML = '';
@@ -332,27 +369,92 @@
     const W = 680;
     const H = 230;
     const padL = 56;
-    const padR = 28;
+    const padR = 54;
     const padT = 22;
     const padB = 34;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const xAt = (i) => (pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW);
 
+    const PALETTE = ['#0f5c9c', '#1e8449', '#d97706', '#7c3aed', '#b42318', '#0891b2'];
     let lines = [];
     let legendHtml = '';
     let fmtY = (v) => String(v);
+    let isMultiGmroi = false;
 
     if (state.trendMetric === 'gmroi') {
-      lines = [{ fn: (p) => p.gmroi ?? 0, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` }];
       fmtY = (v) => `${v.toFixed(2)}×`;
-      legendHtml =
-        '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>' +
-        '<span class="badge b-success">↑ 愈高愈好（每 $1 存貨年賺毛利；&lt; 1.00× 代表未回本）</span>';
+      const dim = state.trendGmroiDim;
+      const sum = state.overview?.summary;
+
+      if (dim === 'company') {
+        lines = [{ label: '全線 GMROI（含倉庫）', fn: (p) => p.gmroi ?? null, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` }];
+        legendHtml =
+          '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>' +
+          '<span class="badge b-success">↑ 愈高愈好（每 $1 存貨年賺毛利；&lt; 1.00× 代表未回本）</span>';
+      } else if (dim === 'adjSst') {
+        isMultiGmroi = true;
+        const keys = (sum?.adjSst || []).map((a) => a.adjSst);
+        const fallbackKeys = keys.length ? keys : Object.keys(pts[pts.length - 1]?.adjSstGmroi || {});
+        lines = fallbackKeys.map((k, idx) => ({
+          label: k,
+          fn: (p) => p.adjSstGmroi?.[k] ?? null,
+          color: PALETTE[idx % PALETTE.length],
+          fmt: (v) => `${v.toFixed(2)}×`,
+        }));
+      } else if (dim === 'buyer') {
+        isMultiGmroi = true;
+        const pick = state.trendGmroiPick;
+        if (pick && pick !== '__TOP5__') {
+          lines = [
+            { label: pick, fn: (p) => p.buyerGmroi?.[pick] ?? null, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` },
+            { label: '全公司平均', fn: (p) => p.gmroi ?? null, color: '#64748b', dashed: true, fmt: (v) => `${v.toFixed(2)}×` },
+          ];
+        } else {
+          const topBuyers = [...(sum?.buyers || [])]
+            .sort((a, b) => (b.sales12m || 0) - (a.sales12m || 0))
+            .slice(0, 5)
+            .map((b) => b.buyer);
+          lines = topBuyers.map((k, idx) => ({
+            label: k,
+            fn: (p) => p.buyerGmroi?.[k] ?? null,
+            color: PALETTE[idx % PALETTE.length],
+            fmt: (v) => `${v.toFixed(2)}×`,
+          }));
+        }
+      } else if (dim === 'cate') {
+        isMultiGmroi = true;
+        const pick = state.trendGmroiPick;
+        if (pick && pick !== '__TOP5__') {
+          lines = [
+            { label: pick, fn: (p) => p.cateGmroi?.[pick] ?? null, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` },
+            { label: '全公司平均', fn: (p) => p.gmroi ?? null, color: '#64748b', dashed: true, fmt: (v) => `${v.toFixed(2)}×` },
+          ];
+        } else {
+          const topCates = [...(sum?.cates || [])]
+            .filter((c) => c.mch1 !== '總計')
+            .sort((a, b) => (b.annSales || 0) - (a.annSales || 0))
+            .slice(0, 5)
+            .map((c) => c.mch1);
+          lines = topCates.map((k, idx) => ({
+            label: k,
+            fn: (p) => p.cateGmroi?.[k] ?? null,
+            color: PALETTE[idx % PALETTE.length],
+            fmt: (v) => `${v.toFixed(2)}×`,
+          }));
+        }
+      }
+
+      if (isMultiGmroi) {
+        legendHtml =
+          lines
+            .map((l) => `<span class="legend-item"><span class="legend-swatch" style="background:${l.color}"></span>${esc(l.label)}</span>`)
+            .join('') + '<span class="badge b-success">↑ 愈高愈好</span>';
+      }
     } else if (state.trendMetric === 'activeSku') {
       lines = [
-        { fn: (p) => p.active_sku, color: '#0f5c9c', fmt: (v) => fmtInt(v) },
-        { fn: (p) => p.ideal_max, color: '#1e8449', dashed: true, fmt: (v) => fmtInt(v) },
+        { label: '實質活躍 SKU', fn: (p) => p.active_sku, color: '#0f5c9c', fmt: (v) => fmtInt(v) },
+        { label: '建議理想上限', fn: (p) => p.ideal_max, color: '#1e8449', dashed: true, fmt: (v) => fmtInt(v) },
       ];
       fmtY = (v) => fmtInt(v);
       legendHtml =
@@ -360,25 +462,31 @@
         '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>建議理想上限（虛線）</span>' +
         '<span class="badge b-brand">↓ 貼近綠色理想上限愈好（代表成功精簡長尾）</span>';
     } else if (state.trendMetric === 'probStock') {
-      lines = [{ fn: (p) => p.prob_stock / 1e6, color: '#b42318', fmt: (v) => `$${v.toFixed(1)}M` }];
+      lines = [{ label: 'P1+P2 問題存貨', fn: (p) => p.prob_stock / 1e6, color: '#b42318', fmt: (v) => `$${v.toFixed(1)}M` }];
       fmtY = (v) => `$${v.toFixed(0)}M`;
       legendHtml =
         '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>P1＋P2 問題存貨成本（HK$M）</span>' +
         '<span class="badge b-success">↓ 愈低愈好（代表問題存貨資金積壓減少）</span>';
     } else {
-      lines = [{ fn: (p) => p.po_alert_qty / 1000, color: '#d97706', fmt: (v) => `${Math.round(v)}K` }];
+      lines = [{ label: '長尾在途件數', fn: (p) => p.po_alert_qty / 1000, color: '#d97706', fmt: (v) => `${Math.round(v)}K` }];
       fmtY = (v) => `${Math.round(v)}K`;
       legendHtml =
         '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>長尾／停售在途件數（千件）</span>' +
         '<span class="badge b-success">↓ 愈低愈好（代表冗餘在途採購單已截停）</span>';
     }
 
-    const allVals = lines.flatMap((l) => pts.map(l.fn));
+    const allVals = lines.flatMap((l) => pts.map(l.fn)).filter((v) => v != null && Number.isFinite(v));
+    if (!allVals.length) {
+      $('trend_chart_wrap').innerHTML = '<div class="muted text-center" style="padding:40px;">此維度暫無足夠跨期數據</div>';
+      $('trend_legend').innerHTML = legendHtml;
+      return;
+    }
+
     const rawMin = Math.min(...allVals);
     const rawMax = Math.max(...allVals);
-    const span = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.2);
-    const yMin = Math.max(0, rawMin - span * 0.2);
-    const yMax = rawMax + span * 0.2;
+    const span = rawMax - rawMin || Math.max(0.5, Math.abs(rawMax) * 0.2);
+    const yMin = Math.max(0, rawMin - span * 0.16);
+    const yMax = rawMax + span * 0.16;
     const yAt = (v) => padT + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
 
     let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
@@ -397,22 +505,27 @@
     });
 
     lines.forEach((line) => {
-      if (pts.length > 1) {
-        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(line.fn(p)).toFixed(1)}`).join(' ');
-        if (!line.dashed) {
-          const areaD = `${d} L ${xAt(pts.length - 1).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xAt(0).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+      const validPts = pts.map((p, i) => ({ p, i, val: line.fn(p) })).filter((x) => x.val != null && Number.isFinite(x.val));
+      if (validPts.length > 1) {
+        const d = validPts.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${xAt(pt.i).toFixed(1)} ${yAt(pt.val).toFixed(1)}`).join(' ');
+        if (!line.dashed && !isMultiGmroi) {
+          const areaD = `${d} L ${xAt(validPts[validPts.length - 1].i).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xAt(validPts[0].i).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
           svg += `<path d="${areaD}" fill="${line.color}" opacity="0.07" />`;
         }
-        svg += `<path d="${d}" fill="none" stroke="${line.color}" stroke-width="${line.dashed ? 2 : 2.8}" ${line.dashed ? 'stroke-dasharray="6 4"' : ''} />`;
+        svg += `<path d="${d}" fill="none" stroke="${line.color}" stroke-width="${line.dashed ? 2 : isMultiGmroi ? 2.2 : 2.8}" ${line.dashed ? 'stroke-dasharray="6 4"' : ''} />`;
       }
-      pts.forEach((p, i) => {
-        const val = line.fn(p);
-        const x = xAt(i);
-        const y = yAt(val);
-        const isSel = p.report_date === state.selectedDate;
-        svg += `<circle cx="${x}" cy="${y}" r="${isSel ? 5.5 : 3.8}" fill="#fff" stroke="${line.color}" stroke-width="${isSel ? 3 : 2.2}" />`;
-        if (!line.dashed || i === pts.length - 1) {
-          svg += `<text x="${x}" y="${y - 10}" text-anchor="middle" fill="${isSel ? line.color : '#334155'}" font-weight="${isSel ? '800' : '600'}" font-size="11">${line.fmt(val)}</text>`;
+      validPts.forEach((pt, idx) => {
+        const x = xAt(pt.i);
+        const y = yAt(pt.val);
+        const isSel = pt.p.report_date === state.selectedDate;
+        const isLast = idx === validPts.length - 1;
+        svg += `<circle cx="${x}" cy="${y}" r="${isSel ? 5 : 3.5}" fill="#fff" stroke="${line.color}" stroke-width="${isSel ? 2.8 : 2}"><title>${esc(line.label)} (${pt.p.report_date}): ${line.fmt(pt.val)}</title></circle>`;
+        if (isMultiGmroi) {
+          if (isLast) {
+            svg += `<text x="${x + 8}" y="${y + 4}" text-anchor="start" fill="${line.color}" font-weight="700" font-size="10.5">${line.fmt(pt.val)}</text>`;
+          }
+        } else if (!line.dashed || isLast) {
+          svg += `<text x="${x}" y="${y - 10}" text-anchor="middle" fill="${isSel ? line.color : '#334155'}" font-weight="${isSel ? '800' : '600'}" font-size="11">${line.fmt(pt.val)}</text>`;
         }
       });
     });
@@ -924,6 +1037,20 @@
       if (!btn) return;
       state.trendMetric = btn.dataset.metric;
       document.querySelectorAll('#trend_metric_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderTrendChart(state.overview?.trend || []);
+    });
+
+    $('trend_gmroi_dim_btns').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dim]');
+      if (!btn) return;
+      state.trendGmroiDim = btn.dataset.dim;
+      state.trendGmroiPick = '__TOP5__';
+      document.querySelectorAll('#trend_gmroi_dim_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderTrendChart(state.overview?.trend || []);
+    });
+
+    $('trend_gmroi_pick').addEventListener('change', (e) => {
+      state.trendGmroiPick = e.target.value;
       renderTrendChart(state.overview?.trend || []);
     });
 

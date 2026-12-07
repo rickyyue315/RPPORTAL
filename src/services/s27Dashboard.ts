@@ -54,6 +54,9 @@ export interface S27TrendPoint {
   sick_core_count: number;
   po_alert_sku: number;
   po_alert_qty: number;
+  adjSstGmroi?: Record<string, number | null>;
+  cateGmroi?: Record<string, number | null>;
+  buyerGmroi?: Record<string, number | null>;
 }
 
 export interface S27SkuRow {
@@ -467,10 +470,66 @@ export async function getS27Overview(reportDate?: string): Promise<{
     }
   }
 
-  const trend: S27TrendPoint[] = [...batches]
-    .reverse()
-    .slice(-26)
-    .map((b) => ({
+  const trendBatches = [...batches].reverse().slice(-26);
+  const trendIds = trendBatches.map((b) => b.id);
+  const trendSummaryRes = await query<{ id: string; summary_json: S27SummaryJson }>(
+    'SELECT id, summary_json FROM s27_batches WHERE id = ANY($1::uuid[])',
+    [trendIds],
+  );
+  const summaryById = new Map<string, S27SummaryJson>();
+  for (const row of trendSummaryRes.rows) {
+    summaryById.set(row.id, row.summary_json);
+  }
+
+  // Backfill buyer GMROI for any trend batch that has details but no stored buyers array yet
+  const needBuyerIds = trendBatches
+    .filter((b) => b.has_details && !(summaryById.get(b.id)?.buyers?.length))
+    .map((b) => b.id);
+  const buyerGmroiByBatch = new Map<string, Record<string, number | null>>();
+  if (needBuyerIds.length > 0) {
+    const bTrendRes = await query<{
+      batch_id: string;
+      buyer: string;
+      gp_12m: string;
+      stock_cost: string;
+    }>(
+      `SELECT batch_id::text,
+              buyer,
+              COALESCE(sum(gp_12m), 0)::text AS gp_12m,
+              COALESCE(sum(stock_cost), 0)::text AS stock_cost
+         FROM s27_sku_details
+        WHERE batch_id = ANY($1::uuid[]) AND buyer <> ''
+        GROUP BY batch_id, buyer`,
+      [needBuyerIds],
+    );
+    for (const r of bTrendRes.rows) {
+      const map = buyerGmroiByBatch.get(r.batch_id) ?? {};
+      const gp = Number(r.gp_12m);
+      const st = Number(r.stock_cost);
+      map[r.buyer] = st > 0 ? Math.round((gp / st) * 100) / 100 : null;
+      buyerGmroiByBatch.set(r.batch_id, map);
+    }
+  }
+
+  const trend: S27TrendPoint[] = trendBatches.map((b) => {
+    const bSum = summaryById.get(b.id);
+    const adjList = bSum?.adjSst?.length ? bSum.adjSst : buildAdjSstSummary(bSum?.sstSummary || []);
+    const adjSstGmroi: Record<string, number | null> = {};
+    for (const a of adjList) adjSstGmroi[a.adjSst] = a.gmroi;
+
+    const cateGmroi: Record<string, number | null> = {};
+    for (const c of bSum?.cates || []) {
+      if (c.mch1 && c.mch1 !== '總計') cateGmroi[c.mch1] = c.gmroi;
+    }
+
+    let buyerGmroi: Record<string, number | null> = {};
+    if (bSum?.buyers?.length) {
+      for (const by of bSum.buyers) buyerGmroi[by.buyer] = by.gmroi;
+    } else if (buyerGmroiByBatch.has(b.id)) {
+      buyerGmroi = buyerGmroiByBatch.get(b.id)!;
+    }
+
+    return {
       report_date: b.report_date,
       active_sku: b.active_sku,
       ideal_min: b.ideal_min,
@@ -488,7 +547,11 @@ export async function getS27Overview(reportDate?: string): Promise<{
       sick_core_count: b.sick_core_count,
       po_alert_sku: b.po_alert_sku,
       po_alert_qty: b.po_alert_qty,
-    }));
+      adjSstGmroi,
+      cateGmroi,
+      buyerGmroi,
+    };
+  });
 
   return { batches, trend, selected, previous, summary };
 }

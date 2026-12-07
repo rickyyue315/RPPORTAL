@@ -136,17 +136,17 @@
               <table>
                 <thead>
                   <tr>
-                    <th>保留分級</th>
-                    <th class="text-right">SKU 數</th>
-                    <th class="text-right">佔活躍 %</th>
-                    <th class="text-right">年化 Net Sales</th>
-                    <th class="text-right">銷售佔比</th>
-                    <th class="text-right">年化 GP$</th>
-                    <th class="text-right">毛利佔比</th>
-                    <th class="text-right">毛利率 GP%</th>
-                    <th class="text-right">全線存貨成本</th>
-                    <th class="text-right">全線 GMROI</th>
-                    <th class="text-right">店舖 GMROI</th>
+                    <th class="sortable" data-sort-tbl="retention" data-sort-key="tier">保留分級</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="sku">SKU 數</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="activeShare">佔活躍 %</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="annSales">年化 Net Sales</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="salesShare">銷售佔比</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="annGp">年化 GP$</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="gpShare">毛利佔比</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="gpPct">毛利率 GP%</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="stockCost">全線存貨成本</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="gmroi">全線 GMROI</th>
+                    <th class="text-right sortable" data-sort-tbl="retention" data-sort-key="shopGmroi">店舖 GMROI</th>
                     <th>管理行動建議</th>
                   </tr>
                 </thead>
@@ -201,16 +201,16 @@
               <table>
                 <thead>
                   <tr>
-                    <th>MCH1</th>
-                    <th>MCH2</th>
-                    <th class="text-right">活躍 SKU</th>
+                    <th class="sortable" data-sort-tbl="mch2" data-sort-key="mch1">MCH1</th>
+                    <th class="sortable" data-sort-tbl="mch2" data-sort-key="mch2">MCH2</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="activeSku">活躍 SKU</th>
                     <th class="text-right">理想區間</th>
-                    <th class="text-right">建議精簡</th>
-                    <th class="text-right">精簡幅度</th>
-                    <th class="text-right">年化 Sales</th>
-                    <th class="text-right">毛利率</th>
-                    <th class="text-right">全線 GMROI</th>
-                    <th class="text-right">問題存貨</th>
+                    <th class="text-right sortable sort-desc" data-sort-tbl="mch2" data-sort-key="cutCount">建議精簡</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="cutPct">精簡幅度</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="annSales">年化 Sales</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="gpPct">毛利率</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="gmroi">全線 GMROI</th>
+                    <th class="text-right sortable" data-sort-tbl="mch2" data-sort-key="probStock">問題存貨</th>
                     <th>管理建議</th>
                   </tr>
                 </thead>
@@ -231,13 +231,13 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Source Sub Type</th>
-                      <th class="text-center">PL</th>
-                      <th class="text-right">活躍 SKU</th>
-                      <th class="text-right">年化 Sales</th>
-                      <th class="text-right">GP%</th>
-                      <th class="text-right">GMROI</th>
-                      <th class="text-right">長尾%</th>
+                      <th class="sortable" data-sort-tbl="sst" data-sort-key="sst">Source Sub Type</th>
+                      <th class="text-center sortable" data-sort-tbl="sst" data-sort-key="isPl">PL</th>
+                      <th class="text-right sortable" data-sort-tbl="sst" data-sort-key="activeSku">活躍 SKU</th>
+                      <th class="text-right sortable" data-sort-tbl="sst" data-sort-key="annSales">年化 Sales</th>
+                      <th class="text-right sortable" data-sort-tbl="sst" data-sort-key="gpPct">GP%</th>
+                      <th class="text-right sortable" data-sort-tbl="sst" data-sort-key="gmroi">GMROI</th>
+                      <th class="text-right sortable" data-sort-tbl="sst" data-sort-key="longTailShare">長尾%</th>
                     </tr>
                   </thead>
                   <tbody id="sst_tbody"></tbody>
@@ -256,11 +256,11 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>MCH2 / Function</th>
-                      <th>價格帶</th>
-                      <th class="text-right">活躍</th>
-                      <th class="text-right">長尾%</th>
-                      <th class="text-right">GMROI</th>
+                      <th class="sortable" data-sort-tbl="overlap" data-sort-key="mch2">MCH2 / Function</th>
+                      <th class="sortable" data-sort-tbl="overlap" data-sort-key="band">價格帶</th>
+                      <th class="text-right sortable" data-sort-tbl="overlap" data-sort-key="activeSku">活躍</th>
+                      <th class="text-right sortable" data-sort-tbl="overlap" data-sort-key="longTailPct">長尾%</th>
+                      <th class="text-right sortable" data-sort-tbl="overlap" data-sort-key="gmroi">GMROI</th>
                       <th>擁擠評估</th>
                     </tr>
                   </thead>
@@ -286,12 +286,12 @@
               <table>
                 <thead>
                   <tr>
-                    <th>警示類別</th>
+                    <th class="sortable" data-sort-tbl="alerts" data-sort-key="type">警示類別</th>
                     <th>觸發條件</th>
-                    <th class="text-right">涉及 SKU</th>
-                    <th class="text-right">涉及全線存貨成本</th>
-                    <th class="text-right">在途採購單件數</th>
-                    <th class="text-right">倉庫鎖定件數</th>
+                    <th class="text-right sortable" data-sort-tbl="alerts" data-sort-key="sku">涉及 SKU</th>
+                    <th class="text-right sortable" data-sort-tbl="alerts" data-sort-key="stockCost">涉及全線存貨成本</th>
+                    <th class="text-right sortable" data-sort-tbl="alerts" data-sort-key="poQty">在途採購單件數</th>
+                    <th class="text-right sortable" data-sort-tbl="alerts" data-sort-key="blockedQty">倉庫鎖定件數</th>
                     <th>建議行動</th>
                   </tr>
                 </thead>
@@ -338,16 +338,16 @@
               <table>
                 <thead>
                   <tr>
-                    <th>Brand</th>
-                    <th class="text-right">活躍 SKU</th>
-                    <th class="text-right">核心保留</th>
-                    <th class="text-right">長尾%</th>
-                    <th class="text-right">P1 / P2</th>
-                    <th class="text-right">年化 Sales</th>
-                    <th class="text-right">GP%</th>
-                    <th class="text-right">全線 GMROI</th>
-                    <th class="text-right">問題存貨</th>
-                    <th class="text-right">在途件數</th>
+                    <th class="sortable" data-sort-tbl="brand" data-sort-key="brand">Brand</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="activeSku">活躍 SKU</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="coreSku">核心保留</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="longTailPct">長尾%</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="p1">P1 / P2</th>
+                    <th class="text-right sortable sort-desc" data-sort-tbl="brand" data-sort-key="annSales">年化 Sales</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="gpPct">GP%</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="gmroi">全線 GMROI</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="probStock">問題存貨</th>
+                    <th class="text-right sortable" data-sort-tbl="brand" data-sort-key="poQty">在途件數</th>
                   </tr>
                 </thead>
                 <tbody id="brand_tbody"></tbody>
@@ -413,16 +413,16 @@
               <table>
                 <thead>
                   <tr>
-                    <th>SKU / 品名</th>
-                    <th>Brand / Buyer</th>
-                    <th>Cate</th>
-                    <th>保留分級</th>
-                    <th>問題等級</th>
-                    <th class="text-right">12M Sales</th>
-                    <th class="text-right">GP%</th>
-                    <th class="text-right">全線存貨</th>
-                    <th class="text-right">GMROI</th>
-                    <th class="text-right">在途件數</th>
+                    <th class="sortable" data-sort-tbl="sku" data-sort-key="sku">SKU / 品名</th>
+                    <th class="sortable" data-sort-tbl="sku" data-sort-key="brand">Brand / Buyer</th>
+                    <th class="sortable" data-sort-tbl="sku" data-sort-key="mch1">Cate</th>
+                    <th class="sortable" data-sort-tbl="sku" data-sort-key="tier">保留分級</th>
+                    <th class="sortable" data-sort-tbl="sku" data-sort-key="prob">問題等級</th>
+                    <th class="text-right sortable" data-sort-tbl="sku" data-sort-key="sales">12M Sales</th>
+                    <th class="text-right sortable" data-sort-tbl="sku" data-sort-key="gp_pct">GP%</th>
+                    <th class="text-right sortable sort-desc" data-sort-tbl="sku" data-sort-key="stock">全線存貨</th>
+                    <th class="text-right sortable" data-sort-tbl="sku" data-sort-key="gmroi">GMROI</th>
+                    <th class="text-right sortable" data-sort-tbl="sku" data-sort-key="po">在途件數</th>
                     <th>主要問題 / 警示</th>
                   </tr>
                 </thead>

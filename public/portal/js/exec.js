@@ -13,7 +13,46 @@
     skuPageSize: 50,
     skuTotal: 0,
     skuRows: [],
+    skuSortKey: 'stock',
+    skuSortDir: 'desc',
+    tableSort: {
+      brand: { key: 'annSales', dir: 'desc' },
+      mch2: { key: 'cutCount', dir: 'desc' },
+      sst: { key: null, dir: 'desc' },
+      overlap: { key: null, dir: 'desc' },
+      retention: { key: null, dir: 'desc' },
+      alerts: { key: null, dir: 'desc' },
+    },
   };
+
+  function sortRows(rows, tblName, totalPred) {
+    const cfg = state.tableSort[tblName];
+    if (!cfg || !cfg.key) return rows;
+    const normals = [];
+    const totals = [];
+    rows.forEach((r) => (totalPred && totalPred(r) ? totals.push(r) : normals.push(r)));
+    const key = cfg.key;
+    const mul = cfg.dir === 'asc' ? 1 : -1;
+    normals.sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mul;
+      return String(va).localeCompare(String(vb), 'zh-Hant', { numeric: true }) * mul;
+    });
+    return [...normals, ...totals];
+  }
+
+  function updateSortHeaders(tblName, activeKey, activeDir) {
+    document.querySelectorAll(`th[data-sort-tbl="${tblName}"]`).forEach((th) => {
+      th.classList.remove('sort-asc', 'sort-desc');
+      if (th.dataset.sortKey === activeKey) {
+        th.classList.add(activeDir === 'asc' ? 'sort-asc' : 'sort-desc');
+      }
+    });
+  }
 
   async function ensureCsrf() {
     if (csrfToken) return csrfToken;
@@ -388,7 +427,8 @@
   }
 
   function renderRetentionTable(rows) {
-    $('retention_tbody').innerHTML = rows
+    const sorted = sortRows(rows, 'retention', (r) => r.tier === '總計');
+    $('retention_tbody').innerHTML = sorted
       .map((r) => {
         const isTot = r.tier === '總計';
         const tierKey = r.tier.includes('非活躍') ? '非活躍／待清' : r.tier;
@@ -469,16 +509,12 @@
   function renderMch2Table() {
     const list = state.overview?.summary?.mch2s || [];
     const q = ($('mch2_search').value || '').trim().toLowerCase();
-    const sortKey = $('mch2_sort').value;
-    let rows = list.filter((r) => {
+    const filtered = list.filter((r) => {
       if (state.selectedCate && r.mch1 !== state.selectedCate) return false;
       if (q && !(r.mch2.toLowerCase().includes(q) || r.mch1.toLowerCase().includes(q))) return false;
       return true;
     });
-    rows = [...rows].sort((a, b) => {
-      if (sortKey === 'gmroiAsc') return (a.gmroi ?? 99) - (b.gmroi ?? 99);
-      return (b[sortKey] || 0) - (a[sortKey] || 0);
-    });
+    const rows = sortRows(filtered, 'mch2');
     $('mch2_tbody').innerHTML = rows
       .map(
         (r) => `
@@ -500,7 +536,8 @@
   }
 
   function renderSstTable(rows) {
-    $('sst_tbody').innerHTML = rows
+    const sorted = sortRows(rows, 'sst', (r) => r.sst === '總計');
+    $('sst_tbody').innerHTML = sorted
       .map(
         (r) => `
       <tr class="${r.sst === '總計' ? 'total-row' : ''}">
@@ -517,7 +554,8 @@
   }
 
   function renderOverlapTable(rows) {
-    $('overlap_tbody').innerHTML = rows
+    const sorted = sortRows(rows, 'overlap');
+    $('overlap_tbody').innerHTML = sorted
       .map(
         (r) => `
       <tr>
@@ -554,11 +592,19 @@
   }
 
   function renderAlerts(rows) {
-    const keyMap = ['在途採購單', '缺貨預警', '零銷售', '高折扣', '存貨嚴重積壓', '倉庫鎖定', ''];
-    $('alerts_tbody').innerHTML = rows
-      .map((a, i) => {
+    const keyMap = {
+      '🛑': '在途採購單',
+      '🚨': '缺貨預警',
+      '⚠️': '零銷售',
+      '💸': '高折扣',
+      '📦': '存貨嚴重積壓',
+      '🔒': '倉庫鎖定',
+    };
+    const sorted = sortRows(rows, 'alerts', (a) => a.type.startsWith('總計'));
+    $('alerts_tbody').innerHTML = sorted
+      .map((a) => {
         const isTot = a.type.startsWith('總計');
-        const fk = keyMap[i] || '';
+        const fk = Object.entries(keyMap).find(([emoji]) => a.type.startsWith(emoji))?.[1] || '';
         return `
         <tr class="${isTot ? 'total-row' : 'clickable'}" ${!isTot && fk ? `data-jump-alert="${esc(fk)}"` : ''}>
           <td class="fw-700">${esc(a.type)}</td>
@@ -591,7 +637,8 @@
   function renderBrandTable() {
     const list = state.overview?.summary?.brands || [];
     const q = ($('brand_search').value || '').trim().toLowerCase();
-    const rows = list.filter((b) => !q || b.brand.toLowerCase().includes(q));
+    const filtered = list.filter((b) => !q || b.brand.toLowerCase().includes(q));
+    const rows = sortRows(filtered, 'brand');
     $('brand_tbody').innerHTML = rows
       .map(
         (b) => `
@@ -621,7 +668,8 @@
     if ($('sku_quad_filter').value) params.set('quadrant', $('sku_quad_filter').value);
     if ($('sku_tier_filter').value) params.set('tier', $('sku_tier_filter').value);
     if ($('sku_alert_filter').value) params.set('alert', $('sku_alert_filter').value);
-    if ($('sku_sort').value) params.set('sort', $('sku_sort').value);
+    const skuSortVal = `${state.skuSortKey}_${state.skuSortDir}`;
+    params.set('sort', skuSortVal);
     if (includePaging) {
       params.set('page', String(state.skuPage));
       params.set('pageSize', String(state.skuPageSize));
@@ -738,6 +786,9 @@
       (id) => { $(id).value = ''; },
     );
     $('sku_sort').value = 'stock_desc';
+    state.skuSortKey = 'stock';
+    state.skuSortDir = 'desc';
+    updateSortHeaders('sku', 'stock', 'desc');
     state.skuPage = 1;
   }
 
@@ -837,7 +888,55 @@
     });
 
     $('mch2_search').addEventListener('input', renderMch2Table);
-    $('mch2_sort').addEventListener('change', renderMch2Table);
+    $('mch2_sort').addEventListener('change', () => {
+      const v = $('mch2_sort').value;
+      state.tableSort.mch2 = v === 'gmroiAsc' ? { key: 'gmroi', dir: 'asc' } : { key: v, dir: 'desc' };
+      updateSortHeaders('mch2', state.tableSort.mch2.key, state.tableSort.mch2.dir);
+      renderMch2Table();
+    });
+
+    // Clickable column header sorting across all 7 tables
+    document.addEventListener('click', (e) => {
+      const th = e.target.closest('th.sortable[data-sort-tbl]');
+      if (!th) return;
+      const tbl = th.dataset.sortTbl;
+      const key = th.dataset.sortKey;
+      if (!tbl || !key) return;
+
+      if (tbl === 'sku') {
+        if (state.skuSortKey === key) {
+          state.skuSortDir = state.skuSortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.skuSortKey = key;
+          state.skuSortDir = ['sku', 'brand', 'mch1', 'tier', 'prob'].includes(key) ? 'asc' : 'desc';
+        }
+        updateSortHeaders('sku', state.skuSortKey, state.skuSortDir);
+        const combo = `${state.skuSortKey}_${state.skuSortDir}`;
+        if ([...$('sku_sort').options].some((o) => o.value === combo)) $('sku_sort').value = combo;
+        state.skuPage = 1;
+        void loadSkus();
+        return;
+      }
+
+      const cur = state.tableSort[tbl];
+      if (!cur) return;
+      if (cur.key === key) {
+        cur.dir = cur.dir === 'desc' ? 'asc' : 'desc';
+      } else {
+        cur.key = key;
+        cur.dir = ['brand', 'mch1', 'mch2', 'sst', 'band', 'tier', 'type'].includes(key) ? 'asc' : 'desc';
+      }
+      updateSortHeaders(tbl, cur.key, cur.dir);
+
+      const sum = state.overview?.summary;
+      if (!sum) return;
+      if (tbl === 'brand') renderBrandTable();
+      else if (tbl === 'mch2') renderMch2Table();
+      else if (tbl === 'sst') renderSstTable(sum.sstSummary || []);
+      else if (tbl === 'overlap') renderOverlapTable(sum.overlaps || []);
+      else if (tbl === 'retention') renderRetentionTable(sum.retention || []);
+      else if (tbl === 'alerts') renderAlerts(sum.alerts || []);
+    });
 
     $('prob_grid').addEventListener('click', (e) => {
       const card = e.target.closest('[data-jump-prob]');
@@ -867,7 +966,7 @@
       }, 280);
     });
 
-    ['sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter', 'sku_sort'].forEach(
+    ['sku_cate_filter', 'sku_prob_filter', 'sku_quad_filter', 'sku_tier_filter', 'sku_alert_filter'].forEach(
       (id) => {
         $(id).addEventListener('change', () => {
           state.skuPage = 1;
@@ -875,6 +974,18 @@
         });
       },
     );
+
+    $('sku_sort').addEventListener('change', () => {
+      const val = $('sku_sort').value;
+      const idx = val.lastIndexOf('_');
+      if (idx > 0) {
+        state.skuSortKey = val.slice(0, idx);
+        state.skuSortDir = val.slice(idx + 1);
+        updateSortHeaders('sku', state.skuSortKey, state.skuSortDir);
+      }
+      state.skuPage = 1;
+      void loadSkus();
+    });
 
     $('btn_reset_sku').addEventListener('click', () => {
       resetSkuFilters();

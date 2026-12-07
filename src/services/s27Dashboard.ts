@@ -478,16 +478,48 @@ function buildSkuWhere(batchId: string, filters: S27SkuQuery): { whereSql: strin
 
 function resolveSkuOrder(sort?: string): string {
   switch (sort) {
+    case 'sku_asc':
+      return 'sku ASC';
+    case 'sku_desc':
+      return 'sku DESC';
+    case 'brand_asc':
+      return 'brand ASC, stock_cost DESC NULLS LAST';
+    case 'brand_desc':
+      return 'brand DESC, stock_cost DESC NULLS LAST';
+    case 'mch1_asc':
+      return 'mch1 ASC, stock_cost DESC NULLS LAST';
+    case 'mch1_desc':
+      return 'mch1 DESC, stock_cost DESC NULLS LAST';
+    case 'tier_asc':
+      return 'tier ASC, stock_cost DESC NULLS LAST';
+    case 'tier_desc':
+      return 'tier DESC, stock_cost DESC NULLS LAST';
+    case 'prob_asc':
+      return 'prob_level ASC, score DESC NULLS LAST';
+    case 'prob_desc':
+      return 'prob_level DESC, score DESC NULLS LAST';
+    case 'sales_asc':
+      return 'sales_12m ASC NULLS LAST, sku ASC';
     case 'sales_desc':
       return 'sales_12m DESC NULLS LAST, sku ASC';
+    case 'gp_pct_asc':
+      return 'gp_pct ASC NULLS LAST, stock_cost DESC NULLS LAST';
+    case 'gp_pct_desc':
+      return 'gp_pct DESC NULLS LAST, sales_12m DESC NULLS LAST';
     case 'gmroi_asc':
       return 'gmroi ASC NULLS LAST, stock_cost DESC NULLS LAST';
     case 'gmroi_desc':
       return 'gmroi DESC NULLS LAST, sales_12m DESC NULLS LAST';
+    case 'score_asc':
+      return 'score ASC NULLS LAST, sku ASC';
     case 'score_desc':
       return 'score DESC NULLS LAST, stock_cost DESC NULLS LAST';
+    case 'po_asc':
+      return 'po_qty ASC, stock_cost DESC NULLS LAST';
     case 'po_desc':
       return 'po_qty DESC, stock_cost DESC NULLS LAST';
+    case 'stock_asc':
+      return 'stock_cost ASC NULLS LAST, sku ASC';
     case 'stock_desc':
     default:
       return 'stock_cost DESC NULLS LAST, sku ASC';

@@ -382,6 +382,30 @@ th {
   top: 0;
   z-index: 2;
 }
+th.sortable {
+  cursor: pointer;
+  user-select: none;
+  transition: background .12s, color .12s;
+}
+th.sortable:hover {
+  background: var(--surface-brand);
+  color: var(--brand);
+}
+th.sortable::after {
+  content: " ⇅";
+  font-size: 10px;
+  opacity: 0.35;
+}
+th.sortable.sort-asc::after {
+  content: " ▲";
+  opacity: 1;
+  color: var(--brand);
+}
+th.sortable.sort-desc::after {
+  content: " ▼";
+  opacity: 1;
+  color: var(--brand);
+}
 td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 tbody tr:hover { background: var(--surface-soft); }
 tbody tr.total-row { background: var(--surface-brand); font-weight: 700; color: var(--ink); }

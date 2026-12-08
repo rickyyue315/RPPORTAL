@@ -1636,7 +1636,10 @@ export interface ShopStockStoreSeriesPoint {
   ratio: number | null;
   wow_delta_pt: number | null;
   excess_value_0sale: number | null;
+  excess_value_over2: number | null;
   shop_stock_value_cm: number | null;
+  /** 本店全店週轉日數 Shop Turnday (90D COGS)；缺值為 null */
+  shop_turnday: number | null;
   /** 本店不良存貨 SKU 佔店內貨品比率（小數）；缺 SKU Carry 時為 null */
   ovs_carry_ratio: number | null;
   /** 本店 RF SKU 數（No. of RF SKU）；缺值為 null，不當 0 */
@@ -1667,6 +1670,8 @@ export interface ShopStockCompanySeriesPoint {
   d_item_wow_delta_pt: number | null;
   /** 全公司加權 D item Shop Turnday (90D COGS) */
   d_item_turnday: number | null;
+  /** 全公司加權過量慢銷佔比 = Σ excess_value_over2 ÷ Σ shop_stock_value_cm */
+  over2_ratio: number | null;
 }
 
 export interface ShopStockStoreKpi {
@@ -1705,6 +1710,12 @@ export interface ShopStockStoreKpi {
   company_d_item_ratio: number | null;
   /** 本店 D item 佔比 - 全公司，百分點 */
   d_item_delta_vs_company_pt: number | null;
+  /** 本店最新一期 Shop Turnday (90D COGS) */
+  shop_turnday: number | null;
+  /** 全公司同日加權 Shop Turnday (90D COGS) */
+  company_shop_turnday: number | null;
+  /** 全公司同日加權過量慢銷 (>2×月銷) 佔比 */
+  company_over2_ratio: number | null;
 }
 
 export interface ShopStockStoreView {
@@ -1741,7 +1752,9 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
       ratio: row.ratio,
       wow_delta_pt: null,
       excess_value_0sale: row.excess_value_0sale,
+      excess_value_over2: row.excess_value_over2,
       shop_stock_value_cm: row.shop_stock_value_cm,
+      shop_turnday: row.shop_turnday,
       ovs_carry_ratio: row.ovs_carry_ratio,
       rf_sku_count: row.rf_sku_count,
       d_item_qty: row.d_item_qty,
@@ -1772,6 +1785,7 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     d_item_ratio: point.d_item_ratio,
     d_item_wow_delta_pt: point.d_item_wow_delta_pt,
     d_item_turnday: point.d_item_turnday,
+    over2_ratio: ratioOf(point.total_excess_over2, point.total_soh),
   }));
   const companyByDate = new Map(companySeries.map((point) => [point.report_date, point.ratio]));
   const companyOvsByDate = new Map(companySeries.map((point) => [point.report_date, point.ovs_carry_ratio]));
@@ -1784,7 +1798,16 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
   }
   const latestRow = mapSnapshotRow(latest);
   const latestDate = toDateOnly(latest.report_date);
+  const latestCompanyLoaded = await loadWeekSnapshots(latestDate);
+  const companyShopTurnday = weightedTurnday(
+    latestCompanyLoaded.rows.map((row) => ({
+      value: row.shop_stock_value_cm,
+      turnday: row.shop_turnday,
+      dailyCogs: row.p90d_daily_cogs,
+    })),
+  );
   const companyRatio = companyByDate.get(latestDate) ?? null;
+  const companyOver2Ratio = company_series.find((p) => p.report_date === latestDate)?.over2_ratio ?? null;
   const companyOvsRatio = companyOvsByDate.get(latestDate) ?? null;
   const companyDItemRatio = companyDItemByDate.get(latestDate) ?? null;
   const companyDItemTurnday = companyDItemTurndayByDate.get(latestDate) ?? null;
@@ -1812,6 +1835,9 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     d_item_wow_delta_pt: series[series.length - 1]?.d_item_wow_delta_pt ?? null,
     company_d_item_ratio: companyDItemRatio,
     d_item_delta_vs_company_pt: deltaPt(latestRow.d_item_ratio, companyDItemRatio),
+    shop_turnday: latestRow.shop_turnday,
+    company_shop_turnday: companyShopTurnday,
+    company_over2_ratio: companyOver2Ratio,
   };
 
   return {

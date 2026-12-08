@@ -12,7 +12,9 @@
   let currentSite = '';
   /** 走勢圖口徑：ratio = 不良存貨佔比；d_item = D item 佔比 */
   let chartMetric = 'ratio';
+  let healthMode = 'pct';
   let lastStockState = null;
+  let diagTipEl = null;
 
   /** 'YYYY-MM-DD' 往前推 n 個月；月底自動夾到該月最後一日 */
   function monthsBefore(dateStr, n) {
@@ -142,6 +144,8 @@
     if (kpi) kpi.innerHTML = '';
     const chartCard = $('dash_chart_card');
     if (chartCard) chartCard.hidden = true;
+    const diagGrid = $('dash_diag_grid');
+    if (diagGrid) diagGrid.hidden = true;
   }
 
   function showSections() {
@@ -149,6 +153,8 @@
     if (empty) empty.hidden = true;
     const chartCard = $('dash_chart_card');
     if (chartCard) chartCard.hidden = false;
+    const diagGrid = $('dash_diag_grid');
+    if (diagGrid) diagGrid.hidden = false;
   }
 
   function renderSiteInfo(site, lastRow) {
@@ -338,6 +344,303 @@
     );
   }
 
+  function ensureDiagTip() {
+    if (diagTipEl && document.body.contains(diagTipEl)) return diagTipEl;
+    const el = document.createElement('div');
+    el.className = 'dash-diag-tip';
+    el.hidden = true;
+    document.body.appendChild(el);
+    diagTipEl = el;
+    return el;
+  }
+
+  function showDiagTip(evt, html) {
+    const tip = ensureDiagTip();
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const pad = 12;
+    const rect = tip.getBoundingClientRect();
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    tip.style.left = `${Math.max(8, x)}px`;
+    tip.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function hideDiagTip() {
+    if (diagTipEl) diagTipEl.hidden = true;
+  }
+
+  function fmtCompactMoney(value) {
+    const n = num(value);
+    if (n === null) return '—';
+    const abs = Math.abs(n);
+    if (abs >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `$${(n / 1e3).toFixed(0)}K`;
+    return `$${Math.round(n).toLocaleString('en-US')}`;
+  }
+
+  /** 本店存貨效率四象限：顯示最近 6 期移動軌跡 ＋ 全公司加權基準十字線 */
+  function renderStoreBubble() {
+    const wrap = $('dash_bubble_wrap');
+    const legend = $('dash_bubble_legend');
+    const noteEl = $('dash_bubble_note');
+    if (!wrap || !lastStockState) return;
+    const rows = lastStockState.rows || [];
+    const kpi = lastStockState.kpi || {};
+
+    const pts = rows
+      .map((r) => {
+        const td = num(r.shop_turnday);
+        const ratio = num(r.ratio);
+        const soh = num(r.shop_stock_value_cm);
+        if (td === null || td <= 0 || ratio === null || soh === null || soh <= 0) return null;
+        return {
+          date: String(r.report_date || '').slice(0, 10),
+          kind: r.report_kind,
+          turnday: td,
+          ratioPct: ratio * 100,
+          soh,
+          excess0: num(r.excess_value_0sale) ?? 0,
+          excessOver2: num(r.excess_value_over2) ?? 0,
+        };
+      })
+      .filter(Boolean)
+      .slice(-6);
+
+    if (!pts.length) {
+      wrap.innerHTML = '<div class="ct-empty">本店暫無有效的週轉日數（Turnday）及不良存貨佔比數據。</div>';
+      if (legend) legend.innerHTML = '';
+      if (noteEl) noteEl.textContent = '';
+      return;
+    }
+
+    const benchTd = num(kpi.company_shop_turnday);
+    const benchRatioPct = num(kpi.company_ratio) !== null ? num(kpi.company_ratio) * 100 : null;
+    const allTd = pts.map((p) => p.turnday).concat(benchTd !== null ? [benchTd] : []);
+    const allR = pts.map((p) => p.ratioPct).concat(benchRatioPct !== null ? [benchRatioPct] : []);
+    const xMax = Math.max(60, Math.ceil((Math.max(...allTd) * 1.18) / 20) * 20);
+    const yMax = Math.max(15, Math.ceil((Math.max(...allR) * 1.32) / 5) * 5);
+
+    const W = 540;
+    const H = 290;
+    const padL = 44;
+    const padR = 18;
+    const padT = 26;
+    const padB = 40;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const sx = (v) => padL + (Math.min(xMax, Math.max(0, v)) / xMax) * plotW;
+    const sy = (v) => padT + plotH - (Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
+
+    let svg = `<svg class="dash-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="本店存貨效率四象限">`;
+
+    if (benchTd !== null && benchRatioPct !== null) {
+      const bx = sx(benchTd);
+      const by = sy(benchRatioPct);
+      svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
+      svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
+    }
+
+    for (let i = 0; i <= 4; i += 1) {
+      const yv = (yMax * i) / 4;
+      const y = sy(yv);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10.5">${yv.toFixed(0)}%</text>`;
+    }
+    for (let i = 0; i <= 5; i += 1) {
+      const xv = (xMax * i) / 5;
+      const x = sx(xv);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#64748b" font-size="10.5">${Math.round(xv)}日</text>`;
+    }
+
+    if (benchTd !== null && benchRatioPct !== null) {
+      const bx = sx(benchTd);
+      const by = sy(benchRatioPct);
+      svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+      svg += `<line x1="${padL}" y1="${by.toFixed(1)}" x2="${W - padR}" y2="${by.toFixed(1)}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+      svg += `<text x="${bx.toFixed(1)}" y="${padT - 7}" text-anchor="middle" fill="#334155" font-size="10" font-weight="700">全公司 ${Math.round(benchTd)}日</text>`;
+      svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">全公司 ${benchRatioPct.toFixed(1)}%</text>`;
+    }
+
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快週轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋低死貨（存貨過多）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康模範區</text>`;
+
+    // 軌跡連線（由舊期連到最新期）
+    if (pts.length > 1) {
+      const pathPts = pts.map((pt) => `${sx(pt.turnday).toFixed(1)},${sy(pt.ratioPct).toFixed(1)}`).join(' ');
+      svg += `<polyline fill="none" stroke="${COLOR_SELF}" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.6" points="${pathPts}" />`;
+    }
+
+    // 畫點（最新一期放大並實色突出）
+    pts.forEach((pt, idx) => {
+      const isLast = idx === pts.length - 1;
+      const cx = sx(pt.turnday);
+      const cy = sy(pt.ratioPct);
+      const r = isLast ? 13 : 6 + idx * 0.6;
+      const opacity = isLast ? 0.28 : 0.14 + idx * 0.02;
+      svg += `<g class="dash-diag-hit" data-dash-bubble-idx="${idx}">`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${COLOR_SELF}" fill-opacity="${opacity.toFixed(2)}" stroke="${COLOR_SELF}" stroke-width="${isLast ? 2.2 : 1.3}" />`;
+      svg += '</g>';
+    });
+
+    const latest = pts[pts.length - 1];
+    const lcx = sx(latest.turnday);
+    const lcy = sy(latest.ratioPct);
+    const lblY = lcy - 17 >= padT + 14 ? lcy - 17 : lcy + 23;
+    svg += `<text x="${lcx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="10.5" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3" style="pointer-events:none">最新 ${p.escapeHtml(dashDate(latest.date))}</text>`;
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，週轉日數 · 愈左愈快)</text>`;
+    svg += `<text x="12" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 12 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = `<span class="dash-legend-item"><i class="dash-line dash-line--self"></i>本店最新期（${p.escapeHtml(dashDate(latest.date))}）</span>`
+        + (pts.length > 1 ? `<span class="dash-legend-item"><i class="dash-line dash-line--company"></i>過往期數軌跡（最近 ${pts.length} 期）</span>` : '');
+    }
+    if (noteEl) {
+      const posDesc = benchTd !== null && benchRatioPct !== null
+        ? (latest.turnday >= benchTd && latest.ratioPct >= benchRatioPct
+          ? '目前位於<b>右上角（慢週轉＋高死貨）</b>，建議優先清減零銷售 SKU 及滯銷貨品。'
+          : latest.turnday < benchTd && latest.ratioPct < benchRatioPct
+            ? '目前位於<b>左下角（健康模範區）</b>，週轉與死貨控制均優於全公司基準。'
+            : latest.turnday >= benchTd
+              ? '目前週轉較全公司慢，宜留意庫存量及補貨節奏。'
+              : '目前週轉較快但死貨佔比偏高，宜集中清理尾貨。')
+        : '點或懸停氣泡可查看各期週轉日數及佔比。';
+      noteEl.innerHTML = posDesc;
+    }
+
+    wrap.querySelectorAll('[data-dash-bubble-idx]').forEach((el) => {
+      const pt = pts[Number(el.dataset.dashBubbleIdx)];
+      el.addEventListener('mousemove', (e) => {
+        showDiagTip(
+          e,
+          `<div class="dash-tip-title">${p.escapeHtml(pt.date)}（${p.escapeHtml(kindLabel(pt.kind))}）</div>`
+            + `<div>週轉日數（Turnday）：<b>${Math.round(pt.turnday)} 日</b></div>`
+            + `<div>不良存貨佔比：<b>${pt.ratioPct.toFixed(2)}%</b>（${fmtCompactMoney(pt.excess0)}）</div>`
+            + `<div>過量慢銷（&gt;2×月銷）：<b>${fmtCompactMoney(pt.excessOver2)}</b></div>`
+            + `<div>全店存貨值（SOH）：<b>${fmtCompactMoney(pt.soh)}</b></div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideDiagTip);
+    });
+  }
+
+  /** 本店存貨 3 層健康結構：顯示本店最近 6 期 ＋（佔比模式下）全公司加權平均對比 */
+  function renderStoreHealth() {
+    const wrap = $('dash_health_wrap');
+    const legend = $('dash_health_legend');
+    if (!wrap || !lastStockState) return;
+    const rows = (lastStockState.rows || []).slice(-6).reverse();
+    const kpi = lastStockState.kpi || {};
+    const isPct = healthMode === 'pct';
+
+    const entries = [];
+    if (isPct && num(kpi.company_ratio) !== null && num(kpi.company_over2_ratio) !== null) {
+      const zeroR = Math.max(0, num(kpi.company_ratio));
+      const over2R = Math.max(0, num(kpi.company_over2_ratio));
+      const healthyR = Math.max(0, 1 - zeroR - over2R);
+      const totalR = Math.max(1, zeroR + over2R);
+      entries.push({
+        label: '全公司平均',
+        isCompany: true,
+        total: totalR,
+        healthy: healthyR,
+        over2: over2R,
+        zero: zeroR,
+      });
+    }
+
+    rows.forEach((r) => {
+      const soh = num(r.shop_stock_value_cm);
+      if (soh === null || soh <= 0) return;
+      const zero = Math.max(0, num(r.excess_value_0sale) ?? 0);
+      const over2 = Math.max(0, num(r.excess_value_over2) ?? 0);
+      const healthy = Math.max(0, soh - zero - over2);
+      entries.push({
+        label: dashDate(r.report_date),
+        fullDate: String(r.report_date || '').slice(0, 10),
+        isCompany: false,
+        total: Math.max(soh, zero + over2),
+        healthy,
+        over2,
+        zero,
+      });
+    });
+
+    if (!entries.length) {
+      wrap.innerHTML = '<div class="ct-empty">本店暫無存貨健康結構數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const W = 540;
+    const rowH = 29;
+    const padL = 86;
+    const padR = 76;
+    const padT = 10;
+    const padB = 14;
+    const H = padT + entries.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const maxTot = Math.max(1, ...entries.map((e) => e.total));
+    const segDefs = [
+      { key: 'healthy', label: '健康存貨', color: '#1e8449' },
+      { key: 'over2', label: '過量慢銷 (>2×月銷)', color: '#d97706' },
+      { key: 'zero', label: '90日0銷售死貨', color: '#b42318' },
+    ];
+
+    let svg = `<svg class="dash-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="本店存貨 3 層健康結構">`;
+    entries.forEach((r, i) => {
+      const y = padT + i * rowH + 5;
+      const denom = isPct ? r.total : maxTot;
+      let x = padL;
+      svg += `<g class="dash-diag-hit" data-dash-hl-idx="${i}">`;
+      svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="${r.isCompany ? '#475569' : '#1e293b'}" font-size="11.5" font-weight="${r.isCompany ? '700' : '600'}">${p.escapeHtml(r.label)}</text>`;
+      segDefs.forEach((seg) => {
+        const val = r[seg.key] || 0;
+        if (val <= 0) return;
+        const w = (val / denom) * plotW;
+        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="18" fill="${seg.color}" fill-opacity="${r.isCompany ? '0.58' : '0.86'}" />`;
+        x += w;
+      });
+      const warnPct = r.total > 0 ? ((r.over2 + r.zero) / r.total) * 100 : 0;
+      const endLbl = isPct ? `異常 ${warnPct.toFixed(1)}%` : fmtCompactMoney(r.total);
+      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${p.escapeHtml(endLbl)}</text>`;
+      svg += '</g>';
+    });
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = segDefs.map((s) => `<span class="dash-legend-item"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${s.color}"></i>${s.label}</span>`).join('');
+    }
+    wrap.querySelectorAll('[data-dash-hl-idx]').forEach((el) => {
+      const r = entries[Number(el.dataset.dashHlIdx)];
+      const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');
+      el.addEventListener('mousemove', (e) => {
+        showDiagTip(
+          e,
+          r.isCompany
+            ? `<div class="dash-tip-title">全公司加權平均佔比</div>`
+              + `<div>🟢 健康存貨：<b>${pct(r.healthy)}</b></div>`
+              + `<div>🟠 過量慢銷：<b>${pct(r.over2)}</b></div>`
+              + `<div>🔴 90日0銷售：<b>${pct(r.zero)}</b></div>`
+            : `<div class="dash-tip-title">${p.escapeHtml(r.fullDate || r.label)}（本店存貨 ${fmtCompactMoney(r.total)}）</div>`
+              + `<div>🟢 健康存貨：<b>${fmtCompactMoney(r.healthy)}</b>（${pct(r.healthy)}）</div>`
+              + `<div>🟠 過量慢銷：<b>${fmtCompactMoney(r.over2)}</b>（${pct(r.over2)}）</div>`
+              + `<div>🔴 90日0銷售：<b>${fmtCompactMoney(r.zero)}</b>（${pct(r.zero)}）</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideDiagTip);
+    });
+  }
+
   /* ---------- 載入 ---------- */
 
   async function load(site) {
@@ -361,8 +664,15 @@
 
       showSections();
       renderKpi(data, rows);
-      lastStockState = { rows, companyRows, companyAvg: firstNum([data.company_avg_ratio]) };
+      lastStockState = {
+        rows,
+        companyRows,
+        companyAvg: firstNum([data.company_avg_ratio]),
+        kpi: data.kpi || {},
+      };
       renderCurrentChart();
+      renderStoreBubble();
+      renderStoreHealth();
       if (data.has_data === false) {
         showError('最新一期報表未見到你的店舖（圖表顯示的是之前期數）。', 'warning');
       }
@@ -399,6 +709,23 @@
         b.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
       renderCurrentChart();
+    });
+  }
+
+  const healthModeSwitch = $('dash_health_mode');
+  if (healthModeSwitch) {
+    healthModeSwitch.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('[data-dash-health-mode]') : null;
+      if (!btn) return;
+      const next = btn.dataset.dashHealthMode === 'amount' ? 'amount' : 'pct';
+      if (next === healthMode) return;
+      healthMode = next;
+      healthModeSwitch.querySelectorAll('[data-dash-health-mode]').forEach((b) => {
+        const active = b.dataset.dashHealthMode === next;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      renderStoreHealth();
     });
   }
 

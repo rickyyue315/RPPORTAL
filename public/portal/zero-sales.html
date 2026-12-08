@@ -124,6 +124,36 @@
         <p class="hint dash-chart-note" id="dash_chart_note"></p>
       </div>
 
+      <div class="dash-diag-grid" id="dash_diag_grid">
+        <div class="card dash-card" id="dash_bubble_card">
+          <div class="dash-card-head">
+            <div>
+              <h3>本店存貨效率四象限（最近 6 期軌跡）</h3>
+              <p class="hint" style="margin:2px 0 0">X 軸：週轉日數（Turnday）× Y 軸：不良存貨佔比；虛線為全公司加權基準</p>
+            </div>
+          </div>
+          <div class="dash-diag-wrap" id="dash_bubble_wrap"><div class="loading">載入中…</div></div>
+          <div class="dash-legend" id="dash_bubble_legend"></div>
+          <p class="hint dash-chart-note" id="dash_bubble_note"></p>
+        </div>
+
+        <div class="card dash-card" id="dash_health_card">
+          <div class="dash-card-head">
+            <div>
+              <h3>本店存貨 3 層健康結構</h3>
+              <p class="hint" style="margin:2px 0 0">拆解健康存貨、過量慢銷（&gt;2×月銷）與 90 日 0 銷售死貨</p>
+            </div>
+            <div class="om-metric-switch" id="dash_health_mode" role="group" aria-label="健康結構顯示模式">
+              <button class="om-metric-btn is-active" type="button" data-dash-health-mode="pct" aria-pressed="true">佔比 (%)</button>
+              <button class="om-metric-btn" type="button" data-dash-health-mode="amount" aria-pressed="false">金額 ($)</button>
+            </div>
+          </div>
+          <div class="dash-diag-wrap" id="dash_health_wrap"><div class="loading">載入中…</div></div>
+          <div class="dash-legend" id="dash_health_legend"></div>
+          <p class="hint dash-chart-note">🟢 <b>健康存貨</b>＝全店存貨 − 過量 − 0 銷售；🟠 <b>過量慢銷</b>＝&gt;2×月銷量且&gt;2件；🔴 <b>90日0銷售</b>＝呆死貨。全公司平均只顯示百分比作對比，不顯示其他店金額。</p>
+        </div>
+      </div>
+
       <div class="card dash-card dash-empty-card" id="dash_empty_card" hidden>
         <h3 id="dash_empty_title">本週未收到此店數據</h3>
         <p class="hint" id="dash_empty_text"></p>

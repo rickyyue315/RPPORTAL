@@ -1261,3 +1261,50 @@ dialog#ds_reply_dialog.ds-dialog--wide {
   .om-table { min-width: 760px; }
   .om-head-row { flex-direction: column; }
 }
+
+/* 店舖端雙欄診斷圖（本店效率四象限 + 3 層健康結構） */
+.dash-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.dash-diag-grid .dash-card {
+  margin-bottom: 0;
+}
+.dash-diag-wrap {
+  width: 100%;
+  min-height: 210px;
+}
+.dash-diag-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dash-diag-hit {
+  cursor: pointer;
+}
+.dash-diag-tip {
+  position: fixed;
+  z-index: 1080;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+}
+.dash-diag-tip .dash-tip-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+@media (max-width: 960px) {
+  .dash-diag-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -511,10 +511,35 @@
       batchPage = 1;
       await refreshAll();
     } catch (err) {
-      setResult('stk_upload_result', 'error', err.message || '上載失敗');
+      renderUploadError(err, file && file.name);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '上載並取代同日同類別批次'; }
     }
+  }
+
+  function renderUploadError(err, fileName) {
+    const data = (err && err.data) || {};
+    const errors = Array.isArray(data.errors) ? data.errors : [];
+    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    const isBySku = /by[\s_-]*sku/i.test(String(fileName || ''));
+
+    const lines = [`<div><b>${esc((err && err.message) || '上載失敗')}</b></div>`];
+    if (isBySku) {
+      lines.push('<div class="mt-1">偵測到檔名含 <code>By SKU</code>：此處只接受 <b>I14「By Shop」</b>（每店一行）報表，請從 Power BI 匯出「By Shop」版本後再試。</div>');
+    }
+    if (errors.length) {
+      const items = errors.slice(0, 8).map((e) => {
+        const prefix = e.row ? `第 ${e.row} 列` : '';
+        const field = e.field ? `［${e.field}］` : '';
+        const site = e.siteCode ? `（${e.siteCode}）` : '';
+        return `<li>${esc(`${prefix}${field}${site} ${e.reason || ''}`.trim())}</li>`;
+      }).join('');
+      const more = errors.length > 8 ? `<li>…另有 ${errors.length - 8} 項錯誤</li>` : '';
+      lines.push(`<ul class="mb-0 mt-1 ps-3">${items}${more}</ul>`);
+    } else if (warnings.length) {
+      lines.push(`<div class="mt-1 small">${esc(warnings.slice(0, 5).join('；'))}</div>`);
+    }
+    setResultHtml('stk_upload_result', 'error', lines.join(''));
   }
 
   function renderUploadResult(data, reportDate) {
@@ -2984,7 +3009,14 @@
     if (fileEl) {
       fileEl.addEventListener('change', () => {
         const file = fileEl.files && fileEl.files[0];
-        const found = dateFromFileName(file && file.name);
+        const fileName = String((file && file.name) || '');
+        if (file && /by[\s_-]*sku/i.test(fileName)) {
+          setResultHtml('stk_upload_result', 'warning',
+            '提醒：偵測到檔名含 <code>By SKU</code>。此上載區僅接受 <b>I14「By Shop」</b>（每店一行）報表，請確認是否選錯檔案。');
+        } else {
+          setResult('stk_upload_result', 'info', '');
+        }
+        const found = dateFromFileName(fileName);
         if (found && dateEl && (!dateEl.value || dateEl.value === autoDate)) {
           dateEl.value = found;
           autoDate = found;

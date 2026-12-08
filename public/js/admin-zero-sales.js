@@ -189,13 +189,20 @@
         const pendingCell = replyRequired
           ? `${b.pending_count ?? 0}`
           : `<span class="text-secondary" title="本週無須回覆：不會變成待辦">—</span>`;
+        // By SKU 全公司匯總：已附的話店舖頁才有「全公司幾多間舖有貨」那一行
+        const summaryRows = Number(b.sku_summary_rows || 0);
+        const summaryText = summaryRows > 0
+          ? `<span class="text-success">匯總 ${summaryRows} 行</span>`
+          : '<span class="text-secondary">未附匯總</span>';
+        const skuSummaryBtn = `<button class="btn btn-sm btn-outline-secondary" data-zs-sku="${b.id}" data-week="${esc(b.week_label)}">${summaryRows > 0 ? '換 By SKU' : '補 By SKU'}</button>`;
         return `<tr>
-        <td><b>${esc(b.week_label)}</b><div class="text-secondary small">${esc(b.note || '')}</div><div class="mt-1">${statusTag}</div></td>
+        <td><b>${esc(b.week_label)}</b><div class="text-secondary small">${esc(b.note || '')}</div><div class="mt-1">${statusTag}</div><div class="text-secondary small mt-1">${summaryText}${b.sku_summary_filename ? ` · ${esc(b.sku_summary_filename)}` : ''}</div></td>
         <td>${b.row_count}</td><td>${b.store_count}</td>
         <td class="text-success">${b.replied_count ?? 0}</td><td class="${b.is_open ? 'text-danger' : 'text-secondary'}">${pendingCell}</td>
         <td>${esc(b.created_by)}</td><td>${esc(b.created_at)}</td>
         <td><div class="d-flex gap-1 flex-wrap">
           <button class="btn btn-sm" data-zs-view="${b.id}">明細</button>
+          ${skuSummaryBtn}
           <a class="btn btn-sm btn-outline-primary" href="/api/admin/zero-sales/batches/${b.id}/export">匯出</a>
           ${noReplyBtn}
           ${autoFillBtn}
@@ -205,6 +212,9 @@
       }).join('');
       body.querySelectorAll('[data-zs-view]').forEach((btn) => {
         btn.addEventListener('click', () => { currentBatch = btn.dataset.zsView; syncExportBatchSelect(); loadItems(); });
+      });
+      body.querySelectorAll('[data-zs-sku]').forEach((btn) => {
+        btn.addEventListener('click', () => pickSkuSummaryFile(btn.dataset.zsSku, btn.dataset.week || ''));
       });
       body.querySelectorAll('[data-zs-close]').forEach((btn) => {
         btn.addEventListener('click', () => closeBatch(btn.dataset.zsClose, btn.dataset.week || ''));
@@ -432,6 +442,59 @@
       res.innerHTML = `<div class="alert alert-danger">${esc(err.message)}${detail}</div>`;
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '上載開新批次'; }
+    }
+  }
+
+  /* By SKU 全公司匯總：為已存在的批次補上／取代（不重新派發，不動任何回覆） ---- */
+
+  /** 批次列表每列的「補 By SKU」：借同一個隱藏 file input，記住目標批次 */
+  function pickSkuSummaryFile(batchId, week) {
+    const input = $('zs_sku_file_patch');
+    if (!input) return;
+    input.value = '';
+    input.dataset.batch = batchId;
+    input.dataset.week = week;
+    input.click();
+  }
+
+  async function uploadSkuSummaryPatch() {
+    const input = $('zs_sku_file_patch');
+    const res = $('zs_batch_result');
+    const file = input?.files?.[0];
+    const batchId = input?.dataset?.batch || '';
+    const week = input?.dataset?.week || '';
+    if (!file || !batchId) return;
+    res.innerHTML = `<div class="alert alert-info">上載「${esc(week)}」的 By SKU 全公司匯總中…</div>`;
+    const fd = new FormData();
+    fd.append('sku_file', file);
+    try {
+      const data = await aFetch(`/api/admin/zero-sales/batches/${encodeURIComponent(batchId)}/sku-summary`, {
+        method: 'POST',
+        body: fd,
+      });
+      const ss = data.skuSummary || {};
+      const pct = ss.dispatch_skus ? Math.round((ss.matched_skus / ss.dispatch_skus) * 1000) / 10 : 0;
+      const lowCoverage = pct < 90;
+      const missingList = (ss.missing_skus || []);
+      const missingText = missingList.length
+        ? `<div class="small mt-1">未對上（前 ${missingList.length} 個）：${missingList.map((s) => esc(s)).join('、')}</div>`
+        : '';
+      const optionalText = (ss.missing_optional || []).length
+        ? `<div class="small text-secondary mt-1">缺少可選欄位：${ss.missing_optional.map((c) => esc(c)).join('、')}（已留空處理，不會當 0）</div>`
+        : '';
+      res.innerHTML = `<div class="alert ${lowCoverage ? 'alert-warning' : 'alert-success'}">`
+        + `已${data.replaced ? '取代' : '補上'}「${esc(week)}」的 By SKU 全公司匯總：${esc(ss.filename)}（${ss.rows} 個 SKU）`
+        + `${data.replaced ? '，舊檔已同步清除（不會兩份數字並存）' : ''}。`
+        + `本期派發 ${ss.dispatch_skus} 個 SKU，其中 <b>${ss.matched_skus}</b> 個對得上（${pct}%）`
+        + `${lowCoverage ? '——覆蓋率偏低，請確認是否上載了同一期的報表' : ''}`
+        + `${missingText}${optionalText}</div>`;
+      await loadBatches();
+      // 店舖頁即時受影響：若正開著同一批次明細，重載一次讓畫面與資料一致
+      if (currentBatch === batchId) await loadItems();
+    } catch (err) {
+      res.innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
+    } finally {
+      input.value = '';
     }
   }
 
@@ -1480,6 +1543,9 @@
   function init() {
     if (!$('zs_batches_body')) return;
     $('btn_zs_upload').addEventListener('click', upload);
+    // 批次列表的「補／換 By SKU」：同一個隱藏 file input，選檔後即上載到該批次
+    const patchInput = $('zs_sku_file_patch');
+    if (patchInput) patchInput.addEventListener('change', uploadSkuSummaryPatch);
     // 「本週無須回覆」選取時才顯示給店舖的說明欄
     const nrUpload = $('zs_no_reply_upload');
     if (nrUpload) {

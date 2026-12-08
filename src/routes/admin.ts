@@ -150,6 +150,7 @@ import {
 } from '../lib/zeroSalesSkuSummary.js';
 import {
   createBatch as createZeroSalesBatch,
+  importSkuSummaryForBatch,
   getZeroSalesSummary as getZeroSalesSummaryStats,
   listBatchesPage as listZeroSalesBatchesPage,
   listBatchOptions as listZeroSalesBatchOptions,
@@ -3488,6 +3489,83 @@ adminRouter.post(
       ok: true, batchId, totalRows: parsed.totalRows, closedBatches, autoFilled, replyRequired,
       ignoredColumns: parsed.ignoredColumns ?? [],
       skuSummary: skuSummaryStats,
+    });
+  }),
+);
+
+/**
+ * POST /api/admin/zero-sales/batches/:id/sku-summary — 為「已存在」的批次補上／取代 By SKU 全公司匯總
+ *
+ * 用途：批次上載時未附匯總（功能上線前已派發），或附錯了一期。
+ * 重新上載派發清單會建立新批次並封存舊批次（已回覆紀錄變歷史、未回覆變逾期），
+ * 所以補匯總一定要經這條路：只動 zero_sales_sku_summary，不碰任何回覆紀錄。
+ */
+adminRouter.post(
+  '/zero-sales/batches/:id/sku-summary',
+  requireAdmin,
+  requireUuidParam('id'),
+  excelImportLimiter,
+  upload.single('sku_file'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const file = getUploadedFile(req);
+    const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+    if (uploadError) {
+      res.status(uploadError.status).json({ error: uploadError.message });
+      return;
+    }
+    const parsed = await parseZeroSalesSkuSummaryWorkbook(file!.buffer, config.maxImportRows);
+    if (!parsed.ok || !parsed.rows) {
+      await writeAuditEvent({
+        eventType: 'zero_sales_sku_summary_import_error',
+        actorRole: 'admin',
+        actor: req.adminUsername,
+        ip: getClientIp(req),
+        metadata: { filename: file!.originalname, batch_id: req.params.id, errors: parsed.errors ?? [] },
+      });
+      res.status(400).json({
+        error: 'By SKU 全公司匯總匯入失敗（批次未改動，原本的匯總若存在會保留）',
+        field: 'sku_file',
+        totalRows: parsed.totalRows,
+        errors: parsed.errors ?? [],
+      });
+      return;
+    }
+    const result = await importSkuSummaryForBatch({
+      batchId: String(req.params.id),
+      rows: parsed.rows,
+      filename: file!.originalname,
+    });
+    if (!result) {
+      res.status(404).json({ error: '批次不存在' });
+      return;
+    }
+    await writeAuditEvent({
+      eventType: 'zero_sales_sku_summary_imported',
+      actorRole: 'admin',
+      actor: req.adminUsername,
+      ip: getClientIp(req),
+      metadata: {
+        batch_id: String(req.params.id),
+        filename: file!.originalname,
+        rows: result.rows,
+        dispatch_skus: result.dispatch_skus,
+        matched_skus: result.matched_skus,
+        missing_skus: result.missing_skus,
+        replaced: result.replaced,
+        missing_optional: parsed.missingOptional ?? [],
+      },
+    });
+    res.json({
+      ok: true,
+      replaced: result.replaced,
+      skuSummary: {
+        filename: file!.originalname,
+        rows: result.rows,
+        dispatch_skus: result.dispatch_skus,
+        matched_skus: result.matched_skus,
+        missing_skus: result.missing_skus,
+        missing_optional: parsed.missingOptional ?? [],
+      },
     });
   }),
 );

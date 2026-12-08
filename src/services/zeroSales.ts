@@ -25,6 +25,9 @@ export interface ZeroSalesBatchRow {
   reply_notice: string;
   /** 店舖現時可否回覆 = 未封存 AND 需要回覆 */
   is_open: boolean;
+  /** 本期附上的 By SKU 全公司匯總行數（0 = 該期冇上載） */
+  sku_summary_rows?: number;
+  sku_summary_filename?: string;
   replied_count?: number;
   pending_count?: number;
 }
@@ -941,6 +944,66 @@ export async function createBatch(input: {
       })),
       autoFilled,
       replyRequired,
+    };
+  });
+}
+
+export interface ZeroSalesSkuSummaryImportResult {
+  rows: number;
+  dispatch_skus: number;
+  matched_skus: number;
+  /** 對不上的 SKU（前 20 個）：多數是新貨或已 cut，店舖頁該行不顯示全公司數字 */
+  missing_skus: string[];
+  /** 之前是否已有匯總（true = 這次取代舊檔） */
+  replaced: boolean;
+}
+
+/**
+ * 為「已存在」的批次補上／取代 By SKU 全公司匯總。
+ *
+ * 為什麼需要：批次上載時可能未附匯總（例如功能上線前已派發），
+ * 或者附錯了一期。重新上載派發清單會建立新批次並即時封存舊批次，
+ * 令已回覆紀錄變成歷史、未回覆的行變成「逾期」——所以補匯總必須走這條路。
+ *
+ * 只動 zero_sales_sku_summary，不碰任何回覆紀錄。
+ */
+export async function importSkuSummaryForBatch(input: {
+  batchId: string;
+  rows: ZeroSalesSkuSummaryRow[];
+  filename: string;
+}): Promise<ZeroSalesSkuSummaryImportResult | null> {
+  return withTransaction(async (client) => {
+    const batch = await client.query<{ id: string }>('SELECT id FROM zero_sales_batches WHERE id = $1', [input.batchId]);
+    if (!batch.rows.length) return null;
+
+    const dispatch = await client.query<{ sku: string }>(
+      'SELECT DISTINCT sku FROM zero_sales_items WHERE batch_id = $1',
+      [input.batchId],
+    );
+    const dispatchSkus = dispatch.rows.map((r) => r.sku);
+
+    // 同一期再上載 = 取代（不是累加），否則新舊兩份數字混在一起會自相矛盾
+    const existing = await client.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM zero_sales_sku_summary WHERE batch_id = $1',
+      [input.batchId],
+    );
+    const replaced = Number(existing.rows[0]?.count ?? 0) > 0;
+    await client.query('DELETE FROM zero_sales_sku_summary WHERE batch_id = $1', [input.batchId]);
+
+    const written = await insertSkuSummary(client, input.batchId, input.rows);
+    await client.query(
+      'UPDATE zero_sales_batches SET sku_summary_rows = $1, sku_summary_filename = $2 WHERE id = $3',
+      [written, input.filename, input.batchId],
+    );
+
+    const summarySkus = new Set(input.rows.map((r) => r.sku));
+    const missing = dispatchSkus.filter((s) => !summarySkus.has(s));
+    return {
+      rows: written,
+      dispatch_skus: dispatchSkus.length,
+      matched_skus: dispatchSkus.length - missing.length,
+      missing_skus: missing.slice(0, 20),
+      replaced,
     };
   });
 }

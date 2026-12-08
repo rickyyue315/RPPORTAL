@@ -320,6 +320,76 @@ describe('零銷售批次附上 By SKU 匯總（店舖頁全公司對比）', ()
     expect(res.body.skuSummary.missing_skus).toContain('0000NEW');
   });
 
+  it('為既有批次補上匯總（不重新派發、不動回覆）→ 店舖即刻有 company', async () => {
+    const token = (await agent.get('/api/csrf')).body.token;
+    const res = await agent
+      .post(`/api/admin/zero-sales/batches/${batchWithoutSummary}/sku-summary`)
+      .set('x-csrf-token', token)
+      .attach('sku_file', await buildBySkuXlsx([{ ...sellableRow, SKU: '8888888' }]), 'by_sku_w46.xlsx');
+    expect(res.status).toBe(200);
+    expect(res.body.replaced).toBe(false);
+    expect(res.body.skuSummary).toMatchObject({ rows: 1, dispatch_skus: 1, matched_skus: 1 });
+
+    // 批次本身沒被換掉（同一個 id、同一週次、開放狀態不變）
+    const b = await db.query<{ week_label: string; closed_at: string | null; row_count: number; sku_summary_rows: number }>(
+      'SELECT week_label, closed_at, row_count, sku_summary_rows FROM zero_sales_batches WHERE id = $1',
+      [batchWithoutSummary],
+    );
+    expect(b.rows[0]!.week_label).toBe('2026-W46-nosummary-test');
+    expect(Number(b.rows[0]!.row_count)).toBe(1);
+    expect(Number(b.rows[0]!.sku_summary_rows)).toBe(1);
+
+    const items = await listMyZeroSalesItems('HA02', { batchId: batchWithoutSummary });
+    expect(items[0]!.company).toMatchObject({ carry_shops: 93, zero_sale_shops: 22, sold_qty_p90d: 1240 });
+  });
+
+  it('同一期再上載 = 取代（不會兩份數字並存）', async () => {
+    const token = (await agent.get('/api/csrf')).body.token;
+    const res = await agent
+      .post(`/api/admin/zero-sales/batches/${batchWithoutSummary}/sku-summary`)
+      .set('x-csrf-token', token)
+      .attach('sku_file', await buildBySkuXlsx([{ ...sellableRow, SKU: '0000OTHER' }]), 'by_sku_w46_v2.xlsx');
+    expect(res.status).toBe(200);
+    expect(res.body.replaced).toBe(true);
+
+    const cnt = await db.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM zero_sales_sku_summary WHERE batch_id = $1',
+      [batchWithoutSummary],
+    );
+    expect(cnt.rows[0]!.count).toBe('1');
+    // 舊那份的 1234567 已被清除 → 該行不應再有全公司數字
+    const items = await listMyZeroSalesItems('HA02', { batchId: batchWithoutSummary });
+    expect(items[0]!.company).toBeNull();
+  });
+
+  it('批次不存在 → 404', async () => {
+    const token = (await agent.get('/api/csrf')).body.token;
+    const res = await agent
+      .post('/api/admin/zero-sales/batches/11111111-1111-4111-8111-111111111111/sku-summary')
+      .set('x-csrf-token', token)
+      .attach('sku_file', await buildBySkuXlsx([sellableRow]), 'by_sku.xlsx');
+    expect(res.status).toBe(404);
+  });
+
+  it('格式錯 → 400，原有匯總與批次完全不變', async () => {
+    const before = await db.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM zero_sales_sku_summary WHERE batch_id = $1',
+      [batchWithoutSummary],
+    );
+    const token = (await agent.get('/api/csrf')).body.token;
+    const res = await agent
+      .post(`/api/admin/zero-sales/batches/${batchWithoutSummary}/sku-summary`)
+      .set('x-csrf-token', token)
+      .attach('sku_file', await buildBySkuXlsx([], { headers: ['Item', 'SKU', 'Sold Qty (P90D)'] }), 'bad.xlsx');
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe('sku_file');
+    const after = await db.query<{ count: string }>(
+      'SELECT count(*)::text AS count FROM zero_sales_sku_summary WHERE batch_id = $1',
+      [batchWithoutSummary],
+    );
+    expect(after.rows[0]!.count).toBe(before.rows[0]!.count);
+  });
+
   it('上載路由：By SKU 檔格式錯 → 400，且整批不建立', async () => {
     const before = await db.query<{ count: string }>('SELECT count(*)::text AS count FROM zero_sales_batches');
     const token = (await agent.get('/api/csrf')).body.token;

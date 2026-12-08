@@ -42,6 +42,7 @@ export type AuditEventType =
   | 'workflow_override'
   | 'buyer_auto_approved'
   | 'zero_sales_import_error'
+  | 'zero_sales_sku_summary_imported'
   | 'zero_sales_sku_summary_import_error'
   | 'zero_sales_batch_created'
   | 'zero_sales_batch_closed'

@@ -885,13 +885,23 @@
     let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
 
     // Shaded Cut Zone
+    let cutCalloutSvg = '';
     if (pareto.cutPct > 0.5) {
-      svg += `<rect x="${cutX.toFixed(1)}" y="${padT}" width="${(sx(100) - cutX).toFixed(1)}" height="${plotH}" fill="#b42318" fill-opacity="0.08" />`;
+      const zoneW = sx(100) - cutX;
+      svg += `<rect x="${cutX.toFixed(1)}" y="${padT}" width="${zoneW.toFixed(1)}" height="${plotH}" fill="#b42318" fill-opacity="0.08" />`;
       svg += `<line x1="${cutX.toFixed(1)}" y1="${padT}" x2="${cutX.toFixed(1)}" y2="${H - padB}" stroke="#b42318" stroke-dasharray="4,3" stroke-width="1.4" />`;
-      const cx = (cutX + sx(100)) / 2;
-      svg += `<text x="${cx.toFixed(1)}" y="${padT + 18}" text-anchor="middle" fill="#b42318" font-size="11" font-weight="700">建議精簡區 (${pareto.cutPct.toFixed(1)}%)</text>`;
-      svg += `<text x="${cx.toFixed(1)}" y="${padT + 33}" text-anchor="middle" fill="#991b1b" font-size="10.5">僅佔 ${pareto.cutSalesPct.toFixed(1)}% 銷售</text>`;
-      svg += `<text x="${cx.toFixed(1)}" y="${padT + 47}" text-anchor="middle" fill="#991b1b" font-size="10.5">佔用 ${pareto.cutStockPct.toFixed(1)}% 存貨</text>`;
+      // Place callout box in the open lower-middle region (y ~ 36%-64%) so curves near 90%-100% never overlap it
+      const boxW = Math.min(Math.max(122, zoneW - 14), 152);
+      const boxH = 54;
+      const cx = Math.min(sx(100) - boxW / 2 - 6, Math.max(cutX + boxW / 2 + 6, (cutX + sx(100)) / 2));
+      const boxY = sy(58);
+      cutCalloutSvg =
+        `<g>` +
+        `<rect x="${(cx - boxW / 2).toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH}" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#fca5a5" stroke-width="1" />` +
+        `<text x="${cx.toFixed(1)}" y="${(boxY + 17).toFixed(1)}" text-anchor="middle" fill="#b42318" font-size="11" font-weight="700">建議精簡區 (${pareto.cutPct.toFixed(1)}%)</text>` +
+        `<text x="${cx.toFixed(1)}" y="${(boxY + 33).toFixed(1)}" text-anchor="middle" fill="#7f1d1d" font-size="10.5">僅佔 ${pareto.cutSalesPct.toFixed(1)}% 銷售</text>` +
+        `<text x="${cx.toFixed(1)}" y="${(boxY + 47).toFixed(1)}" text-anchor="middle" fill="#7f1d1d" font-size="10.5">佔用 ${pareto.cutStockPct.toFixed(1)}% 存貨</text>` +
+        `</g>`;
     }
 
     // Grid
@@ -917,6 +927,7 @@
       svg += `<circle cx="${x.toFixed(1)}" cy="${sy(p.stockPct).toFixed(1)}" r="3.8" fill="#fff" stroke="#d97706" stroke-width="2" />`;
       svg += '</g>';
     });
+    svg += cutCalloutSvg;
 
     svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#475569" font-size="11">累計活躍 SKU 佔比（共 ${fmtInt(pareto.activeSku)} 個，按 12M 銷售額由高至低排序）</text>`;
     svg += '</svg>';

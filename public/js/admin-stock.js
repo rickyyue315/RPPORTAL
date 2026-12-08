@@ -2378,10 +2378,10 @@
     svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">基準 ${benchRatioPct.toFixed(1)}%</text>`;
 
     // 四象限角標
-    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
-    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋低死貨（過量備貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康標杆區</text>`;
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快週轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋低死貨（存貨過多）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康模範區</text>`;
 
     // 決定哪些氣泡顯示文字標籤：OM 與 Top/Best 模式全標（少量氣泡），全部店舖只標焦點 Top 6
     const labeledIds = new Set();
@@ -2425,7 +2425,7 @@
         svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
       });
 
-    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，周轉天數 · 愈左愈快)</text>`;
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，週轉日數 · 愈左愈快)</text>`;
     svg += `<text x="12" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 12 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
     svg += '</svg>';
 
@@ -2433,10 +2433,10 @@
     if (legend) {
       const highRiskCount = items.filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct).length;
       if (isOmMode) {
-        legend.innerHTML = `<span class="stk-legend-item"><i style="background:#b42318"></i>高危（慢周轉＋高死貨）</span>`
+        legend.innerHTML = `<span class="stk-legend-item"><i style="background:#b42318"></i>高風險（慢週轉＋高死貨）</span>`
           + `<span class="stk-legend-item"><i style="background:#0f5c9c"></i>單邊偏高</span>`
-          + `<span class="stk-legend-item"><i style="background:#1e8449"></i>健康標杆</span>`
-          + `<span class="stk-legend-item stk-legend-note">${items.length} 位 OM · 右上高危 ${highRiskCount} 位</span>`;
+          + `<span class="stk-legend-item"><i style="background:#1e8449"></i>健康模範</span>`
+          + `<span class="stk-legend-item stk-legend-note">${items.length} 位 OM · 右上高風險 ${highRiskCount} 位</span>`;
       } else if (isTopBestMode) {
         const worstCnt = items.filter((d) => d.tier === 'worst').length;
         const bestCnt = items.filter((d) => d.tier === 'best').length;
@@ -2448,33 +2448,33 @@
           const m = BUBBLE_NATURE_COLORS[k];
           return `<span class="stk-legend-item"><i style="background:${m.color}"></i>${m.label}</span>`;
         }).join('')
-          + `<span class="stk-legend-item stk-legend-note">${items.length} 店 · 右上高危區 ${highRiskCount} 店</span>`;
+          + `<span class="stk-legend-item stk-legend-note">${items.length} 店 · 右上高風險區 ${highRiskCount} 店</span>`;
       }
     }
 
     if (noteEl) {
       if (isOmMode) {
-        noteEl.innerHTML = '目前以 <strong>OM 加權</strong>顯示（每位 OM 一顆氣泡，最簡潔）。虛線為全公司加權基準；<strong>點擊任一 OM 氣泡</strong>可直接鑽取該 OM 轄下店舖的 Top 10 / Best 10 分佈。';
+        noteEl.innerHTML = '目前以 <strong>OM 加權</strong>顯示（每位 OM 一顆氣泡，最簡潔）。虛線為全公司加權基準；<strong>按一下任何 OM 氣泡</strong>可直接查看該 OM 轄下店舖的 Top 10 / Best 10 分佈。';
       } else if (isTopBestMode) {
-        noteEl.innerHTML = '目前僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠）共最多 20 間店，方便兩極對比；點擊氣泡可直接跳到該店明細。';
+        noteEl.innerHTML = '目前僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠）共最多 20 間店，方便首尾對比；按一下氣泡可直接跳到該店明細。';
       } else {
-        noteEl.innerHTML = '虛線為加權基準。<strong>右上角</strong>為「慢周轉＋高死貨」優先清貨店；<strong>右下角</strong>屬過量備貨；<strong>左上角</strong>屬尾貨未清；<strong>左下角</strong>為健康標杆店。點擊氣泡可直接跳到該店明細。';
+        noteEl.innerHTML = '虛線為加權基準。<strong>右上角</strong>為「慢週轉＋高死貨」優先清貨店；<strong>右下角</strong>屬存貨過多；<strong>左上角</strong>屬尾貨未清；<strong>左下角</strong>為健康模範店。按一下氣泡可直接跳到該店明細。';
       }
     }
 
     wrap.querySelectorAll('[data-stk-bubble-idx]').forEach((el) => {
       const d = items[Number(el.dataset.stkBubbleIdx)];
       el.addEventListener('mousemove', (e) => {
-        const clampedNote = (d.turnday > xMax || d.ratioPct > yMax) ? ' <span style="color:#f59e0b">（離群截斷）</span>' : '';
+        const clampedNote = (d.turnday > xMax || d.ratioPct > yMax) ? ' <span style="color:#f59e0b">（超出軸線上限）</span>' : '';
         if (d.kind === 'om') {
           showDiagTip(
             e,
             `<div class="stk-tip-title">OM ${esc(d.label)}（${d.stores} 店）${clampedNote}</div>`
-              + `<div>加權周轉天數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
+              + `<div>加權週轉日數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
               + `<div>加權不良存貨佔比：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtCompactMoney(d.excess0)}）</div>`
               + `<div>過量慢銷（&gt;2×月銷）：<strong>${fmtCompactMoney(d.excessOver2)}</strong></div>`
               + `<div>轄下存貨合計（SOH）：<strong>${fmtCompactMoney(d.soh)}</strong></div>`
-              + '<div class="stk-tip-hint">點擊查看此 OM 轄下店舖 →</div>',
+              + '<div class="stk-tip-hint">按一下查看此 OM 轄下店舖 →</div>',
           );
           return;
         }
@@ -2482,11 +2482,11 @@
           e,
           `<div class="stk-tip-title">${esc(d.site)} ${esc(d.shop)}${clampedNote}</div>`
             + `<div>OM：${esc(d.om)} · ${esc(d.natureMeta.label)}</div>`
-            + `<div>周轉天數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
+            + `<div>週轉日數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
             + `<div>不良存貨佔比（0銷售）：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtCompactMoney(d.excess0)}）</div>`
             + `<div>過量慢銷（&gt;2×月銷）：<strong>${fmtCompactMoney(d.excessOver2)}</strong></div>`
             + `<div>全店存貨值（SOH）：<strong>${fmtCompactMoney(d.soh)}</strong></div>`
-            + '<div class="stk-tip-hint">點擊查看該店明細 →</div>',
+            + '<div class="stk-tip-hint">按一下查看該店明細 →</div>',
         );
       });
       el.addEventListener('mouseleave', hideDiagTip);

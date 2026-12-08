@@ -2325,10 +2325,10 @@
     svg += `<text x="${bx.toFixed(1)}" y="${padT - 7}" text-anchor="middle" fill="#334155" font-size="10" font-weight="700">基準 ${Math.round(benchTurnday)}日</text>`;
     svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">基準 ${benchRatioPct.toFixed(1)}%</text>`;
 
-    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
-    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋低死貨（過量備貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康標杆區</text>`;
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快週轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋低死貨（存貨過多）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康模範區</text>`;
 
     const labeledIds = new Set();
     if (isOmMode || isTopBest || items.length <= 22) {
@@ -2362,24 +2362,24 @@
         svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
       });
 
-    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，周轉天數 · 愈左愈快)</text>`;
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，週轉日數 · 愈左愈快)</text>`;
     svg += `<text x="13" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 13 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
     svg += '</svg>';
 
     wrap.innerHTML = svg;
     if (legend) {
       legend.innerHTML = isOmMode
-        ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>高危</span><span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>單邊偏高</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>健康標杆</span>'
+        ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>高風險</span><span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>單邊偏高</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>健康模範</span>'
         : isTopBest
           ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>最差 Top 10</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>最佳 Best 10</span>'
           : '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>民生區</span><span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>混合區</span><span class="legend-item"><span class="legend-swatch" style="background:#0f766e"></span>遊客區</span>';
     }
     if (noteEl) {
       noteEl.innerHTML = isOmMode
-        ? '💡 <strong>按 OM 加權</strong>顯示，點擊任一 OM 氣泡可鑽取該 OM 轄下店舖 Top 10 / Best 10 分佈。'
+        ? '💡 <strong>按 OM 加權</strong>顯示，按一下任何 OM 氣泡可深入查看該 OM 轄下店舖 Top 10 / Best 10 分佈。'
         : isTopBest
-          ? '💡 僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠），方便兩極對比。'
-          : '💡 右上角為「慢周轉＋高死貨」優先清貨區；左下角為健康標杆區。';
+          ? '💡 僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠），方便首尾對比。'
+          : '💡 右上角為「慢週轉＋高死貨」優先清貨區；左下角為健康模範區。';
     }
 
     wrap.querySelectorAll('[data-exec-stk-bubble]').forEach((el) => {

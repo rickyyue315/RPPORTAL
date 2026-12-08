@@ -35,7 +35,7 @@
   let chartMonths = 12;
   /** 佔比趨勢卡的自選店舖：空字串 = 全公司；view = 該店 series + company_series */
   let chartStoreSite = '';
-  /** 佔比趨勢圖指標：ratio = 不良存貨佔比；d_item = D item 佔比 */
+  /** 佔比趨勢圖指標：ratio = 不良存貨佔比；ovs_carry = 不良 SKU ÷ Carry；d_item = D item 佔比；rf_count = RF SKU 數 */
   let trendMetric = 'ratio';
   /**
    * 佔比趨勢「放大波動」：預設開，Y 軸下限貼近數據最低點（非 0 起點），
@@ -45,13 +45,10 @@
   let chartStoreView = null;
   let chartStoreRequestSeq = 0;
   let chartStoreOptionsLoaded = false;
-  /** RF 走勢圖口徑：count = RF SKU 數；ratio = 不良存貨 SKU 佔店內貨品比率 */
-  let rfMetric = 'count';
-  /** RF 卡的自選店舖：空字串 = 全公司；view = 該店 series + company_series（與佔比趨勢下拉獨立） */
-  let rfStoreSite = '';
-  let rfStoreView = null;
-  let rfStoreRequestSeq = 0;
-  let rfStoreOptionsLoaded = false;
+  /** S27 風格診斷圖狀態：氣泡圖 OM 篩選、健康結構維度（om/nature/store）與模式（amount/pct） */
+  let diagBubbleOm = '';
+  let diagHealthDim = 'om';
+  let diagHealthMode = 'amount';
   /** MTD 排名／店舖佔比口徑：sku = 不良 SKU ÷ SKU Carry；value = 不良存貨值 ÷ 店舖存貨值 */
   let groupMetric = 'sku';
   /** 當月（MTD）每店排名：另外快取該期明細，避免使用者切換舊批次時排名跟著跳 */
@@ -579,15 +576,11 @@
       const series = normalizedSeries(data);
       if (note) note.textContent = series.length ? `${series.length} 期資料` : '未上載任何報表';
       setResult('stk_kpi_error', 'info', '');
-      setResult('stk_rf_error', 'info', '');
       renderKpi(data, series);
       renderMtd();
       renderChart(data, series);
       void loadChartStoreOptions();
       if (chartStoreSite) void loadChartStoreView(chartStoreSite);
-      void loadRfStoreOptions();
-      if (rfStoreSite) void loadRfStoreView(rfStoreSite);
-      renderRfDashboard(data, series);
       if (!selectedWeek) selectedWeek = series.length ? String(series[series.length - 1].report_date).slice(0, 10) : '';
     } catch (err) {
       summaryCache = null;
@@ -599,15 +592,8 @@
       const mtdNote = $('stk_mtd_note');
       if (mtdNote) mtdNote.textContent = '載入失敗';
       setResult('stk_chart_error', 'error', err.message);
-      setResult('stk_rf_error', 'error', `未能載入 RF SKU 摘要：${err.message}`);
       const kpi = $('stk_kpi');
       if (kpi) kpi.innerHTML = '<div class="stk-kpi stk-kpi--wide"><div class="stk-kpi-value">—</div><div class="stk-kpi-label">未能載入 KPI</div></div>';
-      const rfKpi = $('stk_rf_kpi');
-      if (rfKpi) rfKpi.innerHTML = '<div class="stk-kpi stk-kpi--wide"><div class="stk-kpi-value">—</div><div class="stk-kpi-label">未能載入 RF SKU KPI</div></div>';
-      const rfChart = $('stk_rf_chart');
-      if (rfChart) rfChart.innerHTML = '<div class="ct-empty">未能載入 RF SKU 走勢。</div>';
-      const rfLegend = $('stk_rf_legend');
-      if (rfLegend) rfLegend.innerHTML = '';
     }
   }
 
@@ -650,31 +636,48 @@
     const dItemRatio = firstNum([kpi.d_item_ratio, last.d_item_ratio]);
     const dItemWow = firstNum([kpi.d_item_wow_delta_pt, last.d_item_wow_delta_pt]);
 
+    const ovsRatio = firstNum([kpi.ovs_carry_ratio, last.ovs_carry_ratio]);
+    const prevOvsRatio = prev ? firstNum([prev.ovs_carry_ratio]) : null;
+    const ovsWow = firstNum([kpi.ovs_carry_ratio_wow_delta_pt])
+      ?? (ovsRatio !== null && prevOvsRatio !== null ? (ovsRatio - prevOvsRatio) * 100 : null);
+    const rfTotal = firstNum([kpi.total_rf_sku, last.total_rf_sku]);
+    const prevRfTotal = prev ? firstNum([prev.total_rf_sku]) : null;
+    const rfDelta = firstNum([kpi.rf_sku_delta, last.rf_sku_delta])
+      ?? (rfTotal !== null && prevRfTotal !== null ? rfTotal - prevRfTotal : null);
+    const rfStores = firstNum([kpi.rf_store_count, last.rf_store_count]) ?? 0;
+
     wrap.innerHTML = [
-      kpiCard('最新報表日期', esc(reportDate || '—'), esc(reportKind)),
-      kpiCard('店舖存貨值合計', fmtMoney(soh), '') ,
-      kpiCard('不良存貨值（P90D 0 Sales）', fmtMoney(excess), ''),
-      kpiCard('不良存貨佔比', ratioZero ? '—' : fmtRatio(ratio),
-        ratioZero ? '店舖存貨值為 0（除零），佔比不適用' : (prev ? `上期 ${fmtRatio(prevRatio)}` : '只有 1 期資料')),
-      kpiCard('WoW 變化', `${wowArrow(wow)}${fmtPt(wow)}`, wow === null ? '需要至少 2 期資料' : '較上一期（百分點）', wowClass(wow)),
-      kpiCard('涉及店數', stores === null ? '—' : fmtInt(stores), ''),
+      kpiCard('店舖存貨值合計 (SOH)', fmtMoney(soh),
+        `不良存貨值 ${fmtMoney(excess)}`),
+      kpiCard('不良存貨佔比（P90D 0 Sales）', ratioZero ? '—' : fmtRatio(ratio),
+        ratioZero ? '店舖存貨值為 0（除零）' : (prev ? `上期 ${fmtRatio(prevRatio)}` : '只有 1 期資料'),
+        '',
+        !ratioZero && wow !== null ? deltaNote(wow, '較上期') : ''),
+      kpiCard('不良 SKU ÷ 店內貨品', fmtRatio(ovsRatio),
+        ovsRatio === null ? '暫無有效 SKU Carry 數據' : (prevOvsRatio !== null ? `上期 ${fmtRatio(prevOvsRatio)}` : '只有 1 期資料'),
+        '',
+        ovsRatio !== null && ovsWow !== null ? deltaNote(ovsWow, '較上期') : ''),
       kpiCard('D item 佔比', hasDItem ? fmtRatio(dItemRatio) : '—',
-        hasDItem ? 'D item 存貨值 ÷ 全店存貨值' : '最新一期尚未上載 D item 報表',
+        hasDItem ? `存貨值 ${fmtMoney(dItemValue)}` : '尚未上載 D item 報表',
         '',
         hasDItem && dItemWow !== null ? deltaNote(dItemWow, '較上期') : ''),
-      kpiCard('D item Shop Stock Qty (CM)', hasDItem ? fmtInt(dItemQty) : '—',
-        hasDItem ? '全公司 D item 存貨件數合計' : '未上載 D item 報表'),
-      kpiCard('D item Shop Stock Value (CM)', hasDItem ? fmtMoney(dItemValue) : '—',
-        hasDItem ? '全公司 D item 存貨值合計' : '未上載 D item 報表'),
-      kpiCard('D item Shop Turnday (90D COGS)', hasDItem && dItemTurnday !== null ? `${fmtInt(dItemTurnday)} 日` : '—',
-        hasDItem ? '全公司加權周轉日數' : '未上載 D item 報表'),
+      kpiCard('D item 存貨 / 周轉', hasDItem ? `${fmtInt(dItemQty)} 件` : '—',
+        hasDItem && dItemTurnday !== null ? `Turnday ${fmtInt(dItemTurnday)} 日（90D COGS）` : (hasDItem ? '無周轉日數' : '尚未上載 D item 報表')),
+      kpiCard('RF SKU 合計（自動補貨）', fmtInt(rfTotal),
+        rfTotal === null
+          ? '暫無有效 RF 數據'
+          : `較上期 ${fmtSignedInt(rfDelta)}${stores !== null ? `｜覆蓋 ${fmtInt(rfStores)}/${fmtInt(stores)} 店` : ''}`),
     ].join('');
 
     if (note) {
       const avg = num(data && data.company_avg_ratio);
-      note.textContent = avg === null
-        ? `${series.length} 期資料`
-        : `${series.length} 期資料｜全公司平均（加權）${fmtRatio(avg)}`;
+      const bits = [
+        reportDate ? `${reportDate}（${reportKind}）` : '',
+        stores !== null ? `${fmtInt(stores)} 店` : '',
+        `${series.length} 期資料`,
+        avg !== null ? `全公司加權 ${fmtRatio(avg)}` : '',
+      ].filter(Boolean);
+      note.textContent = bits.join('｜');
     }
   }
 
@@ -1003,12 +1006,13 @@
       : `最新月份 MTD ${viewLabel}（${period.month}）`;
   }
 
-  /** 三個 MTD 視圖一齊畫，最後只顯示 mtdView 揀嘅一個 */
+  /** 三個 MTD 視圖＋兩張 S27 診斷圖一齊畫 */
   function renderMtd() {
     renderMtdRanking();
     renderMtdShare();
     renderMtdOm();
     applyMtdView();
+    renderDiagnostics();
   }
 
   /**
@@ -1551,6 +1555,87 @@
     return { yMin: range.min, yMax: range.max };
   }
 
+  const TREND_METRIC_DEFS = {
+    ratio: {
+      key: 'ratio',
+      title: '核心指標趨勢（不良存貨 ÷ 店舖存貨）',
+      name: '不良存貨佔比',
+      fileTag: '佔比趨勢',
+      isRatio: true,
+      color: COLOR_MAIN,
+      beforeColor: COLOR_BEFORE,
+      companyPick: (row) => num(row.ratio),
+      storePick: (row) => num(row.ratio),
+      filterRow: () => true,
+      showAvg: true,
+      showShopTop: false,
+      emptyText: '已有報表，但全部期數的店舖存貨值為 0（除零），暫時畫不出佔比走勢。',
+    },
+    ovs_carry: {
+      key: 'ovs_carry',
+      title: '核心指標趨勢（不良存貨 SKU ÷ 店內貨品 Carry）',
+      name: '不良 SKU ÷ Carry',
+      fileTag: '不良SKU佔比趨勢',
+      isRatio: true,
+      color: COLOR_RF,
+      beforeColor: COLOR_RF_BEFORE,
+      companyPick: (row) => num(row.ovs_carry_ratio),
+      storePick: (row) => num(row.ovs_carry_ratio),
+      filterRow: () => true,
+      showAvg: false,
+      showShopTop: true,
+      emptyText: '所選期間沒有有效比率數據（需要同時有不良存貨 SKU 數與有效 No. of SKU Carry）。',
+    },
+    d_item: {
+      key: 'd_item',
+      title: '核心指標趨勢（D item 存貨值 ÷ 全店存貨值）',
+      name: 'D item 佔比',
+      fileTag: 'D_item佔比趨勢',
+      isRatio: true,
+      color: COLOR_D_ITEM,
+      beforeColor: COLOR_D_ITEM_BEFORE,
+      companyPick: (row) => num(row.d_item_ratio),
+      storePick: (row) => num(row.d_item_ratio),
+      filterRow: (row) => Boolean(row.has_d_item) || num(row.d_item_ratio) !== null,
+      showAvg: false,
+      showShopTop: false,
+      emptyText: '所選期間尚未上載 D item Value 報表，請於上方展開「上載報表」並選擇「D item Value」類別上載。',
+    },
+    rf_count: {
+      key: 'rf_count',
+      title: '核心指標趨勢（No. of RF SKU 自動補貨數）',
+      name: 'RF SKU 合計',
+      fileTag: 'RF_SKU趨勢',
+      isRatio: false,
+      color: COLOR_RF,
+      beforeColor: COLOR_RF_BEFORE,
+      companyPick: (row) => num(row.total_rf_sku),
+      storePick: (row) => num(row.rf_sku_count),
+      filterRow: () => true,
+      showAvg: false,
+      showShopTop: true,
+      emptyText: '所選期間沒有有效 No. of RF SKU 資料；空白或無效值不會當作 0。',
+    },
+  };
+
+  function currentTrendDef() {
+    return TREND_METRIC_DEFS[trendMetric] || TREND_METRIC_DEFS.ratio;
+  }
+
+  function trendShopTopPoints(rows) {
+    const pts = rows.map((row) => ({ date: row.report_date, value: num(row.store_count), show: true }));
+    if (pts.length <= 14) return pts;
+    let prev = null;
+    let seen = false;
+    pts.forEach((p, i) => {
+      if (p.value === null) { p.show = false; return; }
+      p.show = i === pts.length - 1 || !seen || p.value !== prev;
+      seen = true;
+      prev = p.value;
+    });
+    return pts;
+  }
+
   function renderCompanyChart(data, series) {
     const el = $('stk_chart');
     const legend = $('stk_legend');
@@ -1560,17 +1645,13 @@
     setResult('stk_chart_error', 'info', '');
     if (chartNote) chartNote.textContent = '';
 
-    const isDItem = trendMetric === 'd_item';
-    const metricName = isDItem ? 'D item 佔比' : '不良存貨佔比';
-    const mainColor = isDItem ? COLOR_D_ITEM : COLOR_MAIN;
-    const beforeColor = isDItem ? COLOR_D_ITEM_BEFORE : COLOR_BEFORE;
-    if (titleEl) {
-      titleEl.textContent = isDItem
-        ? '佔比趨勢（D item 存貨值 ÷ 全店存貨值）'
-        : '佔比趨勢（不良存貨 ÷ 店舖存貨）';
-    }
+    const def = currentTrendDef();
+    const isRatio = def.isRatio;
+    const formatVal = isRatio ? fmtRatio : fmtInt;
+    if (titleEl) titleEl.textContent = def.title;
+    const zoomBtn = $('btn_stk_zoom_y');
+    if (zoomBtn) zoomBtn.hidden = !isRatio;
 
-    // 只畫最近 chartMonths 個月（資料永久保留，這裡純屬顯示窗口）
     const allDates = series
       .map((row) => String(row.report_date || '').slice(0, 10))
       .filter(Boolean)
@@ -1580,48 +1661,45 @@
     const visible = cutoff
       ? series.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
       : series;
-    // 超過 12 個月時，12 個月之前的那一段（去年）用淺色畫
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
+    const chartApi = globalThis.ChartLite;
+    const showLabel = chartApi?.weeklyLabelVisibility?.(visible) || (() => true);
 
-    const points = (isDItem ? visible.filter((row) => row.has_d_item || num(row.d_item_ratio) !== null) : visible)
-      .map((row) => ({
-        date: row.report_date,
-        value: num(isDItem ? row.d_item_ratio : row.ratio),
-      }));
-    // 只有真的有 12 個月之前的資料時，才需要分段與圖例；否則一條線到底
+    const filtered = visible.filter(def.filterRow);
+    const points = filtered.map((row) => ({
+      date: row.report_date,
+      value: def.companyPick(row),
+      ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+    }));
     const hasYearPart = !!yearCutoff
       && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
     const usable = points.filter((p) => p.value !== null);
-    const chartApi = globalThis.ChartLite;
 
     if (!usable.length) {
       if (chartApi) chartApi.clear(el); else el.innerHTML = '';
       if (legend) legend.innerHTML = '';
-      el.innerHTML = '<div class="ct-empty">' + (isDItem
-        ? '所選期間尚未上載 D item Value 報表，請於上方選擇「D item Value」類別上載。'
-        : visible.length
-          ? '已有報表，但全部期數的店舖存貨值為 0（除零），暫時畫不出佔比走勢。'
-          : '尚未上載任何存貨報表，趨勢圖會在第一次上載後出現。') + '</div>';
+      el.innerHTML = `<div class="ct-empty">${visible.length ? def.emptyText : '尚未上載任何存貨報表，趨勢圖會在第一次上載後出現。'}</div>`;
       return;
     }
 
     if (usable.length === 1) {
       if (chartApi) chartApi.clear(el); else el.innerHTML = '';
-      if (legend) legend.innerHTML = `<span class="stk-legend-item"><i style="background:${mainColor}"></i>${metricName}</span>`;
-      el.innerHTML = `<div class="ct-empty">目前只有 1 期 ${metricName} 資料（${esc(String(usable[0].date).slice(0, 10))} ${fmtRatio(usable[0].value)}），上載下一期後會顯示走勢。</div>`;
+      if (legend) legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${def.name}</span>`;
+      el.innerHTML = `<div class="ct-empty">目前只有 1 期 ${def.name} 資料（${esc(String(usable[0].date).slice(0, 10))} ${formatVal(usable[0].value)}），上載下一期後會顯示走勢。</div>`;
       return;
     }
 
-    const avg = isDItem ? null : num(data && data.company_avg_ratio);
-    const lastRatio = usable[usable.length - 1].value;
-    const showAvg = avg !== null && Math.abs(avg - lastRatio) > 0.005;
-    const yRange = trendYRange(usable.map((p) => p.value), showAvg ? [avg] : []);
+    const avg = def.showAvg ? num(data && data.company_avg_ratio) : null;
+    const lastVal = usable[usable.length - 1].value;
+    const showAvg = avg !== null && Math.abs(avg - lastVal) > 0.005;
+    const yRange = isRatio ? trendYRange(usable.map((p) => p.value), showAvg ? [avg] : []) : {};
 
     if (legend) {
-      const mainLabel = hasYearPart ? '最近 12 個月' : `${metricName}（加權）`;
-      legend.innerHTML = `<span class="stk-legend-item"><i style="background:${mainColor}"></i>${mainLabel}</span>`
-        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${beforeColor}"></i>12 個月前（去年）</span>` : '')
-        + (showAvg ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司平均（加權）${fmtRatio(avg)}</span>` : '');
+      const mainLabel = hasYearPart ? `最近 12 個月（${def.name}）` : (isRatio ? `${def.name}（加權）` : def.name);
+      legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${mainLabel}</span>`
+        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>` : '')
+        + (showAvg ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司平均（加權）${fmtRatio(avg)}</span>` : '')
+        + (def.showShopTop ? '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>' : '');
     }
 
     if (!chartApi) {
@@ -1630,11 +1708,11 @@
     }
 
     const chartSeries = [{
-      key: isDItem ? 'd_item_ratio' : 'ratio',
-      label: metricName,
-      color: mainColor,
+      key: def.key,
+      label: def.name,
+      color: def.color,
       splitDate: hasYearPart ? yearCutoff : '',
-      colorBefore: beforeColor,
+      colorBefore: def.beforeColor,
       points,
     }];
     if (showAvg) {
@@ -1649,33 +1727,44 @@
 
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: 220,
-      emptyText: '暫無佔比數據',
-      yFormat: (v) => `${(Number(v) * 100).toFixed(1)}%`,
-      tipFormat: (v) => fmtRatio(v),
-      ariaLabel: `${metricName}趨勢，共 ${usable.length} 期，最新 ${fmtRatio(lastRatio)}`,
+      height: def.showShopTop ? 250 : 230,
+      emptyText: `暫無${def.name}數據`,
+      yFormat: (v) => (isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
+      tipFormat: (v) => formatVal(v),
+      ...(def.showShopTop ? {
+        valueLabels: true,
+        labelSpacing: isRatio ? 44 : 52,
+        labelFormat: (v) => formatVal(v),
+        topLabels: {
+          label: '店舖數',
+          color: '#1f2937',
+          fontSize: 10,
+          spacing: 30,
+          format: (v) => fmtInt(v),
+          points: trendShopTopPoints(visible),
+        },
+      } : {}),
+      ariaLabel: `${def.name}趨勢，共 ${usable.length} 期，最新 ${formatVal(lastVal)}`,
       ...yRange,
     });
 
     const gaps = points.length - usable.length;
     if (chartNote) {
       const parts = [];
-      if (yRange.yMin > 0) {
-        parts.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
-      }
-      if (gaps) {
-        parts.push(isDItem
-          ? `有 ${gaps} 期未上載 D item 報表（或存貨值為 0），該期斷線，不會當成 0%。`
-          : `注意：有 ${gaps} 期店舖存貨值為 0（除零），該期不會連線（缺值斷線，不會當成 0%）。`);
-      } else {
-        parts.push('點或懸停圖表可看該期數值。');
+      if (yRange.yMin > 0) parts.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
+      if (gaps) parts.push(`有 ${gaps} 期缺值（或存貨值為 0），該期斷線，不會當成 0。`);
+      else parts.push('點或懸停圖表可看該期數值。');
+      if (def.key === 'ovs_carry') {
+        parts.push('分子 = No. of Overstock SKU (P90D 0 Sales)，分母 = No. of SKU Carry（RF + ND with Stock）；RF 轉 ND 而貨未清走時比率不變。');
+      } else if (def.key === 'rf_count') {
+        parts.push('RF = 自動補貨 SKU 數（參考指標，本身不代表好壞）。');
       }
       chartNote.textContent = parts.join(' ');
     }
     updateChartExportState();
   }
 
-  /* ==================== 佔比趨勢：自選店舖 ==================== */
+  /* ==================== 核心指標趨勢：自選店舖 ==================== */
 
   function chartStoreLabel(site) {
     const sel = $('stk_chart_store');
@@ -1689,10 +1778,10 @@
     if (!btn) return;
     if (chartStoreSite) {
       btn.textContent = '匯出全公司 Excel';
-      btn.title = '店舖走勢暫未支援匯出；此按鈕仍然匯出全公司佔比趨勢';
+      btn.title = '店舖走勢暫未支援匯出；此按鈕仍然匯出全公司趨勢';
     } else {
-      btn.textContent = '匯出 Excel';
-      btn.title = '匯出目前顯示期間的完整數字（Excel）';
+      btn.textContent = '匯出趨勢 Excel';
+      btn.title = '匯出目前顯示期間的佔比與 RF 趨勢（Excel）';
     }
   }
 
@@ -1714,12 +1803,16 @@
         dialogLabel: '當月 MTD 不良 SKU 佔比排名',
       });
       cz.mount('stk_trend_export', {
-        target: () => $('stk_chart')?.closest('.card'),
-        dialogLabel: '佔比趨勢（不良存貨 ÷ 店舖存貨）',
+        target: () => $('stk_trend_card') || $('stk_chart')?.closest('.card'),
+        dialogLabel: '核心指標趨勢',
       });
-      cz.mount('stk_rf_chart_export', {
-        target: () => $('stk_rf_dashboard'),
-        dialogLabel: 'No. of RF SKU Dashboard',
+      cz.mount('stk_bubble_export', {
+        target: () => $('stk_diag_bubble_card'),
+        dialogLabel: '店舖存貨效率四象限氣泡圖',
+      });
+      cz.mount('stk_health_export', {
+        target: () => $('stk_diag_health_card'),
+        dialogLabel: '存貨 3 層健康結構堆疊圖',
       });
     }
 
@@ -1742,18 +1835,28 @@
 
     cx.mount('stk_trend_export', {
       target: () => $('stk_chart'),
-      title: () => (trendMetric === 'd_item' ? '佔比趨勢（D item 存貨值 ÷ 全店存貨值）' : '佔比趨勢（不良存貨 ÷ 店舖存貨）'),
+      title: () => currentTrendDef().title,
       subtitle: () => `${chartStoreSite ? chartStoreLabel(chartStoreSite) : '全公司（加權）'} · 最近 ${chartMonths} 個月`,
-      filename: () => `NDRF_${trendMetric === 'd_item' ? 'D_item佔比趨勢' : '佔比趨勢'}_${chartStoreSite || '全公司'}`,
+      filename: () => `NDRF_${currentTrendDef().fileTag}_${chartStoreSite || '全公司'}`,
       dataTable: true,
     });
 
-    cx.mount('stk_rf_chart_export', {
-      target: () => $('stk_rf_chart'),
-      title: () => (rfMetric === 'count' ? 'No. of RF SKU 走勢' : '不良存貨 SKU ÷ SKU Carry 走勢'),
-      subtitle: () => `${rfMetric === 'count' ? 'RF SKU 數' : '不良 ÷ SKU Carry'} · ${rfStoreSite ? rfStoreLabel(rfStoreSite) : '全公司'} · 最近 ${chartMonths} 個月`,
-      filename: () => `NDRF_RF_SKU走勢_${rfMetric === 'count' ? 'RF數' : '不良比率'}`,
-      dataTable: true,
+    cx.mount('stk_bubble_export', {
+      target: () => $('stk_bubble_wrap'),
+      title: () => '店舖存貨效率四象限氣泡圖（Turnday × 不良存貨佔比）',
+      subtitle: () => [mtdWeekDate, diagBubbleOm ? `OM ${diagBubbleOm}` : '全公司'].filter(Boolean).join(' · '),
+      filename: () => `NDRF_存貨效率四象限_${mtdWeekDate || 'MTD'}`,
+    });
+
+    cx.mount('stk_health_export', {
+      target: () => $('stk_health_wrap'),
+      title: () => '存貨 3 層健康結構堆疊圖',
+      subtitle: () => {
+        const dimLbl = diagHealthDim === 'nature' ? '按 Shop Nature' : diagHealthDim === 'store' ? 'Top 12 異常店' : '按 OM';
+        const modeLbl = diagHealthMode === 'pct' ? '佔比 %' : '金額 $M';
+        return [mtdWeekDate, dimLbl, modeLbl].filter(Boolean).join(' · ');
+      },
+      filename: () => `NDRF_存貨健康結構_${mtdWeekDate || 'MTD'}_${diagHealthDim}`,
     });
   }
 
@@ -1818,15 +1921,12 @@
     setResult('stk_chart_error', 'info', '');
     if (chartNote) chartNote.textContent = '';
 
-    const isDItem = trendMetric === 'd_item';
-    const metricName = isDItem ? 'D item 佔比' : '不良存貨佔比';
-    const mainColor = isDItem ? COLOR_D_ITEM : COLOR_MAIN;
-    const beforeColor = isDItem ? COLOR_D_ITEM_BEFORE : COLOR_BEFORE;
-    if (titleEl) {
-      titleEl.textContent = isDItem
-        ? '佔比趨勢（D item 存貨值 ÷ 全店存貨值）'
-        : '佔比趨勢（不良存貨 ÷ 店舖存貨）';
-    }
+    const def = currentTrendDef();
+    const isRatio = def.isRatio;
+    const formatVal = isRatio ? fmtRatio : fmtInt;
+    if (titleEl) titleEl.textContent = def.title;
+    const zoomBtn = $('btn_stk_zoom_y');
+    if (zoomBtn) zoomBtn.hidden = !isRatio;
 
     const store = chartStoreView;
     const storeRows = store && Array.isArray(store.series) ? store.series : [];
@@ -1847,348 +1947,46 @@
       ? companyRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
       : companyRows;
 
-    const storePoints = (isDItem ? visibleStore.filter((row) => num(row.d_item_ratio) !== null) : visibleStore)
-      .map((row) => ({
-        date: row.report_date,
-        value: num(isDItem ? row.d_item_ratio : row.ratio),
-      }));
-    const companyPoints = (isDItem ? visibleCompany.filter((row) => num(row.d_item_ratio) !== null) : visibleCompany)
-      .map((row) => ({
-        date: row.report_date,
-        value: num(isDItem ? row.d_item_ratio : row.ratio),
-      }));
-    const storeUsable = storePoints.filter((point) => point.value !== null);
-    const companyUsable = companyPoints.filter((point) => point.value !== null);
-    // 放大波動：兩條線一齊計範圍，否則被壓扁的那條（通常是全公司）會畫出框外
-    const yRange = trendYRange([...storeUsable, ...companyUsable].map((point) => point.value));
-    const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
-    const hasYearPart = !!yearCutoff
-      && storePoints.some((point) => String(point.date || '').slice(0, 10) < yearCutoff);
     const chartApi = globalThis.ChartLite;
-    const storeLabel = chartStoreLabel(chartStoreSite) || chartStoreSite || '所選店舖';
-
-    if (!storeUsable.length && !companyUsable.length) {
-      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
-      if (legend) legend.innerHTML = '';
-      el.innerHTML = `<div class="ct-empty">${isDItem
-        ? '所選期間尚未上載 D item Value 報表。'
-        : `${esc(chartStoreSite)} 在所選期間沒有存貨數據，全公司趨勢亦沒有可顯示的期數。`}</div>`;
-      updateChartExportState();
-      return;
-    }
-
-    if (legend) {
-      const parts = [];
-      if (storeUsable.length) {
-        parts.push(`<span class="stk-legend-item"><i style="background:${mainColor}"></i>${esc(storeLabel)}</span>`);
-      }
-      if (hasYearPart) {
-        parts.push(`<span class="stk-legend-item"><i style="background:${beforeColor}"></i>12 個月前（去年）</span>`);
-      }
-      if (companyUsable.length) {
-        parts.push(`<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司平均（加權）</span>`);
-      }
-      legend.innerHTML = parts.join('');
-    }
-
-    if (!chartApi) {
-      el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
-      updateChartExportState();
-      return;
-    }
-
-    const chartSeries = [{
-      key: 'store',
-      label: storeLabel,
-      color: mainColor,
-      splitDate: hasYearPart ? yearCutoff : '',
-      colorBefore: beforeColor,
-      points: storePoints,
-    }];
-    if (companyUsable.length) {
-      chartSeries.push({
-        key: 'company',
-        label: '全公司平均（加權）',
-        color: COLOR_REF,
-        dashed: true,
-        points: companyPoints,
-      });
-    }
-
-    chartApi.renderLine(el, {
-      series: chartSeries,
-      height: 220,
-      emptyText: '暫無佔比數據',
-      yFormat: (v) => `${(Number(v) * 100).toFixed(1)}%`,
-      tipFormat: (v) => fmtRatio(v),
-      ariaLabel: `${storeLabel} 與全公司${metricName}趨勢`,
-      ...yRange,
-    });
-
-    const gaps = storePoints.length - storeUsable.length;
-    const notes = [];
-    if (!storeUsable.length) {
-      notes.push('此店在所選期間沒有有效佔比，圖中只顯示全公司加權平均。');
-    } else if (gaps) {
-      notes.push(`此店有 ${gaps} 期店舖存貨值為 0（除零），該期斷線，不會當成 0%。`);
-    }
-    if (yRange.yMin > 0) {
-      notes.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
-    }
-    notes.push('點或懸停圖表可看該期數值；虛線為全公司加權平均，不屬於任何一期。');
-    if (chartNote) chartNote.textContent = notes.join(' ');
-    updateChartExportState();
-  }
-
-  /* ==================== No. of RF SKU Dashboard ==================== */
-
-  function renderRfKpi(data, series) {
-    const wrap = $('stk_rf_kpi');
-    const note = $('stk_rf_note');
-    if (!wrap) return;
-    if (!series.length) {
-      wrap.innerHTML = '<div class="stk-kpi stk-kpi--wide"><div class="stk-kpi-value">—</div><div class="stk-kpi-label">尚未有 RF SKU 資料</div><div class="stk-kpi-sub">上載含 No. of RF SKU 欄的 I14「By Shop」報表後自動顯示。</div></div>';
-      if (note) note.textContent = '走勢期間與上方佔比趨勢同步';
-      return;
-    }
-
-    const last = series[series.length - 1];
-    const prev = series.length > 1 ? series[series.length - 2] : null;
-    const kpi = (data && data.kpi) || {};
-    const total = firstNum([kpi.total_rf_sku, last.total_rf_sku]);
-    const prevTotal = prev ? firstNum([prev.total_rf_sku]) : null;
-    const delta = firstNum([kpi.rf_sku_delta, last.rf_sku_delta])
-      ?? (total !== null && prevTotal !== null ? total - prevTotal : null);
-    const stores = firstNum([kpi.store_count, last.store_count]);
-    const rfStores = firstNum([kpi.rf_store_count, last.rf_store_count]) ?? 0;
-    const missing = stores === null ? 0 : Math.max(0, stores - rfStores);
-    const reportDate = String(kpi.report_date || last.report_date || '').slice(0, 10);
-
-    // 不良存貨 SKU 佔店內貨品比率（加權小數）；分母 No. of SKU Carry = RF + ND with Stock
-    const ovsRatio = firstNum([kpi.ovs_carry_ratio, last.ovs_carry_ratio]);
-    const prevOvsRatio = prev ? firstNum([prev.ovs_carry_ratio]) : null;
-    const ovsWow = firstNum([kpi.ovs_carry_ratio_wow_delta_pt])
-      ?? (ovsRatio !== null && prevOvsRatio !== null ? (ovsRatio - prevOvsRatio) * 100 : null);
-
-    wrap.innerHTML = [
-      kpiCard('最新 RF SKU 合計', fmtInt(total), total === null ? '沒有有效 RF 資料' : `報表日期 ${esc(reportDate || '—')}`),
-      kpiCard('RF SKU 較上期', delta === null ? '—' : fmtSignedInt(delta),
-        !prev ? '需要至少 2 期資料' : (prevTotal === null ? '上期沒有有效 RF 資料' : `上期合計 ${fmtInt(prevTotal)}`)),
-      kpiCard('RF 資料覆蓋', stores === null ? '—' : `${fmtInt(rfStores)} / ${fmtInt(stores)} 店`,
-        missing > 0 ? `${fmtInt(missing)} 店缺值，未當作 0` : '全部店舖有有效 RF 數字'),
-      kpiCard('不良存貨 SKU 佔店內貨品比率', fmtRatio(ovsRatio),
-        ovsRatio === null
-          ? '沒有有效 SKU Carry 或不良存貨 SKU 數據'
-          : (ovsWow === null
-            ? (prev ? '上期沒有有效數據' : '只有 1 期資料')
-            : (prevOvsRatio === null ? '' : `上期 ${fmtRatio(prevOvsRatio)}`)),
-        '',
-        ovsRatio !== null && ovsWow !== null ? deltaNote(ovsWow, '較上期') : ''),
-    ].join('');
-    if (note) note.textContent = `最新 ${reportDate || '—'}｜走勢期間與上方佔比趨勢同步`;
-  }
-
-  /**
-   * 圖頂「店舖數」標籤：期數少（≤14）每期都標；
-   * 期數多（12 個月約 52 期）時只在店數有變動的期標示，否則圖頂會排出一整行重複數字。
-   * 未標的點仍然帶值（show:false），tooltip 照樣查得到該期店數。
-   * 店數取全店 store_count（與上方佔比趨勢圖頂口徑一致）；部分期缺 RF 資料另有 chart note 提示。
-   */
-  function rfShopTopPoints(rows) {
-    const pts = rows.map((row) => ({ date: row.report_date, value: num(row.store_count), show: true }));
-    if (pts.length <= 14) return pts;
-    let prev = null;
-    let seen = false;
-    pts.forEach((p, i) => {
-      if (p.value === null) { p.show = false; return; }
-      p.show = i === pts.length - 1 || !seen || p.value !== prev;
-      seen = true;
-      prev = p.value;
-    });
-    return pts;
-  }
-
-  /**
-   * RF 走勢圖有兩個口徑（rfMetric）：
-   *   count = 全公司 RF SKU 合計（絕對數，答「規模幾大」）
-   *   ratio = 不良存貨 SKU 佔店內貨品比率（加權，答「滯銷佔幾多」；只有實際清貨先會改善）
-   */
-  function renderRfChart(series) {
-    if (rfStoreSite && rfStoreView) {
-      renderRfStoreChart(series);
-      return;
-    }
-    const el = $('stk_rf_chart');
-    const legend = $('stk_rf_legend');
-    const chartNote = $('stk_rf_chart_note');
-    if (!el) return;
-    if (chartNote) chartNote.textContent = '';
-
-    const isRatio = rfMetric === 'ratio';
-    const pick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.total_rf_sku));
-    const emptyLabel = isRatio ? '不良存貨 SKU 佔店內貨品比率' : 'RF SKU 合計';
-    const formatValue = isRatio ? fmtRatio : fmtInt;
-
-    const allDates = series
-      .map((row) => String(row.report_date || '').slice(0, 10))
-      .filter(Boolean)
-      .sort();
-    const latestDate = allDates.length ? allDates[allDates.length - 1] : '';
-    const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
-    const visible = cutoff
-      ? series.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
-      : series;
-    const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
-    const chartApi = globalThis.ChartLite;
-    // 月結前同月週更不標數值（圓點／tooltip 照舊），避免 52 期密週標籤塞爆；同 OM 圖做法
-    const showLabel = chartApi?.weeklyLabelVisibility?.(visible) || (() => true);
-    const points = visible.map((row) => ({ date: row.report_date, value: pick(row), showLabel: showLabel(row) }));
-    const hasYearPart = !!yearCutoff
-      && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
-    const usable = points.filter((point) => point.value !== null);
-
-    if (!usable.length) {
-      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
-      if (legend) legend.innerHTML = '';
-      el.innerHTML = '<div class="ct-empty">' + (visible.length
-        ? (isRatio
-          ? '所選期間沒有有效比率數據（需要同時有不良存貨 SKU 數與有效 No. of SKU Carry）；空白或無效值不會當作 0。'
-          : '所選期間沒有有效 No. of RF SKU 資料；空白或無效值不會當作 0。')
-        : '尚未上載任何存貨報表，RF SKU 走勢會在第一次上載後出現。') + '</div>';
-      return;
-    }
-
-    if (usable.length === 1) {
-      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
-      if (legend) legend.innerHTML = `<span class="stk-legend-item"><i style="background:${COLOR_RF}"></i>${emptyLabel}</span>`;
-      el.innerHTML = `<div class="ct-empty">目前只有 1 期有效資料（${esc(String(usable[0].date).slice(0, 10))} ${esc(formatValue(usable[0].value))}），上載下一期後會顯示走勢。</div>`;
-      return;
-    }
-
-    if (legend) {
-      legend.innerHTML = `<span class="stk-legend-item"><i style="background:${COLOR_RF}"></i>${hasYearPart ? `最近 12 個月（${emptyLabel}）` : emptyLabel}</span>`
-        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${COLOR_RF_BEFORE}"></i>12 個月前（去年）</span>` : '')
-        // 圖頂那行黑字不是線，但同樣要講清楚係乜
-        + '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>';
-    }
-    if (!chartApi) {
-      el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
-      return;
-    }
-
-    chartApi.renderLine(el, {
-      series: [{
-        key: isRatio ? 'ovs_carry_ratio' : 'rf_sku',
-        label: emptyLabel,
-        color: COLOR_RF,
-        splitDate: hasYearPart ? yearCutoff : '',
-        colorBefore: COLOR_RF_BEFORE,
-        points,
-      }],
-      height: 260,
-      emptyText: isRatio ? '暫無比率數據' : '暫無 RF SKU 數據',
-      yFormat: (value) => (isRatio ? `${(Number(value) * 100).toFixed(1)}%` : fmtInt(value)),
-      tipFormat: (value) => formatValue(value),
-      // 每個數據點都標示實際數值；期數太密時 ChartLite 會自動隔開（最新一期一定標）
-      valueLabels: true,
-      labelSpacing: isRatio ? 44 : 52,
-      labelFormat: (value) => formatValue(value),
-      // 圖頂一行黑色數字＝該期店數：睇得出升跌係「真係多咗／少咗死貨」還是「多咗／少咗店報數」
-      topLabels: {
-        label: '店舖數',
-        color: '#1f2937',
-        fontSize: 10,
-        spacing: 30,
-        format: (v) => fmtInt(v),
-        points: rfShopTopPoints(visible),
-      },
-      ariaLabel: isRatio
-        ? `全公司不良存貨 SKU 佔店內貨品比率趨勢，共 ${usable.length} 期，最新 ${fmtRatio(usable[usable.length - 1].value)}`
-        : `全公司 RF SKU 合計趨勢，共 ${usable.length} 期，最新 ${fmtInt(usable[usable.length - 1].value)}`,
-    });
-
-    const gaps = points.length - usable.length;
-    const notes = [isRatio
-      ? '點或懸停圖表可看該期比率；分子 = No. of Overstock SKU (P90D 0 Sales) 合計（含 ND 貨），分母 = No. of SKU Carry 合計（= RF SKU + ND with Stock）。RF 轉 ND 而貨未清走時比率不變。'
-      : '點或懸停圖表可看該期的全公司 RF SKU 合計。'];
-    if (gaps) notes.push(`有 ${gaps} 期完全沒有有效數據，該期缺值斷線，不會當成 0。`);
-    notes.push('點上數字為該期實際值，圖頂黑色數字為該期店數；期數太密時標籤會自動隔開（最新一期必顯示），懸停可看該期店數。');
-    if (visible.some((row) => pick(row) !== null && row.report_kind === 'weekly' && !showLabel(row))) {
-      notes.push('同一月份已有月結時，月結前的週更點不標數值（hover 仍可查看），月結點照常標示。');
-    }
-    if (!isRatio) {
-      const partialPeriods = visible.filter((row) => {
-        const stores = num(row.store_count) ?? 0;
-        const rfStores = num(row.rf_store_count) ?? 0;
-        return stores > rfStores;
-      }).length;
-      if (partialPeriods) notes.push(`有 ${partialPeriods} 期部分店舖缺少 RF 資料，合計只包括有效值；請同時查看資料覆蓋店數。`);
-    }
-    if (chartNote) chartNote.textContent = notes.join(' ');
-    updateRfExportState();
-  }
-
-  /** 自選店舖的 RF 走勢：實線所選店、灰色虛線全公司（ratio 同軸；count 雙軸因量級差 100 倍） */
-  function renderRfStoreChart(series) {
-    const el = $('stk_rf_chart');
-    const legend = $('stk_rf_legend');
-    const chartNote = $('stk_rf_chart_note');
-    if (!el) return;
-    setResult('stk_rf_error', 'info', '');
-    if (chartNote) chartNote.textContent = '';
-
-    const isRatio = rfMetric === 'ratio';
-    const emptyLabel = isRatio ? '不良存貨 SKU 佔店內貨品比率' : 'RF SKU 合計';
-    const formatValue = isRatio ? fmtRatio : fmtInt;
-    const store = rfStoreView;
-    const storeRows = store && Array.isArray(store.series) ? store.series : [];
-    const companyRows = store && Array.isArray(store.company_series) && store.company_series.length
-      ? store.company_series
-      : (Array.isArray(series) ? series : []);
-
-    const allDates = [...storeRows, ...companyRows]
-      .map((row) => String(row.report_date || '').slice(0, 10))
-      .filter(Boolean)
-      .sort();
-    const latestDate = allDates.length ? allDates[allDates.length - 1] : '';
-    const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
-    const visibleStore = cutoff
-      ? storeRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
-      : storeRows;
-    const visibleCompany = cutoff
-      ? companyRows.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
-      : companyRows;
-
-    const storePick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.rf_sku_count));
-    const companyPick = (row) => (isRatio ? num(row.ovs_carry_ratio) : num(row.total_rf_sku));
-    const chartApi = globalThis.ChartLite;
-    // 月結前同月週更不標數值（圓點／tooltip 照舊）：月結日期由店舖列提供（同批次），公司對照線共用同一規則
     const showLabel = chartApi?.weeklyLabelVisibility?.([...visibleStore, ...visibleCompany]) || (() => true);
-    const storePoints = visibleStore.map((row) => ({ date: row.report_date, value: storePick(row), showLabel: showLabel(row) }));
-    const companyPoints = visibleCompany.map((row) => ({ date: row.report_date, value: companyPick(row), showLabel: showLabel(row) }));
+    const storePoints = (def.key === 'd_item' ? visibleStore.filter((row) => num(row.d_item_ratio) !== null) : visibleStore)
+      .map((row) => ({
+        date: row.report_date,
+        value: def.storePick(row),
+        ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+      }));
+    const companyPoints = (def.key === 'd_item' ? visibleCompany.filter((row) => num(row.d_item_ratio) !== null) : visibleCompany)
+      .map((row) => ({
+        date: row.report_date,
+        value: def.companyPick(row),
+        ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+      }));
     const storeUsable = storePoints.filter((point) => point.value !== null);
     const companyUsable = companyPoints.filter((point) => point.value !== null);
+    const yRange = isRatio ? trendYRange([...storeUsable, ...companyUsable].map((point) => point.value)) : {};
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
     const hasYearPart = !!yearCutoff
       && storePoints.some((point) => String(point.date || '').slice(0, 10) < yearCutoff);
-    const storeLabel = rfStoreLabel(rfStoreSite) || rfStoreSite || '所選店舖';
-    const companyLabel = isRatio ? '全公司（加權）' : '全公司合計';
+    const storeLabel = chartStoreLabel(chartStoreSite) || chartStoreSite || '所選店舖';
+    const companyLabel = isRatio ? '全公司平均（加權）' : '全公司合計';
 
     if (!storeUsable.length && !companyUsable.length) {
       if (chartApi) chartApi.clear(el); else el.innerHTML = '';
       if (legend) legend.innerHTML = '';
-      el.innerHTML = `<div class="ct-empty">${esc(storeLabel)} 在所選期間沒有有效數據。${companyUsable.length ? '圖中只顯示全公司對照線。' : ''}</div>`;
-      updateRfExportState();
+      el.innerHTML = `<div class="ct-empty">${def.key === 'd_item'
+        ? '所選期間尚未上載 D item Value 報表。'
+        : `${esc(chartStoreSite)} 在所選期間沒有${def.name}數據。`}</div>`;
+      updateChartExportState();
       return;
     }
 
     if (legend) {
       const parts = [];
       if (storeUsable.length) {
-        parts.push(`<span class="stk-legend-item"><i style="background:${COLOR_RF}"></i>${esc(storeLabel)}（${esc(emptyLabel)}）</span>`);
+        parts.push(`<span class="stk-legend-item"><i style="background:${def.color}"></i>${esc(storeLabel)}</span>`);
       }
       if (hasYearPart && storeUsable.length) {
-        parts.push(`<span class="stk-legend-item"><i style="background:${COLOR_RF_BEFORE}"></i>12 個月前（去年）</span>`);
+        parts.push(`<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>`);
       }
       if (companyUsable.length) {
         parts.push(`<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>${esc(companyLabel)}</span>`);
@@ -2198,18 +1996,18 @@
 
     if (!chartApi) {
       el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
-      updateRfExportState();
+      updateChartExportState();
       return;
     }
 
     const chartSeries = [];
     if (storeUsable.length) {
       chartSeries.push({
-        key: isRatio ? 'ovs_carry_ratio' : 'rf_sku',
+        key: 'store',
         label: storeLabel,
-        color: COLOR_RF,
+        color: def.color,
         splitDate: hasYearPart ? yearCutoff : '',
-        colorBefore: COLOR_RF_BEFORE,
+        colorBefore: def.beforeColor,
         points: storePoints,
       });
     }
@@ -2219,113 +2017,506 @@
         label: companyLabel,
         color: COLOR_REF,
         dashed: true,
-        // count 兩邊量級差 ~100 倍，要雙軸；ratio 同係 %，共用一軸直接比
-        ...(isRatio ? {} : { axis: 'right' }),
+        ...(!isRatio ? { axis: 'right' } : {}),
         points: companyPoints,
       });
     }
 
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: 260,
-      emptyText: isRatio ? '暫無比率數據' : '暫無 RF SKU 數據',
-      yFormat: (value) => (isRatio ? `${(Number(value) * 100).toFixed(1)}%` : fmtInt(value)),
-      tipFormat: (value) => formatValue(value),
-      // 只標所選店舖的實際值；全公司對照線只在 tooltip 顯示，避免兩條線互相遮
-      valueLabels: true,
-      labelSeries: [0],
-      labelSpacing: isRatio ? 44 : 52,
-      labelFormat: (value) => formatValue(value),
-      // count 雙軸：左右刻度染對應線色
-      ...(isRatio ? {} : { y2Format: (v) => fmtInt(v), yColor: COLOR_RF, y2Color: COLOR_REF }),
-      ariaLabel: `${storeLabel} 與全公司${isRatio ? '不良存貨 SKU 佔店內貨品比率' : 'RF SKU 合計'}趨勢${isRatio ? '' : '（雙軸）'}，共 ${storeUsable.length} 期本店，最新 ${storeUsable.length ? formatValue(storeUsable[storeUsable.length - 1].value) : '無有效數據'}`,
+      height: def.showShopTop ? 250 : 230,
+      emptyText: `暫無${def.name}數據`,
+      yFormat: (v) => (isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
+      tipFormat: (v) => formatVal(v),
+      ...(def.showShopTop ? {
+        valueLabels: true,
+        labelSeries: [0],
+        labelSpacing: isRatio ? 44 : 52,
+        labelFormat: (v) => formatVal(v),
+      } : {}),
+      ...(!isRatio ? { y2Format: (v) => fmtInt(v), yColor: def.color, y2Color: COLOR_REF } : {}),
+      ariaLabel: `${storeLabel} 與全公司${def.name}趨勢`,
+      ...yRange,
     });
 
     const gaps = storePoints.length - storeUsable.length;
-    const notes = [isRatio
-      ? '實線為所選店舖，灰色虛線為全公司加權平均。'
-      : '實線為所選店舖，灰色虛線為全公司合計。'];
-    if (!storeUsable.length) notes.push('此店在所選期間沒有有效數據，圖中只顯示全公司對照線。');
-    else if (gaps) notes.push(`此店有 ${gaps} 期缺值，該期斷線，不會當成 0。`);
-    if (!isRatio) notes.push('左軸＝所選店舖、右軸＝全公司合計；兩軸各自縮放，只宜比較走向，線高低不可直接比。');
-    notes.push('點上數字為所選店舖該期實際值；單店口徑不顯示圖頂店數，懸停可看全公司對照數值。');
-    if (visibleStore.some((row) => storePick(row) !== null && row.report_kind === 'weekly' && !showLabel(row))) {
-      notes.push('同一月份已有月結時，月結前的週更點不標數值（hover 仍可查看），月結點照常標示。');
+    const notes = [];
+    if (!storeUsable.length) {
+      notes.push('此店在所選期間沒有有效數據，圖中只顯示全公司對照線。');
+    } else if (gaps) {
+      notes.push(`此店有 ${gaps} 期缺值（或存貨值為 0），該期斷線，不會當成 0。`);
     }
-    notes.push('匯出按鈕仍匯出全公司 Excel。');
-    if (chartNote) chartNote.textContent = notes.join(' ');
-    updateRfExportState();
-  }
-
-  function rfStoreLabel(site) {
-    const sel = $('stk_rf_store');
-    if (!sel || !site) return site;
-    const option = [...sel.options].find((opt) => opt.value === site);
-    return option ? option.textContent : site;
-  }
-
-  function updateRfExportState() {
-    const btn = $('btn_stk_rf_export');
-    if (!btn) return;
-    if (rfStoreSite) {
-      btn.textContent = '匯出全公司 Excel';
-      btn.title = '店舖走勢暫未支援匯出；此按鈕仍然匯出全公司 RF SKU 走勢與排名';
+    if (yRange.yMin > 0) {
+      notes.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
+    }
+    if (!isRatio) {
+      notes.push('左軸＝所選店舖、右軸＝全公司合計；兩軸各自縮放，只宜比較走向。');
     } else {
-      btn.textContent = '匯出 Excel';
-      btn.title = '匯出 RF SKU 走勢同兩張店舖排名（Excel）';
+      notes.push('點或懸停圖表可看該期數值；虛線為全公司加權平均。');
     }
+    if (chartNote) chartNote.textContent = notes.join(' ');
+    updateChartExportState();
   }
 
-  async function loadRfStoreOptions() {
-    const sel = $('stk_rf_store');
-    if (!sel || rfStoreOptionsLoaded) return;
-    rfStoreOptionsLoaded = true;
-    try {
-      const data = (await aFetch('/api/admin/stores')) || {};
-      const stores = (Array.isArray(data.stores) ? data.stores : [])
-        .filter((store) => store && store.site_code)
-        .slice()
-        .sort((a, b) => String(a.site_code).localeCompare(String(b.site_code)));
-      const current = sel.value;
-      sel.innerHTML = '<option value="">全公司</option>' + stores.map((store) => {
-        const label = `${store.site_code}${store.shop ? ` — ${store.shop}` : ''}`;
-        return `<option value="${escAttr(store.site_code)}">${esc(label)}</option>`;
-      }).join('');
-      sel.value = stores.some((store) => store.site_code === current) ? current : '';
-    } catch {
-      rfStoreOptionsLoaded = false;
-    }
+  /* ==================== S27 風格診斷圖：四象限氣泡圖 + 3 層存貨健康結構 ==================== */
+
+  let diagTipEl = null;
+
+  function ensureDiagTip() {
+    if (diagTipEl && document.body.contains(diagTipEl)) return diagTipEl;
+    const el = document.createElement('div');
+    el.className = 'stk-diag-tip';
+    el.hidden = true;
+    document.body.appendChild(el);
+    diagTipEl = el;
+    return el;
   }
 
-  async function loadRfStoreView(site) {
-    const next = String(site || '');
-    rfStoreSite = next;
-    rfStoreView = null;
-    const seq = ++rfStoreRequestSeq;
-    const note = $('stk_rf_chart_note');
-    if (!next) {
-      const series = normalizedSeries(summaryCache);
-      if (series.length) renderRfChart(series);
+  function showDiagTip(evt, html) {
+    const tip = ensureDiagTip();
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const pad = 14;
+    const rect = tip.getBoundingClientRect();
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    if (x + rect.width > window.innerWidth - 10) x = evt.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 10) y = evt.clientY - rect.height - pad;
+    tip.style.left = `${Math.max(8, x)}px`;
+    tip.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function hideDiagTip() {
+    if (diagTipEl) diagTipEl.hidden = true;
+  }
+
+  function fmtCompactMoney(value) {
+    const n = num(value);
+    if (n === null) return '—';
+    const abs = Math.abs(n);
+    if (abs >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+    if (abs >= 1e3) return `$${(n / 1e3).toFixed(0)}K`;
+    return `$${Math.round(n).toLocaleString('en-US')}`;
+  }
+
+  function syncBubbleOmOptions(rows) {
+    const sel = $('stk_bubble_om');
+    if (!sel) return;
+    const oms = [...new Set(rows.map((row) => String(row.om || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'en'));
+    if (!oms.includes(diagBubbleOm)) diagBubbleOm = '';
+    const signature = oms.join('\u0000');
+    if (sel.dataset.signature !== signature) {
+      sel.innerHTML = '<option value="">全部 OM</option>'
+        + oms.map((om) => `<option value="${escAttr(om)}">${esc(om)}</option>`).join('');
+      sel.dataset.signature = signature;
+    }
+    sel.value = diagBubbleOm;
+  }
+
+  async function jumpToStoreDetail(siteCode, reportDate) {
+    const date = String(reportDate || mtdWeekDate || '').slice(0, 10);
+    const site = String(siteCode || '');
+    if (!site) return;
+    if (date && date !== selectedWeek) {
+      selectedWeek = date;
+      await loadWeek(date);
+    }
+    openWeekDetail();
+    const q = $('stk_q');
+    if (q) q.value = site;
+    weekPage = 1;
+    renderWeekRows();
+    const label = $('stk_week_label');
+    if (label && label.scrollIntoView) label.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  const BUBBLE_NATURE_COLORS = {
+    local: { label: '民生區', color: '#0f5c9c' },
+    mix: { label: '混合區', color: '#d97706' },
+    tourist: { label: '遊客區', color: '#0f766e' },
+    other: { label: '其他', color: '#64748b' },
+  };
+
+  function bubbleNatureMeta(value) {
+    const key = natureGroupKey(value);
+    return BUBBLE_NATURE_COLORS[key] || BUBBLE_NATURE_COLORS.other;
+  }
+
+  /**
+   * S27 同款雙因子氣泡圖：X = Shop Turnday (90D COGS)，Y = 不良存貨佔比 %，氣泡大小 = 全店 SOH
+   */
+  function renderDiagBubble() {
+    const wrap = $('stk_bubble_wrap');
+    const legend = $('stk_bubble_legend');
+    if (!wrap) return;
+    const allRows = Array.isArray(mtdWeekRows) ? mtdWeekRows : [];
+    syncBubbleOmOptions(allRows);
+
+    if (!mtdWeekDate || !allRows.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">上載存貨報表後會顯示店舖存貨效率四象限氣泡圖。</div>';
+      if (legend) legend.innerHTML = '';
       return;
     }
-    if (note) note.textContent = '載入店舖走勢…';
-    try {
-      const data = (await aFetch(`/api/admin/stock/stores/${encodeURIComponent(next)}/summary`)) || {};
-      if (seq !== rfStoreRequestSeq || rfStoreSite !== next) return;
-      rfStoreView = data;
-      const series = normalizedSeries(summaryCache);
-      if (series.length) renderRfChart(series);
-    } catch (err) {
-      if (seq !== rfStoreRequestSeq || rfStoreSite !== next) return;
-      const series = normalizedSeries(summaryCache);
-      if (series.length) renderRfChart(series);
-      setResult('stk_rf_error', 'error', `未能載入 ${next} 的走勢：${err.message}`);
+
+    const scoped = diagBubbleOm
+      ? allRows.filter((row) => String(row.om || '').trim() === diagBubbleOm)
+      : allRows;
+
+    const items = scoped
+      .map((row) => {
+        const soh = num(row.shop_stock_value);
+        const ratio = num(row.ratio);
+        const turnday = num(row.shop_turnday);
+        const dailyCogs = num(row.p90d_daily_cogs);
+        if (soh === null || soh <= 0 || ratio === null || turnday === null || turnday <= 0) return null;
+        return {
+          site: String(row.site_code || ''),
+          shop: shopLabel(row),
+          om: String(row.om || '').trim() || '未設定 OM',
+          natureKey: natureGroupKey(row.shop_nature),
+          natureMeta: bubbleNatureMeta(row.shop_nature),
+          soh,
+          excess0: num(row.deadstock_value) ?? 0,
+          excessOver2: num(row.excess_value_over2) ?? 0,
+          ratioPct: ratio * 100,
+          turnday,
+          dailyCogs: dailyCogs !== null && dailyCogs > 0 ? dailyCogs : soh / turnday,
+          isNew: Boolean(row.is_new),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.soh - a.soh);
+
+    if (!items.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">此期或所選 OM 暫無有效的 Shop Turnday 與不良存貨佔比數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
     }
+
+    // 全公司（或該 OM 範圍）加權基準線
+    const totalSoh = items.reduce((s, d) => s + d.soh, 0);
+    const totalExcess0 = items.reduce((s, d) => s + d.excess0, 0);
+    const totalDailyCogs = items.reduce((s, d) => s + d.dailyCogs, 0);
+    const benchRatioPct = totalSoh > 0 ? (totalExcess0 / totalSoh) * 100 : 10;
+    const benchTurnday = totalDailyCogs > 0 ? totalSoh / totalDailyCogs : 90;
+
+    // 離群保護：若極端店舖 Turnday 超過 P95 × 2.2，截斷 X 軸避免正常店全被擠在最左邊
+    const sortedTd = items.map((d) => d.turnday).sort((a, b) => a - b);
+    const p95Td = sortedTd[Math.min(sortedTd.length - 1, Math.floor(sortedTd.length * 0.95))];
+    const maxTdRaw = sortedTd[sortedTd.length - 1];
+    const xMaxRaw = maxTdRaw > p95Td * 2.2 ? Math.max(p95Td * 1.25, benchTurnday * 1.4) : maxTdRaw * 1.1;
+    const xMax = Math.max(60, Math.ceil(xMaxRaw / 20) * 20);
+    const xMin = 0;
+
+    const sortedR = items.map((d) => d.ratioPct).sort((a, b) => a - b);
+    const p95R = sortedR[Math.min(sortedR.length - 1, Math.floor(sortedR.length * 0.95))];
+    const maxRRaw = sortedR[sortedR.length - 1];
+    const yMaxRaw = maxRRaw > p95R * 2.2 ? Math.max(p95R * 1.25, benchRatioPct * 1.5) : maxRRaw * 1.15;
+    const yMax = Math.max(12, Math.ceil(yMaxRaw / 5) * 5);
+    const yMin = 0;
+
+    const W = 560;
+    const H = 310;
+    const padL = 46;
+    const padR = 20;
+    const padT = 18;
+    const padB = 42;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const sx = (v) => padL + (Math.min(xMax, Math.max(xMin, v)) - xMin) / (xMax - xMin) * plotW;
+    const sy = (v) => padT + plotH - (Math.min(yMax, Math.max(yMin, v)) - yMin) / (yMax - yMin) * plotH;
+    const maxSoh = Math.max(1, ...items.map((d) => d.soh));
+    const sr = (v) => 5.5 + Math.sqrt(v / maxSoh) * 14.5;
+
+    const bx = sx(benchTurnday);
+    const by = sy(benchRatioPct);
+
+    let svg = `<svg class="stk-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="店舖存貨效率四象限氣泡圖">`;
+
+    // 右上高風險象限淡淡底色
+    svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
+    // 左下健康象限淡淡底色
+    svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
+
+    // 網格線
+    for (let i = 0; i <= 4; i += 1) {
+      const yv = yMin + ((yMax - yMin) * i) / 4;
+      const y = sy(yv);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10.5">${yv.toFixed(0)}%</text>`;
+    }
+    for (let i = 0; i <= 5; i += 1) {
+      const xv = xMin + ((xMax - xMin) * i) / 5;
+      const x = sx(xv);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#64748b" font-size="10.5">${Math.round(xv)}日</text>`;
+    }
+
+    // 十字加權基準線
+    svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<line x1="${padL}" y1="${by.toFixed(1)}" x2="${W - padR}" y2="${by.toFixed(1)}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<text x="${Math.min(W - padR - 4, bx + 4).toFixed(1)}" y="${padT + 11}" fill="#334155" font-size="10" font-weight="600">基準 ${Math.round(benchTurnday)}日</text>`;
+    svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 22, by - 4).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="600">基準 ${benchRatioPct.toFixed(1)}%</text>`;
+
+    // 四象限角標
+    svg += `<text x="${W - padR - 6}" y="${padT + 24}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.85">慢周轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 12}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.85">快周轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.85">慢周轉＋低死貨（過量備貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.85">健康標杆區</text>`;
+
+    // 挑出最值得標註店號的焦點店（右上高危 Top 5 + 全店最大資金 Top 3，避免標籤重疊）
+    const labeledSites = new Set();
+    items
+      .filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct)
+      .sort((a, b) => (b.excess0 - a.excess0))
+      .slice(0, 5)
+      .forEach((d) => labeledSites.add(d.site));
+    items.slice(0, 3).forEach((d) => labeledSites.add(d.site));
+
+    // 氣泡（大圓先畫，小圓在上方便點選）
+    items.forEach((d, idx) => {
+      const cx = sx(d.turnday);
+      const cy = sy(d.ratioPct);
+      const r = sr(d.soh);
+      const clamped = d.turnday > xMax || d.ratioPct > yMax;
+      const color = d.natureMeta.color;
+      svg += `<g class="stk-diag-hit" data-stk-bubble-idx="${idx}">`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="0.24" stroke="${color}" stroke-width="${clamped ? '2' : '1.6'}"${clamped ? ' stroke-dasharray="3,2"' : ''} />`;
+      if (labeledSites.has(d.site)) {
+        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, cy - r - 3).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="600">${esc(d.site)}</text>`;
+      }
+      svg += '</g>';
+    });
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，周轉天數 · 愈左愈快)</text>`;
+    svg += `<text x="12" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 12 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      const highRiskCount = items.filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct).length;
+      legend.innerHTML = ['local', 'mix', 'tourist'].map((k) => {
+        const m = BUBBLE_NATURE_COLORS[k];
+        return `<span class="stk-legend-item"><i style="background:${m.color}"></i>${m.label}</span>`;
+      }).join('')
+        + `<span class="stk-legend-item stk-legend-note">${items.length} 店 · 右上高危區 ${highRiskCount} 店</span>`;
+    }
+
+    wrap.querySelectorAll('[data-stk-bubble-idx]').forEach((el) => {
+      const d = items[Number(el.dataset.stkBubbleIdx)];
+      el.addEventListener('mousemove', (e) => {
+        const clampedNote = (d.turnday > xMax || d.ratioPct > yMax) ? ' <span style="color:#f59e0b">（離群截斷）</span>' : '';
+        showDiagTip(
+          e,
+          `<div class="stk-tip-title">${esc(d.site)} ${esc(d.shop)}${clampedNote}</div>`
+            + `<div>OM：${esc(d.om)} · ${esc(d.natureMeta.label)}</div>`
+            + `<div>周轉天數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
+            + `<div>不良存貨佔比（0銷售）：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtCompactMoney(d.excess0)}）</div>`
+            + `<div>過量慢銷（&gt;2×月銷）：<strong>${fmtCompactMoney(d.excessOver2)}</strong></div>`
+            + `<div>全店存貨值（SOH）：<strong>${fmtCompactMoney(d.soh)}</strong></div>`
+            + '<div class="stk-tip-hint">點擊查看該店明細 →</div>',
+        );
+      });
+      el.addEventListener('mouseleave', hideDiagTip);
+      el.addEventListener('click', () => {
+        hideDiagTip();
+        void jumpToStoreDetail(d.site, mtdWeekDate);
+      });
+    });
   }
 
-  function renderRfDashboard(data, series) {
-    renderRfKpi(data, series);
-    renderRfChart(series);
+  /**
+   * S27 同款 3 層存貨健康結構堆疊圖：健康存貨 / 過量慢銷 (>2×月銷) / 90日0銷售
+   */
+  function renderDiagHealth() {
+    const wrap = $('stk_health_wrap');
+    const legend = $('stk_health_legend');
+    if (!wrap) return;
+    const allRows = Array.isArray(mtdWeekRows) ? mtdWeekRows : [];
+
+    if (!mtdWeekDate || !allRows.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">上載存貨報表後會顯示存貨 3 層健康結構堆疊圖。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const buildEntry = (key, label, actionType, actionValue) => ({
+      key,
+      label,
+      actionType,
+      actionValue,
+      stores: 0,
+      total: 0,
+      healthy: 0,
+      over2: 0,
+      zero: 0,
+    });
+
+    const addRow = (entry, row) => {
+      const soh = num(row.shop_stock_value);
+      if (soh === null || soh <= 0) return;
+      const zero = Math.max(0, num(row.deadstock_value) ?? 0);
+      const over2 = Math.max(0, num(row.excess_value_over2) ?? 0);
+      const healthy = Math.max(0, soh - zero - over2);
+      const denom = Math.max(soh, zero + over2);
+      entry.stores += 1;
+      entry.total += denom;
+      entry.healthy += healthy;
+      entry.over2 += over2;
+      entry.zero += zero;
+    };
+
+    let entries = [];
+    if (diagHealthDim === 'nature') {
+      const map = new Map();
+      const labels = { local: '民生區', mix: '混合區', tourist: '遊客區' };
+      for (const row of allRows) {
+        const key = natureGroupKey(row.shop_nature);
+        const label = labels[key] || (key === 'unassigned' ? '未填分區' : String(row.shop_nature || '').trim());
+        if (!map.has(key)) map.set(key, buildEntry(key, label, 'nature', labels[key] ? key : ''));
+        addRow(map.get(key), row);
+      }
+      entries = [...map.values()].filter((e) => e.total > 0);
+    } else if (diagHealthDim === 'store') {
+      entries = allRows
+        .map((row) => {
+          const entry = buildEntry(
+            String(row.site_code || ''),
+            `${row.site_code || ''} ${shortShop(shopLabel(row))}`.trim(),
+            'store',
+            String(row.site_code || ''),
+          );
+          addRow(entry, row);
+          return entry;
+        })
+        .filter((e) => e.total > 0);
+    } else {
+      const map = new Map();
+      for (const row of allRows) {
+        const om = String(row.om || '').trim();
+        const key = om || '\u0000unassigned';
+        if (!map.has(key)) map.set(key, buildEntry(key, om || '未設定 OM', 'om', om));
+        addRow(map.get(key), row);
+      }
+      entries = [...map.values()].filter((e) => e.total > 0);
+    }
+
+    const isPct = diagHealthMode === 'pct';
+    entries.sort((a, b) => {
+      if (isPct) {
+        const pa = a.total > 0 ? (a.over2 + a.zero) / a.total : 0;
+        const pb = b.total > 0 ? (b.over2 + b.zero) / b.total : 0;
+        return pb - pa || b.total - a.total;
+      }
+      if (diagHealthDim === 'store') {
+        return (b.over2 + b.zero) - (a.over2 + a.zero) || b.total - a.total;
+      }
+      return b.total - a.total;
+    });
+    if (diagHealthDim === 'store') entries = entries.slice(0, 12);
+
+    if (!entries.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">此期暫無有效存貨結構數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const W = 560;
+    const rowH = 28;
+    const padL = diagHealthDim === 'store' ? 128 : 96;
+    const padR = 76;
+    const padT = 10;
+    const padB = 14;
+    const H = padT + entries.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const maxTot = Math.max(1, ...entries.map((r) => r.total));
+
+    const segDefs = [
+      { key: 'healthy', label: '健康存貨', color: '#1e8449' },
+      { key: 'over2', label: '過量慢銷 (>2×月銷)', color: '#d97706' },
+      { key: 'zero', label: '90日0銷售死貨', color: '#b42318' },
+    ];
+
+    let svg = `<svg class="stk-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="存貨 3 層健康結構堆疊圖">`;
+
+    entries.forEach((r, i) => {
+      const y = padT + i * rowH + 5;
+      const barH = 18;
+      const denom = isPct ? r.total : maxTot;
+      let x = padL;
+      const labelTxt = r.label.length > 15 ? `${r.label.slice(0, 15)}…` : r.label;
+      svg += `<g class="stk-diag-hit" data-stk-hl-idx="${i}">`;
+      svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11" font-weight="600">${esc(labelTxt)}</text>`;
+      segDefs.forEach((seg) => {
+        const val = r[seg.key] || 0;
+        if (val <= 0) return;
+        const w = (val / denom) * plotW;
+        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="${barH}" fill="${seg.color}" fill-opacity="0.86" />`;
+        x += w;
+      });
+      const warnPct = r.total > 0 ? (((r.over2 + r.zero) / r.total) * 100) : 0;
+      const endLbl = isPct ? `異常 ${warnPct.toFixed(1)}%` : fmtCompactMoney(r.total);
+      svg += `<text x="${(x + 6).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="10.5" font-weight="600">${esc(endLbl)}</text>`;
+      svg += '</g>';
+    });
+
+    svg += '</svg>';
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = segDefs
+        .map((s) => `<span class="stk-legend-item"><i style="background:${s.color}"></i>${s.label}</span>`)
+        .join('');
+    }
+
+    wrap.querySelectorAll('[data-stk-hl-idx]').forEach((el) => {
+      const r = entries[Number(el.dataset.stkHlIdx)];
+      const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');
+      const hint = r.actionType === 'store'
+        ? '點擊查看該店明細 →'
+        : r.actionType === 'om' && r.actionValue
+          ? '點擊查看該 OM 轄下店舖佔比 →'
+          : r.actionType === 'nature' && r.actionValue
+            ? '點擊查看該分區店舖佔比 →'
+            : '';
+      el.addEventListener('mousemove', (e) => {
+        showDiagTip(
+          e,
+          `<div class="stk-tip-title">${esc(r.label)}（${r.stores} 店 · 總存貨 ${fmtCompactMoney(r.total)}）</div>`
+            + `<div>🟢 健康存貨：<strong>${fmtCompactMoney(r.healthy)}</strong> (${pct(r.healthy)})</div>`
+            + `<div>🟠 過量慢銷 (&gt;2×月銷)：<strong>${fmtCompactMoney(r.over2)}</strong> (${pct(r.over2)})</div>`
+            + `<div>🔴 90日0銷售死貨：<strong>${fmtCompactMoney(r.zero)}</strong> (${pct(r.zero)})</div>`
+            + `<div>異常合計（過量＋0銷售）：<strong>${pct(r.over2 + r.zero)}</strong></div>`
+            + (hint ? `<div class="stk-tip-hint">${hint}</div>` : ''),
+        );
+      });
+      el.addEventListener('mouseleave', hideDiagTip);
+      el.addEventListener('click', () => {
+        hideDiagTip();
+        if (r.actionType === 'store') {
+          void jumpToStoreDetail(r.actionValue, mtdWeekDate);
+        } else if (r.actionType === 'om' && r.actionValue) {
+          shareOm = r.actionValue;
+          mtdView = 'share';
+          applyMtdView();
+          renderMtdShare();
+          $('stk_group_dashboard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (r.actionType === 'nature' && r.actionValue) {
+          shareNature = r.actionValue;
+          mtdView = 'share';
+          applyMtdView();
+          renderMtdShare();
+          $('stk_group_dashboard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  }
+
+  function renderDiagnostics() {
+    renderDiagBubble();
+    renderDiagHealth();
   }
 
   /* ==================== 匯出（PPT 用） ==================== */
@@ -2729,59 +2920,6 @@
    * 所以不需要最低分母門檻——HA43 這類 RF 極少的店在新分母下是正常數字。
    * 比率 ≥ OVS_CARRY_RATIO_ALERT 以紅色顯示；右側欄顯示分子÷分母原數，方便核對。
    */
-  function renderTop15OvsCarry(week) {
-    const wrap = $('stk_ovscarry_top15');
-    const label = $('stk_ovscarry_top15_label');
-    if (!wrap) return;
-    const newStoreRows = weekRows.filter((row) => row.new_reason === 'new_store');
-    const noPrevRows = weekRows.filter((row) => row.new_reason === 'no_prev_data');
-    const notes = [];
-    if (newStoreRows.length) notes.push(`${newStoreRows.length} 間新店（開業未滿 ${weekGraceDays} 天）`);
-    if (noPrevRows.length) notes.push(`${noPrevRows.length} 間上期無數據`);
-    const note = notes.length
-      ? excludedNote([
-        { rows: newStoreRows, label: '新店' },
-        { rows: noPrevRows, label: '上期無數據' },
-      ], notes)
-      : '';
-    const ranked = weekRows
-      .filter((row) => !row.is_new && num(row.ovs_carry_ratio) !== null)
-      .sort((a, b) => (num(b.ovs_carry_ratio) || 0) - (num(a.ovs_carry_ratio) || 0)
-        || String(a.site_code || '').localeCompare(String(b.site_code || '')))
-      .slice(0, 15);
-    if (label) {
-      label.textContent = ranked.length
-        ? `${String(week ?? selectedWeek ?? '').slice(0, 10)} · ${ranked.length} 店入榜`
-        : '—';
-    }
-    if (!ranked.length) {
-      wrap.innerHTML = `<div class="text-secondary small">${weekRows.length
-        ? '此期沒有可比較的店舖（全部為新店，或缺 SKU Carry／不良存貨 SKU 數據）。'
-        : '上載報表或選擇批次後會顯示排名。'}</div>${note}`;
-      return;
-    }
-    const max = num(ranked[0].ovs_carry_ratio) || 1;
-    wrap.innerHTML = ranked.map((row, index) => {
-      const ratio = num(row.ovs_carry_ratio) || 0;
-      const carry = num(row.sku_carry_count) ?? 0;
-      const ovs = num(row.sku_count_0sale) ?? 0;
-      const width = Math.max(2, Math.min(100, (ratio / max) * 100));
-      const om = String(row.om || '').trim();
-      const nature = String(row.shop_nature || '').trim();
-      const meta = [om ? `OM ${om}` : '', nature].filter(Boolean).join(' · ');
-      return `<button type="button" class="stk-bar-row" data-stk-site="${escAttr(row.site_code || '')}" title="按一下只看 ${escAttr(row.site_code || '')} 的明細">
-        <span class="stk-bar-rank">${index + 1}</span>
-        <span class="stk-bar-name">
-          <span class="stk-bar-title"><b>${esc(row.site_code || '')}</b><span class="stk-bar-shop">${esc(shortShop(shopLabel(row)))}</span></span>
-          ${meta ? `<span class="stk-bar-meta" title="${escAttr(natureTitle(nature))}">${esc(meta)}</span>` : ''}
-        </span>
-        <span class="stk-bar-track"><i style="width:${width.toFixed(1)}%;background:${ratio >= OVS_CARRY_RATIO_ALERT ? '#c0392b' : COLOR_MAIN}"></i></span>
-        <span class="stk-bar-value">${fmtRatio(ratio)}</span>
-        <span class="stk-bar-wow text-secondary" title="不良存貨 SKU ÷ SKU Carry（分母 = RF + ND with Stock）">${fmtInt(ovs)} / ${fmtInt(carry)}</span>
-      </button>`;
-    }).join('') + note;
-  }
-
   async function loadWeek(date) {
     const target = String(date || '').slice(0, 10);
     setResult('stk_week_error', 'info', '');
@@ -2789,7 +2927,6 @@
       weekRows = [];
       weekTotals = null;
       renderTop15Rf('');
-      renderTop15OvsCarry('');
       renderWeekRows();
       return;
     }
@@ -2806,7 +2943,6 @@
         label.textContent = `${selectedWeek} · ${storeCount} 店${ratio === null ? '' : ` · 合計佔比 ${fmtRatio(ratio)}`}`;
       }
       renderTop15Rf(selectedWeek);
-      renderTop15OvsCarry(selectedWeek);
       if (mtdPeriodInfo && selectedWeek === mtdPeriodInfo.date) {
         mtdWeekDate = selectedWeek;
         mtdWeekRows = weekRows;
@@ -2818,7 +2954,6 @@
       weekTotals = null;
       setResult('stk_week_error', 'error', `未能載入 ${target} 的明細：${err.message}`);
       renderTop15Rf(target);
-      renderTop15OvsCarry(target);
       renderWeekRows();
     }
   }
@@ -2904,11 +3039,10 @@
       });
     }
 
-    // 兩個 RF Top 15：按一下只看該店明細（明細表會自動展開）
-    ['stk_rf_top15', 'stk_ovscarry_top15'].forEach((id) => {
-      const ranking = $(id);
-      if (!ranking) return;
-      ranking.addEventListener('click', (e) => {
+    // Top 15 RF SKU：按一下只看該店明細（明細表會自動展開）
+    const rfTop15El = $('stk_rf_top15');
+    if (rfTop15El) {
+      rfTop15El.addEventListener('click', (e) => {
         const target = e.target instanceof Element ? e.target.closest('[data-stk-site]') : null;
         if (!target) return;
         openWeekDetail();
@@ -2917,7 +3051,7 @@
         weekPage = 1;
         renderWeekRows();
       });
-    });
+    }
 
     // MTD 排名：按一下切到該期並只看該店（排名期可能同目前明細期不同）
     // 排行榜與店舖佔比兩個視圖用同一組 data 屬性，行為一致
@@ -3028,13 +3162,14 @@
     const rfExportBtn = $('btn_stk_rf_export');
     if (rfExportBtn) rfExportBtn.addEventListener('click', downloadRfExport);
 
-    // 佔比趨勢：指標切換（不良存貨佔比 / D item 佔比）
+    // 核心指標趨勢：指標切換（不良存貨佔比 / 不良 SKU ÷ Carry / D item 佔比 / RF SKU 數）
     const trendMetricEl = $('stk_trend_metric');
     if (trendMetricEl) {
       trendMetricEl.addEventListener('click', (e) => {
         const btn = e.target instanceof Element ? e.target.closest('[data-stk-trend-metric]') : null;
         if (!btn) return;
-        const metric = btn.dataset.stkTrendMetric === 'd_item' ? 'd_item' : 'ratio';
+        const raw = btn.dataset.stkTrendMetric;
+        const metric = TREND_METRIC_DEFS[raw] ? raw : 'ratio';
         if (metric === trendMetric) return;
         trendMetric = metric;
         trendMetricEl.querySelectorAll('[data-stk-trend-metric]').forEach((b) => {
@@ -3047,7 +3182,7 @@
       });
     }
 
-    // 佔比趨勢：自選店舖（全公司 / 單店；單店仍以全公司加權線作對照）
+    // 核心指標趨勢：自選店舖（全公司 / 單店；單店仍以全公司對照線作參考）
     const chartStoreEl = $('stk_chart_store');
     if (chartStoreEl) {
       chartStoreEl.addEventListener('change', () => {
@@ -3055,15 +3190,53 @@
       });
     }
 
-    // RF 走勢：自選店舖（全公司 / 單店；單店仍以全公司作對照）
-    const rfStoreEl = $('stk_rf_store');
-    if (rfStoreEl) {
-      rfStoreEl.addEventListener('change', () => {
-        loadRfStoreView(rfStoreEl.value);
+    // 診斷圖 1：氣泡圖 OM 篩選
+    const bubbleOmEl = $('stk_bubble_om');
+    if (bubbleOmEl) {
+      bubbleOmEl.addEventListener('change', () => {
+        diagBubbleOm = String(bubbleOmEl.value || '');
+        renderDiagBubble();
       });
     }
 
-    // 佔比趨勢：放大波動（Y 軸改由數據最低點起）；偏好記住，下次開頁照用
+    // 診斷圖 2：存貨健康結構維度（按 OM / 按分區 / Top 12 異常店）
+    const healthDimEl = $('stk_health_dim');
+    if (healthDimEl) {
+      healthDimEl.addEventListener('click', (e) => {
+        const btn = e.target instanceof Element ? e.target.closest('[data-stk-health-dim]') : null;
+        if (!btn) return;
+        const raw = btn.dataset.stkHealthDim;
+        const next = ['om', 'nature', 'store'].includes(raw) ? raw : 'om';
+        if (next === diagHealthDim) return;
+        diagHealthDim = next;
+        healthDimEl.querySelectorAll('[data-stk-health-dim]').forEach((b) => {
+          const active = b.dataset.stkHealthDim === next;
+          b.setAttribute('aria-pressed', String(active));
+          b.classList.toggle('is-active', active);
+        });
+        renderDiagHealth();
+      });
+    }
+
+    // 診斷圖 2：存貨健康結構顯示模式（金額 $M / 佔比 %）
+    const healthModeEl = $('stk_health_mode');
+    if (healthModeEl) {
+      healthModeEl.addEventListener('click', (e) => {
+        const btn = e.target instanceof Element ? e.target.closest('[data-stk-health-mode]') : null;
+        if (!btn) return;
+        const next = btn.dataset.stkHealthMode === 'pct' ? 'pct' : 'amount';
+        if (next === diagHealthMode) return;
+        diagHealthMode = next;
+        healthModeEl.querySelectorAll('[data-stk-health-mode]').forEach((b) => {
+          const active = b.dataset.stkHealthMode === next;
+          b.setAttribute('aria-pressed', String(active));
+          b.classList.toggle('is-active', active);
+        });
+        renderDiagHealth();
+      });
+    }
+
+    // 核心指標趨勢：放大波動（Y 軸改由數據最低點起）；偏好記住，下次開頁照用
     const zoomBtn = $('btn_stk_zoom_y');
     if (zoomBtn) {
       zoomBtn.addEventListener('click', () => {
@@ -3077,7 +3250,7 @@
       });
     }
 
-    // 趨勢圖顯示期間（3 / 6 / 12 / 24 個月；只影響下方佔比趨勢與 RF 線圖，資料本身永久保留）
+    // 趨勢圖顯示期間（3 / 6 / 12 / 24 個月）
     const rangeEls = [$('stk_range')].filter(Boolean);
     if (rangeEls.length) {
       rangeEls.forEach((rangeEl) => {
@@ -3095,26 +3268,8 @@
           const series = normalizedSeries(summaryCache);
           if (series.length) {
             renderChart(summaryCache, series);
-            renderRfChart(series);
           }
         });
-      });
-    }
-
-    // RF 走勢圖口徑：RF SKU 數 / 不良存貨 SKU 佔店內貨品比率
-    const rfMetricEl = $('stk_rf_metric');
-    if (rfMetricEl) {
-      rfMetricEl.addEventListener('click', (e) => {
-        const btn = e.target instanceof Element ? e.target.closest('[data-stk-rf-metric]') : null;
-        if (!btn) return;
-        const metric = btn.dataset.stkRfMetric === 'ratio' ? 'ratio' : 'count';
-        if (metric === rfMetric) return;
-        rfMetric = metric;
-        rfMetricEl.querySelectorAll('[data-stk-rf-metric]').forEach((b) => {
-          b.setAttribute('aria-pressed', String(b.dataset.stkRfMetric === metric));
-        });
-        const series = normalizedSeries(summaryCache);
-        if (series.length) renderRfChart(series);
       });
     }
 

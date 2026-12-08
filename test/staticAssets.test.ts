@@ -94,16 +94,27 @@ describe('static asset freshness', () => {
     expect(res.text).toContain(`/portal/js/portal.js?v=${version}`);
   });
 
-  it('keeps the RF SKU dashboard wired into the admin stock page', () => {
+  it('unifies RF SKU into the main trend chart and adds S27-style diagnostic charts', () => {
     const html = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
     const script = readFileSync(path.join(root, 'public', 'js', 'admin-stock.js'), 'utf8');
     expect(html).toContain('id="panel-stock"');
-    expect(html).toContain('No. of RF SKU Dashboard');
-    expect(html).toContain('id="stk_rf_kpi"');
-    expect(html).toContain('id="stk_rf_chart"');
+    // 第一階段去重：已移除獨立 RF Dashboard 卡片與重複的 Top 15 不良÷SKU Carry
+    expect(html).not.toContain('id="stk_rf_dashboard"');
+    expect(html).not.toContain('id="stk_rf_chart"');
+    expect(html).not.toContain('id="stk_ovscarry_top15"');
+    // 核心趨勢圖合併 4 指標並保留 Top 15 RF SKU 摺疊明細
+    expect(html).toContain('data-stk-trend-metric="ratio"');
+    expect(html).toContain('data-stk-trend-metric="ovs_carry"');
+    expect(html).toContain('data-stk-trend-metric="d_item"');
+    expect(html).toContain('data-stk-trend-metric="rf_count"');
     expect(html).toContain('id="stk_rf_top15"');
     expect(html).toContain('>RF SKU</th>');
-    expect(script).toContain('renderRfDashboard');
+    // 第二階段：S27 風格雙欄診斷圖（四象限氣泡圖 + 3 層存貨健康結構堆疊圖）
+    expect(html).toContain('id="stk_diag_row"');
+    expect(html).toContain('id="stk_bubble_wrap"');
+    expect(html).toContain('id="stk_health_wrap"');
+    expect(script).toContain('renderDiagBubble');
+    expect(script).toContain('renderDiagHealth');
     expect(script).toContain('total_rf_sku');
     expect(script).toContain('rf_sku_delta');
   });
@@ -214,20 +225,23 @@ describe('static asset freshness', () => {
     const storeHtml = readFileSync(path.join(root, 'public', 'portal', 'zero-sales.html'), 'utf8');
     const storeScript = readFileSync(path.join(root, 'public', 'portal', 'js', 'dashboard.js'), 'utf8');
 
-    // 後台：店舖佔比棒圖、佔比趨勢線圖、RF SKU 走勢線圖
+    // 後台：店舖佔比棒圖、核心指標趨勢線圖、四象限氣泡圖、3 層健康結構圖
     expect(adminHtml).toContain('/js/chart-export.js');
     expect(adminHtml).toContain('/js/chart-zoom.js');
     expect(adminHtml).toContain('/css/chart-export.css');
     expect(adminHtml).toContain('id="stk_share_export"');
     expect(adminHtml).toContain('id="stk_trend_export"');
-    expect(adminHtml).toContain('id="stk_rf_chart_export"');
+    expect(adminHtml).toContain('id="stk_bubble_export"');
+    expect(adminHtml).toContain('id="stk_health_export"');
     expect(adminScript).toContain("cx.mount('stk_share_export'");
     expect(adminScript).toContain("cx.mount('stk_trend_export'");
-    expect(adminScript).toContain("cx.mount('stk_rf_chart_export'");
+    expect(adminScript).toContain("cx.mount('stk_bubble_export'");
+    expect(adminScript).toContain("cx.mount('stk_health_export'");
     expect(adminScript).toContain('dataTable: true');
     expect(adminScript).toContain("cz.mount('stk_share_export'");
     expect(adminScript).toContain("cz.mount('stk_trend_export'");
-    expect(adminScript).toContain("cz.mount('stk_rf_chart_export'");
+    expect(adminScript).toContain("cz.mount('stk_bubble_export'");
+    expect(adminScript).toContain("cz.mount('stk_health_export'");
 
     // OM：存貨走勢 + 管轄店舖排名
     expect(omHtml).toContain('/js/chart-export.js');

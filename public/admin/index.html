@@ -554,13 +554,14 @@
         <div class="card" id="stk_root">
           <div class="card-header">
             <h3 class="card-title">上載 I14「By Shop」報表</h3>
+            <span class="text-secondary small ms-2">按右側展開上載（90日0銷售 / D item Value）</span>
             <div class="card-actions">
-              <a href="#" class="btn-action" data-bs-toggle="collapse" data-bs-target="#stk-upload-collapse" aria-expanded="true" aria-label="摺疊上載">
+              <a href="#" class="btn-action" data-bs-toggle="collapse" data-bs-target="#stk-upload-collapse" aria-expanded="false" aria-label="展開或摺疊上載">
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><polyline points="6 9 12 15 18 9" /></svg>
               </a>
             </div>
           </div>
-          <div class="card-body collapse show" id="stk-upload-collapse">
+          <div class="card-body collapse" id="stk-upload-collapse">
             <p class="text-secondary small">每店不良存貨佔比 = Excess Stock Value (P90D 0 Sales) ÷ Shop Stock Value (CM)；<b>D item 佔比</b> = D item 報表的 Shop Stock Value (CM) ÷ 同日 90日0銷售報表的全店 Shop Stock Value (CM)。<b>同一報表日期＋同一類別再上載 = 直接取代該類別舊批次</b>（90日0銷售 與 D item Value 同日各自獨立存放，互不覆蓋）；第 1 欄為 <b>Total</b> 的全公司合計列會由伺服器自動剔除，不會計入任何 KPI、排名或趨勢。補錄舊月結時逐檔上載，每檔填實際日期。</p>
             <div class="d-flex gap-2 mb-2 flex-wrap align-items-end">
               <div><label class="form-label" for="stk_date">報表日期</label><input type="date" id="stk_date" class="form-control"></div>
@@ -577,14 +578,108 @@
 
         <div class="card mt-3">
           <div class="card-header">
-            <h3 class="card-title">最新一期 KPI</h3>
+            <h3 class="card-title">最新一期核心 KPI</h3>
             <span class="ms-auto text-secondary small" id="stk_kpi_note">—</span>
           </div>
           <div class="card-body">
-            <div class="stk-kpi-grid" id="stk_kpi">
+            <div class="stk-kpi-grid stk-kpi-grid--compact" id="stk_kpi">
               <div class="stk-kpi"><div class="stk-kpi-value">—</div><div class="stk-kpi-label">載入中…</div></div>
             </div>
             <div id="stk_kpi_error"></div>
+          </div>
+        </div>
+
+        <!-- ===== S27 風格診斷圖：四象限氣泡圖 + 3 層存貨健康結構堆疊圖 ===== -->
+        <div class="stk-diag-grid mt-3" id="stk_diag_row">
+          <div class="card" id="stk_diag_bubble_card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title mb-0">店舖存貨效率四象限氣泡圖</h3>
+                <div class="text-secondary small mt-1">X 軸：周轉天數（Turnday）× Y 軸：不良存貨佔比；氣泡大小＝全店存貨值</div>
+              </div>
+              <div class="card-actions d-flex align-items-center gap-2 flex-wrap">
+                <select id="stk_bubble_om" class="form-select form-select-sm" style="width:auto;min-width:110px" aria-label="以 OM 篩選氣泡圖">
+                  <option value="">全部 OM</option>
+                </select>
+                <span id="stk_bubble_export" class="chart-export-host"></span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="stk-diag-wrap" id="stk_bubble_wrap"><div class="text-secondary small">載入中…</div></div>
+              <div class="stk-legend mt-2" id="stk_bubble_legend"></div>
+              <div class="stk-diag-note mt-2" id="stk_bubble_note">
+                虛線為全公司加權基準。<strong>右上角</strong>為「慢周轉＋高死貨」優先清理店；<strong>右下角</strong>（慢周轉但死貨低）屬過量備貨；<strong>左上角</strong>（快周轉但死貨高）屬局部尾貨未清；<strong>左下角</strong>為健康標杆店。點擊氣泡可直接跳到該店明細。
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="stk_diag_health_card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title mb-0">存貨 3 層健康結構堆疊圖</h3>
+                <div class="text-secondary small mt-1">拆解健康存貨、過量慢銷（&gt;2×月銷）與 90 日 0 銷售死貨佔比</div>
+              </div>
+              <div class="card-actions d-flex align-items-center gap-2 flex-wrap">
+                <div class="seg-switch seg-switch--sm" id="stk_health_dim" role="group" aria-label="健康結構維度">
+                  <button class="seg-switch-btn is-active" type="button" data-stk-health-dim="om" aria-pressed="true">按 OM</button>
+                  <button class="seg-switch-btn" type="button" data-stk-health-dim="nature" aria-pressed="false">按分區</button>
+                  <button class="seg-switch-btn" type="button" data-stk-health-dim="store" aria-pressed="false">Top 12 異常店</button>
+                </div>
+                <div class="seg-switch seg-switch--sm" id="stk_health_mode" role="group" aria-label="健康結構顯示模式">
+                  <button class="seg-switch-btn is-active" type="button" data-stk-health-mode="amount" aria-pressed="true">金額 ($M)</button>
+                  <button class="seg-switch-btn" type="button" data-stk-health-mode="pct" aria-pressed="false">佔比 (%)</button>
+                </div>
+                <span id="stk_health_export" class="chart-export-host"></span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="stk-diag-wrap" id="stk_health_wrap"><div class="text-secondary small">載入中…</div></div>
+              <div class="stk-legend mt-2" id="stk_health_legend"></div>
+              <div class="stk-diag-note mt-2" id="stk_health_note">
+                🟢 <strong>健康存貨</strong>＝全店存貨 − 過量 − 0 銷售；🟠 <strong>過量慢銷</strong>＝&gt;2×月銷量且&gt;2件；🔴 <strong>90日0銷售</strong>＝呆死貨。切「金額」鎖定最大資金積壓，切「佔比 %」按異常比率由高至低抓異常區；點擊任一列可聯動鑽取。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-3" id="stk_trend_card">
+          <div class="card-header">
+            <h3 class="card-title" id="stk_trend_title">核心指標趨勢（不良存貨 ÷ 店舖存貨）</h3>
+            <div class="card-actions d-flex flex-wrap gap-2 align-items-center">
+              <div class="seg-switch" id="stk_trend_metric" role="group" aria-label="趨勢圖指標">
+                <button class="seg-switch-btn is-active" type="button" data-stk-trend-metric="ratio" aria-pressed="true">不良存貨佔比</button>
+                <button class="seg-switch-btn" type="button" data-stk-trend-metric="ovs_carry" aria-pressed="false">不良 SKU ÷ Carry</button>
+                <button class="seg-switch-btn" type="button" data-stk-trend-metric="d_item" aria-pressed="false">D item 佔比</button>
+                <button class="seg-switch-btn" type="button" data-stk-trend-metric="rf_count" aria-pressed="false">RF SKU 數</button>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <label class="text-secondary small mb-0 text-nowrap" for="stk_chart_store">店舖</label>
+                <select id="stk_chart_store" class="form-select form-select-sm" style="min-width:200px" aria-label="選擇走勢圖店舖">
+                  <option value="">全公司（加權）</option>
+                </select>
+              </div>
+              <span id="stk_trend_export" class="chart-export-host"></span>
+              <button class="btn btn-sm btn-primary" id="btn_stk_export" type="button" title="匯出目前顯示期間的佔比與 RF 趨勢（Excel）">匯出趨勢 Excel</button>
+              <button class="btn btn-sm" id="btn_stk_rf_export" type="button" title="匯出 RF SKU 走勢同兩張店舖排名（Excel）">匯出 RF Excel</button>
+              <div class="stk-range" id="stk_range" role="group" aria-label="顯示期間">
+                <button class="btn btn-sm" type="button" data-stk-months="3">3 個月</button>
+                <button class="btn btn-sm" type="button" data-stk-months="6">6 個月</button>
+                <button class="btn btn-sm" type="button" data-stk-months="12" aria-pressed="true">12 個月</button>
+                <button class="btn btn-sm" type="button" data-stk-months="24">24 個月</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="stk-chart-bar">
+              <div class="stk-legend" id="stk_legend"></div>
+              <button class="btn btn-sm stk-zoom-toggle" id="btn_stk_zoom_y" type="button" aria-pressed="true"
+                title="Y 軸由數據最低點起（不是 0），令 8%–12% 這種窄幅上落睇得更大上大落；圖上會標明起點，不會誤導">放大波動</button>
+            </div>
+            <div class="stk-chart" id="stk_chart"></div>
+            <div id="stk_chart_error"></div>
+            <p class="text-secondary small mt-2 mb-0" id="stk_chart_note"></p>
+            <div id="stk_export_result"></div>
+            <div id="stk_rf_export_result"></div>
           </div>
         </div>
 
@@ -663,43 +758,6 @@
           </div>
         </div>
 
-        <div class="card mt-3">
-          <div class="card-header">
-            <h3 class="card-title" id="stk_trend_title">佔比趨勢（不良存貨 ÷ 店舖存貨）</h3>
-            <div class="card-actions d-flex flex-wrap gap-2 align-items-center">
-              <div class="seg-switch" id="stk_trend_metric" role="group" aria-label="趨勢圖指標">
-                <button class="seg-switch-btn is-active" type="button" data-stk-trend-metric="ratio" aria-pressed="true">不良存貨佔比</button>
-                <button class="seg-switch-btn" type="button" data-stk-trend-metric="d_item" aria-pressed="false">D item 佔比</button>
-              </div>
-              <div class="d-flex align-items-center gap-2">
-                <label class="text-secondary small mb-0 text-nowrap" for="stk_chart_store">店舖</label>
-                <select id="stk_chart_store" class="form-select form-select-sm" style="min-width:210px" aria-label="選擇走勢圖店舖">
-                  <option value="">全公司（加權）</option>
-                </select>
-              </div>
-              <span id="stk_trend_export" class="chart-export-host"></span>
-              <button class="btn btn-sm btn-primary" id="btn_stk_export" type="button" title="匯出目前顯示期間的完整數字（Excel）">匯出 Excel</button>
-              <div class="stk-range" id="stk_range" role="group" aria-label="顯示期間">
-                <button class="btn btn-sm" type="button" data-stk-months="3">3 個月</button>
-                <button class="btn btn-sm" type="button" data-stk-months="6">6 個月</button>
-                <button class="btn btn-sm" type="button" data-stk-months="12" aria-pressed="true">12 個月</button>
-                <button class="btn btn-sm" type="button" data-stk-months="24">24 個月</button>
-              </div>
-            </div>
-          </div>
-          <div class="card-body">
-            <div class="stk-chart-bar">
-              <div class="stk-legend" id="stk_legend"></div>
-              <button class="btn btn-sm stk-zoom-toggle" id="btn_stk_zoom_y" type="button" aria-pressed="true"
-                title="Y 軸由數據最低點起（不是 0），令 8%–12% 這種窄幅上落睇得更大上大落；圖上會標明起點，不會誤導">放大波動</button>
-            </div>
-            <div class="stk-chart" id="stk_chart"></div>
-            <div id="stk_chart_error"></div>
-            <p class="text-secondary small mt-2 mb-0" id="stk_chart_note"></p>
-            <div id="stk_export_result"></div>
-          </div>
-        </div>
-
         <div class="card mt-3" id="stk_detail_card">
           <div class="card-header">
             <h3 class="card-title">每店明細（不良存貨） <span class="text-secondary small" id="stk_week_label">—</span></h3>
@@ -708,7 +766,7 @@
             </div>
           </div>
           <div class="card-body">
-            <p class="text-secondary small">本表以<b>不良存貨</b>為主軸：<b>不良存貨值</b> = Excess Stock Value (P90D 0 Sales)；<b>不良存貨佔比</b> = 不良存貨值 ÷ 店舖存貨值 (CM)；WoW = 與上一期的百分點差。<b>RF SKU</b> 兩欄屬參考資料（RF = 自動補貨），本身不代表好壞，詳見下方「No. of RF SKU Dashboard」。</p>
+            <p class="text-secondary small">本表以<b>不良存貨</b>為主軸：<b>不良存貨值</b> = Excess Stock Value (P90D 0 Sales)；<b>不良存貨佔比</b> = 不良存貨值 ÷ 店舖存貨值 (CM)；WoW = 與上一期的百分點差。<b>RF SKU</b>（自動補貨）兩欄屬參考資料，本身不代表好壞，走勢可於上方「核心指標趨勢」切換檢視。</p>
             <details class="stk-detail-details" id="stk_detail_details">
               <summary>每店明細表（全部店舖，可搜尋／排序／分頁）</summary>
               <div class="d-flex gap-2 mt-3 mb-2 flex-wrap align-items-end">
@@ -730,48 +788,10 @@
                 <label class="page-size">每頁 <select id="stk_page_size" class="form-select form-select-sm"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
               </div>
             </details>
-          </div>
-        </div>
-
-        <div class="card mt-3" id="stk_rf_dashboard">
-          <div class="card-header">
-            <h3 class="card-title">No. of RF SKU Dashboard（自動補貨）</h3>
-            <div class="card-actions d-flex flex-wrap gap-2 align-items-center justify-content-end ms-auto">
-              <div class="d-flex align-items-center gap-2">
-                <label class="text-secondary small mb-0 text-nowrap" for="stk_rf_store">店舖</label>
-                <select id="stk_rf_store" class="form-select form-select-sm" style="min-width:210px" aria-label="選擇 RF 走勢圖店舖">
-                  <option value="">全公司</option>
-                </select>
-              </div>
-              <div class="stk-range" id="stk_rf_metric" role="group" aria-label="RF 走勢圖口徑">
-                <button class="btn btn-sm" type="button" data-stk-rf-metric="count" aria-pressed="true">RF SKU 數</button>
-                <button class="btn btn-sm" type="button" data-stk-rf-metric="ratio" aria-pressed="false">不良÷SKU Carry</button>
-              </div>
-              <span id="stk_rf_chart_export" class="chart-export-host"></span>
-              <button class="btn btn-sm btn-primary" id="btn_stk_rf_export" type="button" title="匯出 RF SKU 走勢同兩張店舖排名（Excel）">匯出 Excel</button>
-            </div>
-          </div>
-          <div class="card-body">
-            <div id="stk_rf_export_result"></div>
-            <p class="text-secondary small">RF = 自動補貨；ND = 不自動補貨。將不再需要的 SKU 由 RF 轉為 ND，是減少不良存貨的方法之一。RF SKU 多寡本身不代表好壞，請配合不良存貨佔比及銷售判斷。<b>「不良存貨 SKU 佔店內貨品比率」= No. of Overstock SKU (P90D 0 Sales) ÷ No. of SKU Carry</b>（全公司加權）。SKU Carry = 店內貨品 SKU 總數（報表定義 = RF SKU + ND with Stock，已對真實報表逐店核實），分子包含 ND 貨但必為分母子集，<b>比率不會超過 100%</b>。將 RF 轉 ND 而貨未清走時比率<b>不變</b>——只有實際賣出或轉走才會改善，與「降低 90 日 0 銷售」的目標一致（分母用 RF SKU 會懲罰轉 ND 的店，已棄用）。</p>
-            <div class="stk-kpi-grid stk-rf-kpi-grid" id="stk_rf_kpi">
-              <div class="stk-kpi stk-kpi--wide"><div class="stk-kpi-value">—</div><div class="stk-kpi-label">RF SKU 資料載入中…</div></div>
-            </div>
-            <p class="text-secondary small text-end mb-1" id="stk_rf_note">走勢期間與上方佔比趨勢同步</p>
-            <div class="stk-legend" id="stk_rf_legend"></div>
-            <div class="stk-chart" id="stk_rf_chart"></div>
-            <p class="text-secondary small mt-2 mb-0" id="stk_rf_chart_note"></p>
-            <div id="stk_rf_error"></div>
-            <div class="d-flex align-items-baseline gap-2 mt-4 mb-2 flex-wrap">
-              <h5 class="text-secondary mb-0">Top 15 RF SKU 數量店舖</h5>
-              <span class="text-secondary small" id="stk_rf_top15_label">—</span>
-            </div>
-            <div class="stk-bars" id="stk_rf_top15"><div class="text-secondary small">載入中…</div></div>
-            <div class="d-flex align-items-baseline gap-2 mt-4 mb-2 flex-wrap">
-              <h5 class="text-secondary mb-0">Top 15 不良存貨 SKU 佔店內貨品比率店舖</h5>
-              <span class="text-secondary small" id="stk_ovscarry_top15_label">—</span>
-            </div>
-            <div class="stk-bars" id="stk_ovscarry_top15"><div class="text-secondary small">載入中…</div></div>
+            <details class="stk-detail-details mt-2" id="stk_rf_top15_details">
+              <summary>Top 15 RF SKU 數量店舖 <span class="text-secondary small ms-2" id="stk_rf_top15_label">—</span></summary>
+              <div class="stk-bars mt-3" id="stk_rf_top15"><div class="text-secondary small">載入中…</div></div>
+            </details>
           </div>
         </div>
 

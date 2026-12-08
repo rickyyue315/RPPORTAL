@@ -234,6 +234,10 @@ export interface ShopStockSnapshotRow {
   d_item_turnday: number | null;
   /** D item 佔比 = d_item_value ÷ shop_stock_value_cm（小數）；未上載 D item 或分母 <= 0 → null */
   d_item_ratio: number | null;
+  /** 全店 Shop Turnday (90D COGS)，取自 I14 payload */
+  shop_turnday: number | null;
+  /** 全店 P90D Daily COGS，取自 I14 payload（供加權周轉天數計算） */
+  p90d_daily_cogs: number | null;
   ratio: number | null;
   ratio_over2: number | null;
   ratio_total: number | null;
@@ -259,6 +263,8 @@ interface RawSnapshotRow {
   net_sales_p90d: unknown;
   rf_sku_count_text: unknown;
   sku_carry_count_text: unknown;
+  shop_turnday_text?: unknown;
+  p90d_daily_cogs_text?: unknown;
   d_item_qty?: unknown;
   d_item_value?: unknown;
   d_item_turnday_text?: unknown;
@@ -272,6 +278,8 @@ export function mapSnapshotRow(row: RawSnapshotRow): ShopStockSnapshotRow {
   const dItemQty = toNumber(row.d_item_qty);
   const dItemValue = toNumber(row.d_item_value);
   const dItemTurnday = toPayloadNumber(row.d_item_turnday_text);
+  const shopTurnday = toPayloadNumber(row.shop_turnday_text);
+  const p90dDailyCogs = toPayloadNumber(row.p90d_daily_cogs_text);
   return {
     site_code: row.site_code,
     shop: row.shop ?? '',
@@ -297,6 +305,8 @@ export function mapSnapshotRow(row: RawSnapshotRow): ShopStockSnapshotRow {
     d_item_value: dItemValue,
     d_item_turnday: dItemTurnday,
     d_item_ratio: ratioOf(dItemValue, row.shop_stock_value_cm),
+    shop_turnday: shopTurnday,
+    p90d_daily_cogs: p90dDailyCogs,
     ratio: ratioOf(row.excess_value_0sale, row.shop_stock_value_cm),
     ratio_over2: ratioOf(row.excess_value_over2, row.shop_stock_value_cm),
     ratio_total: ratioOf(row.excess_value_total, row.shop_stock_value_cm),
@@ -308,7 +318,9 @@ const SNAPSHOT_SELECT = `SELECT s.site_code, s.shop, s.om, s.shop_nature, s.shop
   s.sku_count_over2, s.excess_qty_over2, s.excess_value_over2, s.excess_value_total,
   s.shop_stock_qty_cm, s.shop_stock_value_cm, s.sold_qty_p90d, s.net_sales_p90d,
   s.payload->>'No. of RF SKU' AS rf_sku_count_text,
-  s.payload->>'No. of SKU Carry' AS sku_carry_count_text`;
+  s.payload->>'No. of SKU Carry' AS sku_carry_count_text,
+  s.payload->>'Shop Turnday (90D COGS)' AS shop_turnday_text,
+  s.payload->>'P90D Daily COGS' AS p90d_daily_cogs_text`;
 
 // ---------------------------------------------------------------------------
 // 上載 / 取代
@@ -1345,6 +1357,8 @@ export interface ShopStockWeekTotals {
   d_item_turnday: number | null;
   /** 該期加權 D item 佔比（小數） */
   d_item_ratio: number | null;
+  /** 該期全公司加權全店 Shop Turnday (90D COGS) */
+  shop_turnday: number | null;
 }
 
 export interface ShopStockWeek {
@@ -1569,6 +1583,13 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
     ? ratioRows.reduce((sum, row) => sum + (row.d_item_value ?? 0), 0)
     : null;
   const companyDItemRatio = hasDItem ? ratioOf(totalDItemValue, totalSoh) : null;
+  const companyShopTurnday = weightedTurnday(
+    snapshots.map((row) => ({
+      value: row.shop_stock_value_cm,
+      turnday: row.shop_turnday,
+      dailyCogs: row.p90d_daily_cogs,
+    })),
+  );
   const rf = sumSkuCount(snapshots.map((row) => row.rf_sku_count));
   const previousRf = sumSkuCount(prevSnapshots.map((row) => row.rf_sku_count));
   const carry = sumSkuCount(snapshots.map((row) => row.sku_carry_count));
@@ -1599,6 +1620,7 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
       total_d_item_value: totalDItemValue,
       d_item_turnday: currentLoaded.dItemTurnday,
       d_item_ratio: companyDItemRatio,
+      shop_turnday: companyShopTurnday,
     },
     rows,
   };

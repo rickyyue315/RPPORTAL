@@ -1160,6 +1160,79 @@ body.stk-modal-open { overflow: hidden; }
 }
 #stk_rf_top15 .stk-bar-track { background: var(--surface-muted); }
 
+/* S27 風格雙欄診斷圖（四象限氣泡圖 + 3 層存貨健康結構堆疊圖） */
+.stk-kpi-grid--compact {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+.stk-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.stk-diag-grid .card-header {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.stk-diag-wrap {
+  width: 100%;
+  min-height: 220px;
+}
+.stk-diag-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.stk-diag-hit {
+  cursor: pointer;
+  transition: opacity .15s ease;
+}
+.stk-diag-hit:hover {
+  opacity: 0.82;
+}
+.stk-diag-note {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.stk-diag-tip {
+  position: fixed;
+  z-index: 1080;
+  pointer-events: none;
+  max-width: 290px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+}
+.stk-diag-tip .stk-tip-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.stk-diag-tip .stk-tip-hint {
+  margin-top: 5px;
+  font-size: 11px;
+  color: #93c5fd;
+}
+.seg-switch--sm .seg-switch-btn {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+@media (max-width: 1080px) {
+  .stk-diag-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    指定 SKU 回覆
    事項編號要一眼睇得出（會貼落 WhatsApp / email），所以用等寬字；

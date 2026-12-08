@@ -45,7 +45,8 @@
   let chartStoreView = null;
   let chartStoreRequestSeq = 0;
   let chartStoreOptionsLoaded = false;
-  /** S27 風格診斷圖狀態：氣泡圖 OM 篩選、健康結構維度（om/nature/store）與模式（amount/pct） */
+  /** S27 風格診斷圖狀態：氣泡圖顯示模式（om/top_best/all）、OM 篩選、健康結構維度（om/nature/store）與模式（amount/pct） */
+  let diagBubbleMode = 'om';
   let diagBubbleOm = '';
   let diagHealthDim = 'om';
   let diagHealthMode = 'amount';
@@ -1868,9 +1869,12 @@
 
     cx.mount('stk_bubble_export', {
       target: () => $('stk_bubble_wrap'),
-      title: () => '店舖存貨效率四象限氣泡圖（Turnday × 不良存貨佔比）',
-      subtitle: () => [mtdWeekDate, diagBubbleOm ? `OM ${diagBubbleOm}` : '全公司'].filter(Boolean).join(' · '),
-      filename: () => `NDRF_存貨效率四象限_${mtdWeekDate || 'MTD'}`,
+      title: () => (diagBubbleMode === 'om' ? 'OM 存貨效率四象限氣泡圖（Turnday × 不良存貨佔比）' : '店舖存貨效率四象限氣泡圖（Turnday × 不良存貨佔比）'),
+      subtitle: () => {
+        const modeLbl = diagBubbleMode === 'om' ? '按 OM 加權' : diagBubbleMode === 'top_best' ? 'Top 10 最差 + Best 10 最佳' : '全部店舖';
+        return [mtdWeekDate, modeLbl, diagBubbleOm ? `OM ${diagBubbleOm}` : ''].filter(Boolean).join(' · ');
+      },
+      filename: () => `NDRF_存貨效率四象限_${mtdWeekDate || 'MTD'}_${diagBubbleMode}`,
     });
 
     cx.mount('stk_health_export', {
@@ -2169,27 +2173,39 @@
     return BUBBLE_NATURE_COLORS[key] || BUBBLE_NATURE_COLORS.other;
   }
 
+  function syncBubbleControls(allRows) {
+    syncBubbleOmOptions(allRows);
+    const omSel = $('stk_bubble_om');
+    if (omSel) omSel.hidden = diagBubbleMode === 'om';
+    const modeEl = $('stk_bubble_mode');
+    if (modeEl) {
+      modeEl.querySelectorAll('[data-stk-bubble-mode]').forEach((b) => {
+        const active = b.dataset.stkBubbleMode === diagBubbleMode;
+        b.setAttribute('aria-pressed', String(active));
+        b.classList.toggle('is-active', active);
+      });
+    }
+  }
+
   /**
-   * S27 同款雙因子氣泡圖：X = Shop Turnday (90D COGS)，Y = 不良存貨佔比 %，氣泡大小 = 全店 SOH
+   * S27 同款雙因子氣泡圖：X = Shop Turnday (90D COGS)，Y = 不良存貨佔比 %，氣泡大小 = SOH
+   * 支援三種模式：'om'（預設，每位 OM 一點，最簡潔）| 'top_best'（最差 Top 10 + 最佳 Best 10）| 'all'（全部店舖）
    */
   function renderDiagBubble() {
     const wrap = $('stk_bubble_wrap');
     const legend = $('stk_bubble_legend');
+    const noteEl = $('stk_bubble_note');
     if (!wrap) return;
     const allRows = Array.isArray(mtdWeekRows) ? mtdWeekRows : [];
-    syncBubbleOmOptions(allRows);
+    syncBubbleControls(allRows);
 
     if (!mtdWeekDate || !allRows.length) {
-      wrap.innerHTML = '<div class="text-secondary small text-center py-4">上載存貨報表後會顯示店舖存貨效率四象限氣泡圖。</div>';
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">上載存貨報表後會顯示存貨效率四象限氣泡圖。</div>';
       if (legend) legend.innerHTML = '';
       return;
     }
 
-    const scoped = diagBubbleOm
-      ? allRows.filter((row) => String(row.om || '').trim() === diagBubbleOm)
-      : allRows;
-
-    const items = scoped
+    const validStores = allRows
       .map((row) => {
         const soh = num(row.shop_stock_value);
         const ratio = num(row.ratio);
@@ -2200,6 +2216,7 @@
           site: String(row.site_code || ''),
           shop: shopLabel(row),
           om: String(row.om || '').trim() || '未設定 OM',
+          rawOm: String(row.om || '').trim(),
           natureKey: natureGroupKey(row.shop_nature),
           natureMeta: bubbleNatureMeta(row.shop_nature),
           soh,
@@ -2211,34 +2228,109 @@
           isNew: Boolean(row.is_new),
         };
       })
-      .filter(Boolean)
-      .sort((a, b) => b.soh - a.soh);
+      .filter(Boolean);
 
-    if (!items.length) {
-      wrap.innerHTML = '<div class="text-secondary small text-center py-4">此期或所選 OM 暫無有效的 Shop Turnday 與不良存貨佔比數據。</div>';
+    if (!validStores.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">此期暫無有效的 Shop Turnday 與不良存貨佔比數據。</div>';
       if (legend) legend.innerHTML = '';
       return;
     }
 
-    // 全公司（或該 OM 範圍）加權基準線
-    const totalSoh = items.reduce((s, d) => s + d.soh, 0);
-    const totalExcess0 = items.reduce((s, d) => s + d.excess0, 0);
-    const totalDailyCogs = items.reduce((s, d) => s + d.dailyCogs, 0);
+    const isOmMode = diagBubbleMode === 'om';
+    const isTopBestMode = diagBubbleMode === 'top_best';
+
+    // 基準線：OM 模式永遠用全公司；店舖模式用所選範圍（全公司或該 OM）
+    const benchPool = !isOmMode && diagBubbleOm
+      ? validStores.filter((d) => d.rawOm === diagBubbleOm)
+      : validStores;
+    if (!benchPool.length) {
+      wrap.innerHTML = '<div class="text-secondary small text-center py-4">所選 OM 暫無有效的 Shop Turnday 與不良存貨佔比數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const totalSoh = benchPool.reduce((s, d) => s + d.soh, 0);
+    const totalExcess0 = benchPool.reduce((s, d) => s + d.excess0, 0);
+    const totalDailyCogs = benchPool.reduce((s, d) => s + d.dailyCogs, 0);
     const benchRatioPct = totalSoh > 0 ? (totalExcess0 / totalSoh) * 100 : 10;
     const benchTurnday = totalDailyCogs > 0 ? totalSoh / totalDailyCogs : 90;
 
-    // 離群保護：若極端店舖 Turnday 超過 P95 × 2.2，截斷 X 軸避免正常店全被擠在最左邊
+    let items = [];
+    if (isOmMode) {
+      const omMap = new Map();
+      for (const s of validStores) {
+        let g = omMap.get(s.om);
+        if (!g) {
+          g = {
+            kind: 'om',
+            id: s.om,
+            label: s.om,
+            rawOm: s.rawOm,
+            stores: 0,
+            soh: 0,
+            excess0: 0,
+            excessOver2: 0,
+            dailyCogs: 0,
+          };
+          omMap.set(s.om, g);
+        }
+        g.stores += 1;
+        g.soh += s.soh;
+        g.excess0 += s.excess0;
+        g.excessOver2 += s.excessOver2;
+        g.dailyCogs += s.dailyCogs;
+      }
+      items = [...omMap.values()]
+        .map((g) => ({
+          ...g,
+          ratioPct: g.soh > 0 ? (g.excess0 / g.soh) * 100 : 0,
+          turnday: g.dailyCogs > 0 ? g.soh / g.dailyCogs : 0,
+        }))
+        .map((g) => ({
+          ...g,
+          color: (g.turnday >= benchTurnday && g.ratioPct >= benchRatioPct)
+            ? '#b42318'
+            : (g.turnday < benchTurnday && g.ratioPct < benchRatioPct)
+              ? '#1e8449'
+              : '#0f5c9c',
+        }))
+        .sort((a, b) => b.soh - a.soh);
+    } else if (isTopBestMode) {
+      const comparable = benchPool.filter((d) => !d.isNew);
+      const source = comparable.length >= 4 ? comparable : benchPool;
+      const byRatioDesc = source.slice().sort((a, b) => b.ratioPct - a.ratioPct || b.turnday - a.turnday);
+      const worst = byRatioDesc.slice(0, 10);
+      const worstSites = new Set(worst.map((d) => d.site));
+      const best = source
+        .filter((d) => !worstSites.has(d.site))
+        .sort((a, b) => a.ratioPct - b.ratioPct || a.turnday - b.turnday)
+        .slice(0, 10);
+      items = [
+        ...worst.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'worst', color: '#b42318' })),
+        ...best.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'best', color: '#1e8449' })),
+      ].sort((a, b) => b.soh - a.soh);
+    } else {
+      items = benchPool
+        .map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, color: d.natureMeta.color }))
+        .sort((a, b) => b.soh - a.soh);
+    }
+
+    // 離群保護：若極端點 Turnday / 佔比超過 P95 × 2.2，截斷軸線避免正常氣泡被擠扁
     const sortedTd = items.map((d) => d.turnday).sort((a, b) => a - b);
     const p95Td = sortedTd[Math.min(sortedTd.length - 1, Math.floor(sortedTd.length * 0.95))];
     const maxTdRaw = sortedTd[sortedTd.length - 1];
-    const xMaxRaw = maxTdRaw > p95Td * 2.2 ? Math.max(p95Td * 1.25, benchTurnday * 1.4) : maxTdRaw * 1.1;
+    const xMaxRaw = !isOmMode && maxTdRaw > p95Td * 2.2
+      ? Math.max(p95Td * 1.25, benchTurnday * 1.4)
+      : maxTdRaw * 1.14;
     const xMax = Math.max(60, Math.ceil(xMaxRaw / 20) * 20);
     const xMin = 0;
 
     const sortedR = items.map((d) => d.ratioPct).sort((a, b) => a - b);
     const p95R = sortedR[Math.min(sortedR.length - 1, Math.floor(sortedR.length * 0.95))];
     const maxRRaw = sortedR[sortedR.length - 1];
-    const yMaxRaw = maxRRaw > p95R * 2.2 ? Math.max(p95R * 1.25, benchRatioPct * 1.5) : maxRRaw * 1.15;
+    const yMaxRaw = !isOmMode && maxRRaw > p95R * 2.2
+      ? Math.max(p95R * 1.25, benchRatioPct * 1.5)
+      : maxRRaw * 1.18;
     const yMax = Math.max(12, Math.ceil(yMaxRaw / 5) * 5);
     const yMin = 0;
 
@@ -2246,7 +2338,7 @@
     const H = 310;
     const padL = 46;
     const padR = 20;
-    const padT = 18;
+    const padT = 22;
     const padB = 42;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -2254,16 +2346,15 @@
     const sx = (v) => padL + (Math.min(xMax, Math.max(xMin, v)) - xMin) / (xMax - xMin) * plotW;
     const sy = (v) => padT + plotH - (Math.min(yMax, Math.max(yMin, v)) - yMin) / (yMax - yMin) * plotH;
     const maxSoh = Math.max(1, ...items.map((d) => d.soh));
-    const sr = (v) => 5.5 + Math.sqrt(v / maxSoh) * 14.5;
+    const sr = (v) => (isOmMode ? 8 + Math.sqrt(v / maxSoh) * 16 : 5.5 + Math.sqrt(v / maxSoh) * 13.5);
 
     const bx = sx(benchTurnday);
     const by = sy(benchRatioPct);
 
-    let svg = `<svg class="stk-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="店舖存貨效率四象限氣泡圖">`;
+    let svg = `<svg class="stk-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="存貨效率四象限氣泡圖">`;
 
-    // 右上高風險象限淡淡底色
+    // 右上高風險象限 + 左下健康象限淡淡底色
     svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
-    // 左下健康象限淡淡底色
     svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
 
     // 網格線
@@ -2286,32 +2377,36 @@
     svg += `<text x="${Math.min(W - padR - 4, bx + 4).toFixed(1)}" y="${padT + 11}" fill="#334155" font-size="10" font-weight="600">基準 ${Math.round(benchTurnday)}日</text>`;
     svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 22, by - 4).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="600">基準 ${benchRatioPct.toFixed(1)}%</text>`;
 
-    // 四象限角標
-    svg += `<text x="${W - padR - 6}" y="${padT + 24}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.85">慢周轉＋高死貨（優先清貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${padT + 12}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.85">快周轉＋高死貨（清尾貨）</text>`;
-    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.85">慢周轉＋低死貨（過量備貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.85">健康標杆區</text>`;
+    // 四象限角標（放貼邊位置，減少與標籤重疊）
+    svg += `<text x="${W - padR - 6}" y="${padT + 12}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 12}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋低死貨（過量備貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康標杆區</text>`;
 
-    // 挑出最值得標註店號的焦點店（右上高危 Top 5 + 全店最大資金 Top 3，避免標籤重疊）
-    const labeledSites = new Set();
-    items
-      .filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct)
-      .sort((a, b) => (b.excess0 - a.excess0))
-      .slice(0, 5)
-      .forEach((d) => labeledSites.add(d.site));
-    items.slice(0, 3).forEach((d) => labeledSites.add(d.site));
+    // 決定哪些氣泡顯示文字標籤：OM 與 Top/Best 模式全標（少量氣泡），全部店舖只標焦點 Top 6
+    const labeledIds = new Set();
+    if (isOmMode || isTopBestMode || items.length <= 22) {
+      items.forEach((d) => labeledIds.add(d.id));
+    } else {
+      items
+        .filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct)
+        .sort((a, b) => b.excess0 - a.excess0)
+        .slice(0, 5)
+        .forEach((d) => labeledIds.add(d.id));
+      items.slice(0, 3).forEach((d) => labeledIds.add(d.id));
+    }
 
-    // 氣泡（大圓先畫，小圓在上方便點選）
+    // 氣泡
     items.forEach((d, idx) => {
       const cx = sx(d.turnday);
       const cy = sy(d.ratioPct);
       const r = sr(d.soh);
       const clamped = d.turnday > xMax || d.ratioPct > yMax;
-      const color = d.natureMeta.color;
       svg += `<g class="stk-diag-hit" data-stk-bubble-idx="${idx}">`;
-      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="0.24" stroke="${color}" stroke-width="${clamped ? '2' : '1.6'}"${clamped ? ' stroke-dasharray="3,2"' : ''} />`;
-      if (labeledSites.has(d.site)) {
-        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, cy - r - 3).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="600">${esc(d.site)}</text>`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" fill-opacity="0.24" stroke="${d.color}" stroke-width="${clamped ? '2' : '1.7'}"${clamped ? ' stroke-dasharray="3,2"' : ''} />`;
+      if (labeledIds.has(d.id)) {
+        const lblY = Math.max(padT + 11, cy - r - 3);
+        svg += `<text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(d.label)}</text>`;
       }
       svg += '</g>';
     });
@@ -2323,17 +2418,52 @@
     wrap.innerHTML = svg;
     if (legend) {
       const highRiskCount = items.filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct).length;
-      legend.innerHTML = ['local', 'mix', 'tourist'].map((k) => {
-        const m = BUBBLE_NATURE_COLORS[k];
-        return `<span class="stk-legend-item"><i style="background:${m.color}"></i>${m.label}</span>`;
-      }).join('')
-        + `<span class="stk-legend-item stk-legend-note">${items.length} 店 · 右上高危區 ${highRiskCount} 店</span>`;
+      if (isOmMode) {
+        legend.innerHTML = `<span class="stk-legend-item"><i style="background:#b42318"></i>高危（慢周轉＋高死貨）</span>`
+          + `<span class="stk-legend-item"><i style="background:#0f5c9c"></i>單邊偏高</span>`
+          + `<span class="stk-legend-item"><i style="background:#1e8449"></i>健康標杆</span>`
+          + `<span class="stk-legend-item stk-legend-note">${items.length} 位 OM · 右上高危 ${highRiskCount} 位</span>`;
+      } else if (isTopBestMode) {
+        const worstCnt = items.filter((d) => d.tier === 'worst').length;
+        const bestCnt = items.filter((d) => d.tier === 'best').length;
+        legend.innerHTML = `<span class="stk-legend-item"><i style="background:#b42318"></i>最差 Top ${worstCnt} 店</span>`
+          + `<span class="stk-legend-item"><i style="background:#1e8449"></i>最佳 Best ${bestCnt} 店</span>`
+          + `<span class="stk-legend-item stk-legend-note">共顯示 ${items.length} 店（已排除新店）</span>`;
+      } else {
+        legend.innerHTML = ['local', 'mix', 'tourist'].map((k) => {
+          const m = BUBBLE_NATURE_COLORS[k];
+          return `<span class="stk-legend-item"><i style="background:${m.color}"></i>${m.label}</span>`;
+        }).join('')
+          + `<span class="stk-legend-item stk-legend-note">${items.length} 店 · 右上高危區 ${highRiskCount} 店</span>`;
+      }
+    }
+
+    if (noteEl) {
+      if (isOmMode) {
+        noteEl.innerHTML = '目前以 <strong>OM 加權</strong>顯示（每位 OM 一顆氣泡，最簡潔）。虛線為全公司加權基準；<strong>點擊任一 OM 氣泡</strong>可直接鑽取該 OM 轄下店舖的 Top 10 / Best 10 分佈。';
+      } else if (isTopBestMode) {
+        noteEl.innerHTML = '目前僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠）共最多 20 間店，方便兩極對比；點擊氣泡可直接跳到該店明細。';
+      } else {
+        noteEl.innerHTML = '虛線為加權基準。<strong>右上角</strong>為「慢周轉＋高死貨」優先清貨店；<strong>右下角</strong>屬過量備貨；<strong>左上角</strong>屬尾貨未清；<strong>左下角</strong>為健康標杆店。點擊氣泡可直接跳到該店明細。';
+      }
     }
 
     wrap.querySelectorAll('[data-stk-bubble-idx]').forEach((el) => {
       const d = items[Number(el.dataset.stkBubbleIdx)];
       el.addEventListener('mousemove', (e) => {
         const clampedNote = (d.turnday > xMax || d.ratioPct > yMax) ? ' <span style="color:#f59e0b">（離群截斷）</span>' : '';
+        if (d.kind === 'om') {
+          showDiagTip(
+            e,
+            `<div class="stk-tip-title">OM ${esc(d.label)}（${d.stores} 店）${clampedNote}</div>`
+              + `<div>加權周轉天數（Turnday）：<strong>${Math.round(d.turnday)} 日</strong></div>`
+              + `<div>加權不良存貨佔比：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtCompactMoney(d.excess0)}）</div>`
+              + `<div>過量慢銷（&gt;2×月銷）：<strong>${fmtCompactMoney(d.excessOver2)}</strong></div>`
+              + `<div>轄下存貨合計（SOH）：<strong>${fmtCompactMoney(d.soh)}</strong></div>`
+              + '<div class="stk-tip-hint">點擊查看此 OM 轄下店舖 →</div>',
+          );
+          return;
+        }
         showDiagTip(
           e,
           `<div class="stk-tip-title">${esc(d.site)} ${esc(d.shop)}${clampedNote}</div>`
@@ -2348,6 +2478,14 @@
       el.addEventListener('mouseleave', hideDiagTip);
       el.addEventListener('click', () => {
         hideDiagTip();
+        if (d.kind === 'om') {
+          if (d.rawOm) {
+            diagBubbleOm = d.rawOm;
+            diagBubbleMode = 'top_best';
+            renderDiagBubble();
+          }
+          return;
+        }
         void jumpToStoreDetail(d.site, mtdWeekDate);
       });
     });
@@ -3222,7 +3360,19 @@
       });
     }
 
-    // 診斷圖 1：氣泡圖 OM 篩選
+    // 診斷圖 1：氣泡圖顯示模式（按 OM / Top 10 + Best 10 / 全部店舖）與 OM 篩選
+    const bubbleModeEl = $('stk_bubble_mode');
+    if (bubbleModeEl) {
+      bubbleModeEl.addEventListener('click', (e) => {
+        const btn = e.target instanceof Element ? e.target.closest('[data-stk-bubble-mode]') : null;
+        if (!btn) return;
+        const raw = btn.dataset.stkBubbleMode;
+        const next = ['om', 'top_best', 'all'].includes(raw) ? raw : 'om';
+        if (next === diagBubbleMode) return;
+        diagBubbleMode = next;
+        renderDiagBubble();
+      });
+    }
     const bubbleOmEl = $('stk_bubble_om');
     if (bubbleOmEl) {
       bubbleOmEl.addEventListener('change', () => {

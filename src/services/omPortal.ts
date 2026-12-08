@@ -336,7 +336,10 @@ export interface OmStockStoreRow {
   ratio: number | null;
   wow_delta_pt: number | null;
   total_excess: number | null;
+  excess_value_over2: number | null;
   total_soh: number | null;
+  shop_turnday: number | null;
+  p90d_daily_cogs: number | null;
   sku_count_0sale: number | null;
   /** 店內貨品 SKU 總數（I14 No. of SKU Carry） */
   total_sku_carry: number | null;
@@ -453,7 +456,10 @@ interface OmStockRawRow {
   report_date: string;
   report_kind: string;
   excess_value_0sale: unknown;
+  excess_value_over2: unknown;
   shop_stock_value_cm: unknown;
+  shop_turnday_text: unknown;
+  p90d_daily_cogs_text: unknown;
   sku_count_0sale: unknown;
   carry_text: unknown;
   rf_text: unknown;
@@ -481,7 +487,10 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
             b.report_date::text AS report_date,
             b.report_kind,
             s.excess_value_0sale,
+            s.excess_value_over2,
             s.shop_stock_value_cm,
+            s.payload->>'Shop Turnday (90D COGS)' AS shop_turnday_text,
+            s.payload->>'P90D Daily COGS' AS p90d_daily_cogs_text,
             s.sku_count_0sale,
             s.payload->>'No. of SKU Carry' AS carry_text,
             s.payload->>'No. of RF SKU' AS rf_text,
@@ -511,7 +520,10 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       ratio: null,
       wow_delta_pt: null,
       total_excess: null,
+      excess_value_over2: null,
       total_soh: null,
+      shop_turnday: null,
+      p90d_daily_cogs: null,
       sku_count_0sale: null,
       total_sku_carry: null,
       rf_sku_count: null,
@@ -679,7 +691,10 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
         ratio: null,
         wow_delta_pt: null,
         total_excess: null,
+        excess_value_over2: null,
         total_soh: null,
+        shop_turnday: null,
+        p90d_daily_cogs: null,
         sku_count_0sale: null,
         total_sku_carry: null,
         rf_sku_count: null,
@@ -722,7 +737,10 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       ratio: latestRatio,
       wow_delta_pt: deltaPt(latestRatio, prevRatio),
       total_excess: num(latest.excess_value_0sale),
+      excess_value_over2: payloadNum(latest.excess_value_over2),
       total_soh: num(latest.shop_stock_value_cm),
+      shop_turnday: payloadNum(latest.shop_turnday_text),
+      p90d_daily_cogs: payloadNum(latest.p90d_daily_cogs_text),
       sku_count_0sale: num(latest.sku_count_0sale),
       total_sku_carry: carry,
       rf_sku_count: skuCount(latest.rf_text),

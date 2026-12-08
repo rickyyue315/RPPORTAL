@@ -229,6 +229,42 @@
           <p class="hint dash-chart-note" id="om_stock_note"></p>
         </div>
 
+        <div class="dash-diag-grid" id="om_diag_grid">
+          <div class="card dash-card" id="om_diag_bubble_card">
+            <div class="dash-card-head">
+              <div>
+                <h3>管轄店舖存貨效率四象限氣泡圖</h3>
+                <p class="hint" style="margin:2px 0 0">X 軸：週轉日數（Turnday）× Y 軸：不良存貨佔比；氣泡大小＝全店存貨值</p>
+              </div>
+              <div class="dash-head-tools">
+                <span id="om_bubble_export" class="chart-export-host"></span>
+              </div>
+            </div>
+            <div class="dash-diag-wrap" id="om_bubble_wrap"><div class="ct-empty">載入中…</div></div>
+            <div class="dash-legend" id="om_bubble_legend"></div>
+            <p class="hint dash-chart-note" id="om_bubble_note">虛線為你管轄店舖的加權基準。按一下氣泡可切換上方走勢圖到該店。</p>
+          </div>
+
+          <div class="card dash-card" id="om_diag_health_card">
+            <div class="dash-card-head">
+              <div>
+                <h3>管轄店舖存貨 3 層健康結構</h3>
+                <p class="hint" style="margin:2px 0 0">拆解健康存貨、過量慢銷（&gt;2×月銷）與 90 日 0 銷售死貨</p>
+              </div>
+              <div class="dash-head-tools">
+                <div class="om-metric-switch" id="om_health_mode" role="group" aria-label="健康結構顯示模式">
+                  <button class="om-metric-btn is-active" type="button" data-om-health-mode="pct" aria-pressed="true">佔比 (%)</button>
+                  <button class="om-metric-btn" type="button" data-om-health-mode="amount" aria-pressed="false">金額 ($)</button>
+                </div>
+                <span id="om_health_export" class="chart-export-host"></span>
+              </div>
+            </div>
+            <div class="dash-diag-wrap" id="om_health_wrap"><div class="ct-empty">載入中…</div></div>
+            <div class="dash-legend" id="om_health_legend"></div>
+            <p class="hint dash-chart-note">🟢 <b>健康存貨</b>＝全店存貨 − 過量 − 0 銷售；🟠 <b>過量慢銷</b>＝&gt;2×月銷量且&gt;2件；🔴 <b>90日0銷售</b>＝呆死貨。按一下任何一列可切換上方走勢圖到該店。</p>
+          </div>
+        </div>
+
         <div class="card dash-card" id="om_share_card">
           <div class="dash-card-head">
             <h3>管轄店舖不良佔比排名</h3>

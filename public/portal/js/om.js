@@ -217,6 +217,8 @@
   let omStockMetric = 'value';
   /** 最近一次 /stock 回應，切換口徑時重用，不用重新打 API */
   let omStockData = null;
+  let omHealthMode = 'pct';
+  let omDiagTipEl = null;
 
   function num(value) {
     if (value === null || value === undefined || value === '') return null;
@@ -1094,6 +1096,8 @@
       omStockData = data;
       renderStockKpi(data);
       renderStockChart(data);
+      renderOmDiagBubble(data);
+      renderOmDiagHealth(data);
       renderOmShare(data);
       renderStockStores(data);
       showAlert($('om_stock_error'), '', '');
@@ -1134,6 +1138,14 @@
         target: () => $('om_share_card'),
         dialogLabel: '管轄店舖不良佔比排名',
       });
+      cz.mount('om_bubble_export', {
+        target: () => $('om_diag_bubble_card'),
+        dialogLabel: '管轄店舖存貨效率四象限氣泡圖',
+      });
+      cz.mount('om_health_export', {
+        target: () => $('om_diag_health_card'),
+        dialogLabel: '管轄店舖存貨 3 層健康結構',
+      });
     }
 
     if (!cx) return;
@@ -1171,6 +1183,326 @@
         return [scope, metric].filter(Boolean).join(' · ');
       },
       filename: () => `NDRF_OM店舖排名_${state.user?.display_name || state.user?.username || 'OM'}`,
+    });
+
+    cx.mount('om_bubble_export', {
+      target: () => $('om_bubble_wrap'),
+      title: '管轄店舖存貨效率四象限氣泡圖',
+      subtitle: () => `${omStockData?.kpi?.report_date || ''}`.trim(),
+      filename: () => `NDRF_OM存貨效率四象限_${state.user?.display_name || state.user?.username || 'OM'}`,
+    });
+
+    cx.mount('om_health_export', {
+      target: () => $('om_health_wrap'),
+      title: '管轄店舖存貨 3 層健康結構',
+      subtitle: () => `${omHealthMode === 'pct' ? '佔比 %' : '金額 $'} · ${omStockData?.kpi?.report_date || ''}`.trim(),
+      filename: () => `NDRF_OM存貨健康結構_${omHealthMode}`,
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* OM 轄下店舖診斷圖：四象限氣泡圖 + 3 層存貨健康結構                    */
+  /* ------------------------------------------------------------------ */
+
+  function ensureOmDiagTip() {
+    if (omDiagTipEl && document.body.contains(omDiagTipEl)) return omDiagTipEl;
+    const el = document.createElement('div');
+    el.className = 'dash-diag-tip';
+    el.hidden = true;
+    document.body.appendChild(el);
+    omDiagTipEl = el;
+    return el;
+  }
+
+  function showOmDiagTip(evt, html) {
+    const tip = ensureOmDiagTip();
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const pad = 12;
+    const rect = tip.getBoundingClientRect();
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    tip.style.left = `${Math.max(8, x)}px`;
+    tip.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function hideOmDiagTip() {
+    if (omDiagTipEl) omDiagTipEl.hidden = true;
+  }
+
+  function fmtCompactMoney(value) {
+    const n = num(value);
+    if (n === null) return '—';
+    const abs = Math.abs(n);
+    if (abs >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `$${(n / 1e3).toFixed(0)}K`;
+    return `$${Math.round(n).toLocaleString('en-US')}`;
+  }
+
+  function omNatureMeta(value) {
+    const raw = String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+    if (['local', 'non tourist', 'nontourist', 'resident', '民生區', '本地客'].includes(raw)) return { label: '民生區', color: '#0f5c9c' };
+    if (['mix', 'mixed', '混合區', '混合'].includes(raw)) return { label: '混合區', color: '#d97706' };
+    if (['tourist', '遊客區'].includes(raw)) return { label: '遊客區', color: '#0f766e' };
+    return { label: '其他', color: '#64748b' };
+  }
+
+  function omShortShop(row) {
+    const code = String((row && row.site_code) || '').trim();
+    const name = String((row && row.shop) || '').trim();
+    if (!code || !name) return name;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return name.replace(new RegExp(`^${escaped}(?=[\\s\\-–—:：|/]|$)[\\s\\-–—:：|/]*`, 'i'), '').trim() || name;
+  }
+
+  function renderOmDiagBubble(data) {
+    const wrap = $('om_bubble_wrap');
+    const legend = $('om_bubble_legend');
+    if (!wrap) return;
+    const rows = Array.isArray(data?.stores) ? data.stores : [];
+    const selectedSite = $('om_stock_site')?.value || '';
+
+    const items = rows
+      .map((r) => {
+        const soh = num(r.total_soh);
+        const ratio = num(r.ratio);
+        const turnday = num(r.shop_turnday);
+        const dailyCogs = num(r.p90d_daily_cogs);
+        if (soh === null || soh <= 0 || ratio === null || turnday === null || turnday <= 0) return null;
+        return {
+          site: String(r.site_code || ''),
+          shop: omShortShop(r),
+          natureMeta: omNatureMeta(r.shop_nature),
+          soh,
+          excess0: num(r.total_excess) ?? 0,
+          excessOver2: num(r.excess_value_over2) ?? 0,
+          ratioPct: ratio * 100,
+          turnday,
+          dailyCogs: dailyCogs !== null && dailyCogs > 0 ? dailyCogs : soh / turnday,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.soh - a.soh);
+
+    if (!items.length) {
+      wrap.innerHTML = '<div class="ct-empty">管轄店舖暫無有效的週轉日數（Turnday）及不良存貨佔比數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const totalSoh = items.reduce((s, d) => s + d.soh, 0);
+    const totalExcess0 = items.reduce((s, d) => s + d.excess0, 0);
+    const totalDailyCogs = items.reduce((s, d) => s + d.dailyCogs, 0);
+    const benchRatioPct = totalSoh > 0 ? (totalExcess0 / totalSoh) * 100 : 10;
+    const benchTurnday = totalDailyCogs > 0 ? totalSoh / totalDailyCogs : 90;
+
+    const xMax = Math.max(60, Math.ceil((Math.max(...items.map((d) => d.turnday)) * 1.15) / 20) * 20);
+    const yMax = Math.max(15, Math.ceil((Math.max(...items.map((d) => d.ratioPct)) * 1.32) / 5) * 5);
+
+    const W = 540;
+    const H = 300;
+    const padL = 44;
+    const padR = 18;
+    const padT = 26;
+    const padB = 40;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const sx = (v) => padL + (Math.min(xMax, Math.max(0, v)) / xMax) * plotW;
+    const sy = (v) => padT + plotH - (Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
+    const maxSoh = Math.max(1, ...items.map((d) => d.soh));
+    const sr = (v) => 6 + Math.sqrt(v / maxSoh) * 14;
+
+    const bx = sx(benchTurnday);
+    const by = sy(benchRatioPct);
+
+    let svg = `<svg class="dash-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="管轄店舖存貨效率四象限">`;
+    svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
+    svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
+
+    for (let i = 0; i <= 4; i += 1) {
+      const yv = (yMax * i) / 4;
+      const y = sy(yv);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10.5">${yv.toFixed(0)}%</text>`;
+    }
+    for (let i = 0; i <= 5; i += 1) {
+      const xv = (xMax * i) / 5;
+      const x = sx(xv);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#64748b" font-size="10.5">${Math.round(xv)}日</text>`;
+    }
+
+    svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<line x1="${padL}" y1="${by.toFixed(1)}" x2="${W - padR}" y2="${by.toFixed(1)}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<text x="${bx.toFixed(1)}" y="${padT - 7}" text-anchor="middle" fill="#334155" font-size="10" font-weight="700">OM 基準 ${Math.round(benchTurnday)}日</text>`;
+    svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">OM 基準 ${benchRatioPct.toFixed(1)}%</text>`;
+
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快週轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢週轉＋低死貨（存貨過多）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康模範區</text>`;
+
+    items.forEach((d, idx) => {
+      const cx = sx(d.turnday);
+      const cy = sy(d.ratioPct);
+      const r = sr(d.soh);
+      const isSelected = selectedSite && selectedSite === d.site;
+      svg += `<g class="dash-diag-hit" data-om-bubble-idx="${idx}">`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.natureMeta.color}" fill-opacity="${isSelected ? '0.45' : '0.24'}" stroke="${isSelected ? '#0f172a' : d.natureMeta.color}" stroke-width="${isSelected ? '2.5' : '1.7'}" />`;
+      svg += '</g>';
+    });
+
+    const placed = [];
+    items
+      .map((d) => ({ d, cx: sx(d.turnday), cy: sy(d.ratioPct), r: sr(d.soh) }))
+      .sort((a, b) => a.cy - b.cy)
+      .forEach((p) => {
+        const aboveY = Math.max(padT + 14, p.cy - p.r - 4);
+        const belowY = Math.min(H - padB - 4, p.cy + p.r + 11);
+        const collides = (lx, ly) => placed.some((o) => Math.abs(o.x - lx) < 44 && Math.abs(o.y - ly) < 13);
+        let ly = aboveY;
+        if (collides(p.cx, aboveY) && !collides(p.cx, belowY)) ly = belowY;
+        placed.push({ x: p.cx, y: ly });
+        svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.site)}</text>`;
+      });
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，週轉日數 · 愈左愈快)</text>`;
+    svg += `<text x="12" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 12 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      const highRiskCount = items.filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct).length;
+      legend.innerHTML = `<span class="dash-legend-item"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#0f5c9c"></i>民生區</span>`
+        + `<span class="dash-legend-item"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#d97706"></i>混合區</span>`
+        + `<span class="dash-legend-item"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#0f766e"></i>遊客區</span>`
+        + `<span class="dash-legend-item hint">${items.length} 店 · 右上高風險 ${highRiskCount} 店</span>`;
+    }
+
+    wrap.querySelectorAll('[data-om-bubble-idx]').forEach((el) => {
+      const d = items[Number(el.dataset.omBubbleIdx)];
+      el.addEventListener('mousemove', (e) => {
+        showOmDiagTip(
+          e,
+          `<div class="dash-tip-title">${esc(d.site)} ${esc(d.shop)}（${esc(d.natureMeta.label)}）</div>`
+            + `<div>週轉日數（Turnday）：<b>${Math.round(d.turnday)} 日</b></div>`
+            + `<div>不良存貨佔比：<b>${d.ratioPct.toFixed(2)}%</b>（${fmtCompactMoney(d.excess0)}）</div>`
+            + `<div>過量慢銷（&gt;2×月銷）：<b>${fmtCompactMoney(d.excessOver2)}</b></div>`
+            + `<div>全店存貨值（SOH）：<b>${fmtCompactMoney(d.soh)}</b></div>`
+            + `<div class="hint" style="color:#93c5fd;margin-top:4px">按一下切換上方走勢圖到 ${esc(d.site)} →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideOmDiagTip);
+      el.addEventListener('click', () => {
+        hideOmDiagTip();
+        if ($('om_stock_site')) {
+          $('om_stock_site').value = d.site;
+          void loadStock();
+        }
+      });
+    });
+  }
+
+  function renderOmDiagHealth(data) {
+    const wrap = $('om_health_wrap');
+    const legend = $('om_health_legend');
+    if (!wrap) return;
+    const rows = Array.isArray(data?.stores) ? data.stores : [];
+    const isPct = omHealthMode === 'pct';
+
+    const entries = rows
+      .map((r) => {
+        const soh = num(r.total_soh);
+        if (soh === null || soh <= 0) return null;
+        const zero = Math.max(0, num(r.total_excess) ?? 0);
+        const over2 = Math.max(0, num(r.excess_value_over2) ?? 0);
+        const healthy = Math.max(0, soh - zero - over2);
+        const total = Math.max(soh, zero + over2);
+        return {
+          site: String(r.site_code || ''),
+          label: `${r.site_code || ''} ${omShortShop(r)}`.trim(),
+          total,
+          healthy,
+          over2,
+          zero,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => (isPct
+        ? ((b.over2 + b.zero) / b.total) - ((a.over2 + a.zero) / a.total)
+        : (b.over2 + b.zero) - (a.over2 + a.zero)))
+      .slice(0, 12);
+
+    if (!entries.length) {
+      wrap.innerHTML = '<div class="ct-empty">管轄店舖暫無存貨健康結構數據。</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const W = 540;
+    const rowH = 28;
+    const padL = 122;
+    const padR = 76;
+    const padT = 10;
+    const padB = 14;
+    const H = padT + entries.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const maxTot = Math.max(1, ...entries.map((e) => e.total));
+    const segDefs = [
+      { key: 'healthy', label: '健康存貨', color: '#1e8449' },
+      { key: 'over2', label: '過量慢銷 (>2×月銷)', color: '#d97706' },
+      { key: 'zero', label: '90日0銷售死貨', color: '#b42318' },
+    ];
+
+    let svg = `<svg class="dash-diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="管轄店舖存貨 3 層健康結構">`;
+    entries.forEach((r, i) => {
+      const y = padT + i * rowH + 5;
+      const denom = isPct ? r.total : maxTot;
+      let x = padL;
+      const shortLbl = r.label.length > 15 ? `${r.label.slice(0, 15)}…` : r.label;
+      svg += `<g class="dash-diag-hit" data-om-hl-idx="${i}">`;
+      svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11" font-weight="600">${esc(shortLbl)}</text>`;
+      segDefs.forEach((seg) => {
+        const val = r[seg.key] || 0;
+        if (val <= 0) return;
+        const w = (val / denom) * plotW;
+        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="18" fill="${seg.color}" fill-opacity="0.86" />`;
+        x += w;
+      });
+      const warnPct = r.total > 0 ? ((r.over2 + r.zero) / r.total) * 100 : 0;
+      const endLbl = isPct ? `異常 ${warnPct.toFixed(1)}%` : fmtCompactMoney(r.total);
+      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="10.5" font-weight="600">${esc(endLbl)}</text>`;
+      svg += '</g>';
+    });
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = segDefs.map((s) => `<span class="dash-legend-item"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${s.color}"></i>${s.label}</span>`).join('');
+    }
+    wrap.querySelectorAll('[data-om-hl-idx]').forEach((el) => {
+      const r = entries[Number(el.dataset.omHlIdx)];
+      const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');
+      el.addEventListener('mousemove', (e) => {
+        showOmDiagTip(
+          e,
+          `<div class="dash-tip-title">${esc(r.label)}（總存貨 ${fmtCompactMoney(r.total)}）</div>`
+            + `<div>🟢 健康存貨：<b>${fmtCompactMoney(r.healthy)}</b>（${pct(r.healthy)}）</div>`
+            + `<div>🟠 過量慢銷：<b>${fmtCompactMoney(r.over2)}</b>（${pct(r.over2)}）</div>`
+            + `<div>🔴 90日0銷售：<b>${fmtCompactMoney(r.zero)}</b>（${pct(r.zero)}）</div>`
+            + `<div class="hint" style="color:#93c5fd;margin-top:4px">按一下切換上方走勢圖到 ${esc(r.site)} →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideOmDiagTip);
+      el.addEventListener('click', () => {
+        hideOmDiagTip();
+        if ($('om_stock_site')) {
+          $('om_stock_site').value = r.site;
+          void loadStock();
+        }
+      });
     });
   }
 
@@ -1212,6 +1544,19 @@
       const btn = e.target instanceof Element ? e.target.closest('[data-om-stock-metric]') : null;
       if (!btn) return;
       setStockMetric(btn.dataset.omStockMetric);
+    });
+    $('om_health_mode')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('[data-om-health-mode]') : null;
+      if (!btn) return;
+      const next = btn.dataset.omHealthMode === 'amount' ? 'amount' : 'pct';
+      if (next === omHealthMode) return;
+      omHealthMode = next;
+      document.querySelectorAll('[data-om-health-mode]').forEach((b) => {
+        const active = b.dataset.omHealthMode === next;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (omStockData) renderOmDiagHealth(omStockData);
     });
     bindTabs();
   }

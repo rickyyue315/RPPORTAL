@@ -160,6 +160,14 @@ export const config = {
   s27MaxUploadBytes: Math.max(5, int('S27_MAX_UPLOAD_MB', 25)) * 1024 * 1024,
   s27DetailRetentionWeeks: Math.max(4, int('S27_DETAIL_RETENTION_WEEKS', 26)),
   maxImportRows: int('MAX_IMPORT_ROWS', 1000),
+  /**
+   * By SKU 全公司匯總（零銷售批次附帶）的行數上限。
+   *
+   * 這個檔是**全公司所有 SKU**（~9,600 行），不是每店 Top 10（~930 行），
+   * 所以不可以套用 MAX_IMPORT_ROWS（預設 1000）——否則一定會擋在「超出上限」。
+   * 另外獨立一個設定，避免日後調派發上限時又踩同一個坑。
+   */
+  skuSummaryMaxRows: Math.max(20000, int('SKU_SUMMARY_MAX_ROWS', 30000)),
   exportFileRetentionDays: Math.max(1, int('EXPORT_FILE_RETENTION_DAYS', 90)),
   auditRetentionDays: Math.max(1, int('AUDIT_RETENTION_DAYS', 730)),
   loginAttemptRetentionDays: Math.max(1, int('LOGIN_ATTEMPT_RETENTION_DAYS', 90)),

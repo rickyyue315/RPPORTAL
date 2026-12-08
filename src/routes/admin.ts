@@ -3401,7 +3401,7 @@ adminRouter.post(
       missing_optional: string[];
     } | null = null;
     if (skuFile) {
-      const summaryParsed = await parseZeroSalesSkuSummaryWorkbook(skuFile.buffer, config.maxImportRows);
+      const summaryParsed = await parseZeroSalesSkuSummaryWorkbook(skuFile.buffer, config.skuSummaryMaxRows);
       if (!summaryParsed.ok || !summaryParsed.rows) {
         await writeAuditEvent({
           eventType: 'zero_sales_sku_summary_import_error',
@@ -3513,7 +3513,7 @@ adminRouter.post(
       res.status(uploadError.status).json({ error: uploadError.message });
       return;
     }
-    const parsed = await parseZeroSalesSkuSummaryWorkbook(file!.buffer, config.maxImportRows);
+    const parsed = await parseZeroSalesSkuSummaryWorkbook(file!.buffer, config.skuSummaryMaxRows);
     if (!parsed.ok || !parsed.rows) {
       await writeAuditEvent({
         eventType: 'zero_sales_sku_summary_import_error',

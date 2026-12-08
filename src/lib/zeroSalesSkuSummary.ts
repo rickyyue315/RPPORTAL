@@ -417,7 +417,9 @@ function mapGrid(grid: RawGrid, maxRows: number): ZeroSalesSkuSummaryParsed {
 
     totalRows++;
     if (totalRows > maxRows) {
-      if (errors.length < 20) errors.push({ row: totalRows, field: 'file', reason: `超出單次最多 ${maxRows} 行限制` });
+      if (errors.length < 20) {
+        errors.push({ row: totalRows, field: 'file', reason: `超出單次最多 ${maxRows} 行限制（此檔為全公司 SKU 清單，約 9,600 行；如持續出現請通知 RP Team）` });
+      }
       continue;
     }
     if (seen.has(sku)) {

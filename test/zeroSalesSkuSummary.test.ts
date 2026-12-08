@@ -444,6 +444,35 @@ describe('零銷售批次附上 By SKU 匯總（店舖頁全公司對比）', ()
     expect(res.body.skuSummary.missing_skus).toContain('0000NEW');
   });
 
+  it('全公司 9,600 行檔不會被 MAX_IMPORT_ROWS（1000）擋住', async () => {
+    // 真實檔係「全公司所有 SKU」，行數遠超派發清單用的 MAX_IMPORT_ROWS，
+    // 所以 By SKU 這條路要用獨立上限（config.skuSummaryMaxRows）。
+    const many = Array.from({ length: 1200 }, (_, i) => ({
+      SKU: `9${String(i).padStart(8, '0')}`,
+      Item: 'A',
+      'No. of Shop Carry': 93,
+      'No. of Overstock Shop (P90D 0 Sales)': 10,
+      'Sold Qty (P90D)': 1200,
+    }));
+    const bigBuf = await buildBySkuXlsx(many, { headers: BY_SKU_HEADERS });
+
+    const created = await createZeroSalesBatch({
+      weekLabel: '2026-W47-big-summary',
+      note: '',
+      rows: [{ siteCode: 'HA02', sku: '90000000000', data: { Brand: 'X' } }],
+      contentHash: `big-${Date.now()}`,
+      createdBy: 'test',
+      autoFillRepeats: false,
+    });
+    const token = (await agent.get('/api/csrf')).body.token;
+    const res = await agent
+      .post(`/api/admin/zero-sales/batches/${created.batchId}/sku-summary`)
+      .set('x-csrf-token', token)
+      .attach('sku_file', bigBuf, 'big_by_sku.xlsx');
+    expect(res.status).toBe(200);
+    expect(res.body.skuSummary.rows).toBe(1200);
+  });
+
   it('為既有批次補上匯總（不重新派發、不動回覆）→ 店舖即刻有 company', async () => {
     const token = (await agent.get('/api/csrf')).body.token;
     const res = await agent

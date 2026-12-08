@@ -2540,15 +2540,16 @@
     const visible = series.filter((r) => String(r.report_date).slice(0, 10) >= cutoff);
 
     const defs = {
-      ratio: { title: '全公司存貨核心指標趨勢（不良存貨 ÷ 店舖存貨）', name: '不良存貨佔比', color: '#0f5c9c', isRatio: true, pick: (r) => stkNum(r.ratio) },
-      ovs_carry: { title: '全公司存貨核心指標趨勢（不良 SKU ÷ 店內貨品）', name: '不良 SKU ÷ Carry', color: '#0f766e', isRatio: true, pick: (r) => stkNum(r.ovs_carry_ratio) },
-      d_item: { title: '全公司存貨核心指標趨勢（D item 存貨值 ÷ 全店存貨）', name: 'D item 佔比', color: '#d97706', isRatio: true, pick: (r) => stkNum(r.d_item_ratio) },
-      rf_count: { title: '全公司存貨核心指標趨勢（No. of RF SKU 自動補貨數）', name: 'RF SKU 合計', color: '#0f766e', isRatio: false, pick: (r) => stkNum(r.total_rf_sku) },
+      ratio: { title: '全公司存貨核心指標趨勢（不良存貨 ÷ 店舖存貨）', name: '不良存貨佔比', color: '#0f5c9c', isRatio: true, pick: (r) => stkNum(r.ratio), filter: () => true },
+      ovs_carry: { title: '全公司存貨核心指標趨勢（不良 SKU ÷ 店內貨品）', name: '不良 SKU ÷ Carry', color: '#0f766e', isRatio: true, pick: (r) => stkNum(r.ovs_carry_ratio), filter: () => true },
+      d_item: { title: '全公司存貨核心指標趨勢（D item 存貨值 ÷ 全店存貨）', name: 'D item 佔比', color: '#d97706', isRatio: true, pick: (r) => stkNum(r.d_item_ratio), filter: (r) => Boolean(r.has_d_item) || stkNum(r.d_item_ratio) !== null },
+      rf_count: { title: '全公司存貨核心指標趨勢（No. of RF SKU 自動補貨數）', name: 'RF SKU 合計', color: '#0f766e', isRatio: false, pick: (r) => stkNum(r.total_rf_sku), filter: () => true },
     };
     const def = defs[state.stockTrendMetric] || defs.ratio;
     if (titleEl) titleEl.textContent = def.title;
 
-    const points = visible.map((r) => ({ date: r.report_date, value: def.pick(r) }));
+    // 只保留有該指標資料的期數（例如 D item 僅月結上載，避免中間週更沒有 D item 而把折線斷成孤立圓點）
+    const points = visible.filter(def.filter).map((r) => ({ date: r.report_date, value: def.pick(r) }));
     const usable = points.filter((p) => p.value != null);
     if (usable.length < 2) {
       wrap.innerHTML = `<div class="muted text-center" style="padding:40px;">${def.name}目前有效期數不足 2 期，尚無法繪製折線圖</div>`;
@@ -2556,15 +2557,31 @@
       return;
     }
 
+    let yRange = {};
+    if (def.isRatio && typeof globalThis.ChartLite.niceRange === 'function') {
+      const vals = usable.map((p) => p.value);
+      const lo = Math.min(...vals);
+      const hi = Math.max(...vals);
+      if (lo > 0 && hi > lo) {
+        const span = hi - lo;
+        const r = globalThis.ChartLite.niceRange(Math.max(0, lo - span * 0.25), hi + Math.max(span * 0.25, hi * 0.002), 4);
+        if (r.min > 0 && r.max > hi) yRange = { yMin: r.min, yMax: r.max };
+      }
+    }
+
     globalThis.ChartLite.renderLine(wrap, {
       series: [{ key: state.stockTrendMetric, label: def.name, color: def.color, points }],
       height: 230,
       yFormat: (v) => (def.isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
       tipFormat: (v) => (def.isRatio ? fmtPct(v, 2) : fmtInt(v)),
+      valueLabels: state.stockTrendMetric === 'd_item',
+      labelFormat: (v) => (def.isRatio ? fmtPct(v, 1) : fmtInt(v)),
       ariaLabel: `${def.name}趨勢`,
+      ...yRange,
     });
     if (legend) {
-      legend.innerHTML = `<span class="legend-item"><span class="legend-swatch" style="background:${def.color}"></span>${def.name}（最近 ${state.stockTrendMonths} 個月）</span>`;
+      const zoomNote = yRange.yMin > 0 ? `（Y 軸由 ${fmtPct(yRange.yMin, 1)} 起）` : '';
+      legend.innerHTML = `<span class="legend-item"><span class="legend-swatch" style="background:${def.color}"></span>${def.name}（最近 ${state.stockTrendMonths} 個月）${zoomNote}</span>`;
     }
   }
 

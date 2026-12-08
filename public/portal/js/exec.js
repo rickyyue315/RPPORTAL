@@ -23,6 +23,16 @@
     skuRows: [],
     skuSortKey: 'stock',
     skuSortDir: 'desc',
+    stockLoaded: false,
+    stockLoading: false,
+    stockSummary: null,
+    stockWeek: null,
+    stockBubbleMode: 'om',
+    stockBubbleOm: '',
+    stockHealthDim: 'om',
+    stockHealthMode: 'amount',
+    stockTrendMetric: 'ratio',
+    stockTrendMonths: 12,
     tableSort: {
       brand: { key: 'annSales', dir: 'desc' },
       buyer: { key: 'sales12m', dir: 'desc' },
@@ -148,6 +158,9 @@
     document.querySelectorAll('.tab-panel').forEach((p) => {
       p.classList.toggle('active', p.id === `panel-${tabId}`);
     });
+    if (tabId === 'stock') {
+      void ensureExecStockLoaded();
+    }
   }
 
   function showLoginView(errMsg = '') {
@@ -2023,6 +2036,595 @@
         closeDrawer();
       }
     });
+
+    // 店舖存貨 (I14) 分頁控制項
+    $('exec_stk_bubble_mode')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn) return;
+      state.stockBubbleMode = btn.dataset.mode || 'om';
+      renderExecStockBubble();
+    });
+    $('exec_stk_bubble_om')?.addEventListener('change', () => {
+      state.stockBubbleOm = $('exec_stk_bubble_om').value || '';
+      renderExecStockBubble();
+    });
+    $('exec_stk_health_dim')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dim]');
+      if (!btn) return;
+      state.stockHealthDim = btn.dataset.dim || 'om';
+      document.querySelectorAll('#exec_stk_health_dim .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderExecStockHealth();
+    });
+    $('exec_stk_health_mode')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn) return;
+      state.stockHealthMode = btn.dataset.mode || 'amount';
+      document.querySelectorAll('#exec_stk_health_mode .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderExecStockHealth();
+    });
+    $('exec_stk_trend_metric')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-metric]');
+      if (!btn) return;
+      state.stockTrendMetric = btn.dataset.metric || 'ratio';
+      document.querySelectorAll('#exec_stk_trend_metric .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderExecStockTrend();
+    });
+    $('exec_stk_trend_months')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-months]');
+      if (!btn) return;
+      const m = Number(btn.dataset.months);
+      if (!Number.isFinite(m)) return;
+      state.stockTrendMonths = m;
+      document.querySelectorAll('#exec_stk_trend_months .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderExecStockTrend();
+    });
+  }
+
+  /* ==================== 店舖存貨與呆貨 (I14) ==================== */
+
+  function stkNum(v) {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function stkNatureKey(val) {
+    const raw = String(val ?? '').trim();
+    const norm = raw.toLowerCase().replace(/[\s_-]+/g, ' ');
+    if (['local', 'non tourist', 'nontourist', 'resident', '民生區', '本地客'].includes(norm)) return 'local';
+    if (['mix', 'mixed', '混合區', '混合'].includes(norm)) return 'mix';
+    if (['tourist', '遊客區'].includes(norm)) return 'tourist';
+    return raw ? `nature:${raw}` : 'unassigned';
+  }
+
+  function stkShopName(row) {
+    const code = String((row && row.site_code) || '').trim();
+    const name = String((row && row.shop) || '').trim();
+    if (!code || !name) return name;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return name.replace(new RegExp(`^${escaped}(?=[\\s\\-–—:：|/]|$)[\\s\\-–—:：|/]*`, 'i'), '').trim() || name;
+  }
+
+  async function ensureExecStockLoaded() {
+    if (state.stockLoaded || state.stockLoading) return;
+    state.stockLoading = true;
+    try {
+      const summary = await apiFetch('/api/portal/exec/stock/summary');
+      state.stockSummary = summary;
+      const series = Array.isArray(summary?.series) ? summary.series : [];
+      const latestDate = summary?.kpi?.report_date || (series.length ? series[series.length - 1].report_date : '');
+      if (latestDate) {
+        state.stockWeek = await apiFetch(`/api/portal/exec/stock/weeks/${encodeURIComponent(String(latestDate).slice(0, 10))}`);
+      }
+      state.stockLoaded = true;
+      renderExecStockAll();
+    } catch (err) {
+      const grid = $('exec_stk_kpi_grid');
+      if (grid) grid.innerHTML = `<div class="card"><div class="card-body text-danger">未能載入店舖存貨資料：${esc(err.message)}</div></div>`;
+    } finally {
+      state.stockLoading = false;
+    }
+  }
+
+  function renderExecStockAll() {
+    renderExecStockKpis();
+    renderExecStockBubble();
+    renderExecStockHealth();
+    renderExecStockTrend();
+    renderExecStockOmTable();
+  }
+
+  function renderExecStockKpis() {
+    const grid = $('exec_stk_kpi_grid');
+    if (!grid) return;
+    const kpi = state.stockSummary?.kpi;
+    const series = Array.isArray(state.stockSummary?.series) ? state.stockSummary.series : [];
+    if (!kpi || !series.length) {
+      grid.innerHTML = '<div class="card"><div class="card-body muted">尚未上載 I14「By Shop」存貨報表。</div></div>';
+      return;
+    }
+    const prev = series.length > 1 ? series[series.length - 2] : null;
+    const ptDelta = (val, lowerIsBetter = true) => {
+      if (val == null) return '<span class="delta flat">首期基準</span>';
+      const n = Number(val);
+      if (Math.abs(n) < 0.005) return '<span class="delta flat">持平</span>';
+      const isGood = lowerIsBetter ? n < 0 : n > 0;
+      const arrow = n > 0 ? '▲' : '▼';
+      return `<span class="delta ${isGood ? 'good' : 'bad'}">${arrow} ${Math.abs(n).toFixed(2)}pt</span>`;
+    };
+    const turnday = stkNum(state.stockWeek?.totals?.shop_turnday);
+    const hasDItem = Boolean(kpi.has_d_item);
+    const dRatio = stkNum(kpi.d_item_ratio);
+    const dTurnday = stkNum(kpi.d_item_turnday);
+    const ovsCarry = stkNum(kpi.ovs_carry_ratio);
+    const prevOvsCarry = prev ? stkNum(prev.ovs_carry_ratio) : null;
+    const ovsWow = kpi.ovs_carry_ratio_wow_delta_pt != null
+      ? Number(kpi.ovs_carry_ratio_wow_delta_pt)
+      : (ovsCarry != null && prevOvsCarry != null ? (ovsCarry - prevOvsCarry) * 100 : null);
+
+    grid.innerHTML = [
+      `<div class="kpi-card"><div class="kpi-label">全店存貨值 (SOH)</div><div class="kpi-val">${fmtM(kpi.total_soh)}</div><div class="kpi-foot"><span class="muted">${esc(String(kpi.report_date || '').slice(0, 10))} · ${fmtInt(kpi.store_count)} 店</span>${turnday != null ? `<span class="delta flat">Turnday ${Math.round(turnday)} 日</span>` : ''}</div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">不良存貨佔比 (0銷售)</div><div class="kpi-val">${fmtPct(kpi.ratio, 2)}</div><div class="kpi-foot"><span class="muted">金額 ${fmtM(kpi.total_excess)}</span>${ptDelta(kpi.wow_delta_pt, true)}</div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">不良 SKU ÷ 店內貨品</div><div class="kpi-val">${fmtPct(ovsCarry, 2)}</div><div class="kpi-foot"><span class="muted">${fmtInt(kpi.sku_count_0sale)} / ${fmtInt(kpi.total_sku_carry)} SKU</span>${ptDelta(ovsWow, true)}</div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">D item 佔比</div><div class="kpi-val">${hasDItem ? fmtPct(dRatio, 2) : '—'}</div><div class="kpi-foot"><span class="muted">${hasDItem ? `存貨 ${fmtM(kpi.total_d_item_value)}` : '本期未上載 D item'}</span>${hasDItem ? ptDelta(kpi.d_item_wow_delta_pt, true) : ''}</div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">D item 件數 / 周轉</div><div class="kpi-val">${hasDItem ? `${fmtInt(kpi.total_d_item_qty)} 件` : '—'}</div><div class="kpi-foot"><span class="muted">${hasDItem && dTurnday != null ? `Turnday ${Math.round(dTurnday)} 日` : '90D COGS 口徑'}</span></div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">RF SKU 合計（自動補貨）</div><div class="kpi-val">${fmtInt(kpi.total_rf_sku)}</div><div class="kpi-foot"><span class="muted">覆蓋 ${fmtInt(kpi.rf_store_count)}/${fmtInt(kpi.store_count)} 店</span>${kpi.rf_sku_delta != null ? `<span class="delta flat">${kpi.rf_sku_delta > 0 ? '+' : ''}${fmtInt(kpi.rf_sku_delta)}</span>` : ''}</div></div>`,
+    ].join('');
+  }
+
+  function renderExecStockBubble() {
+    const wrap = $('exec_stk_bubble_wrap');
+    const legend = $('exec_stk_bubble_legend');
+    const noteEl = $('exec_stk_bubble_note');
+    const omSel = $('exec_stk_bubble_om');
+    if (!wrap) return;
+    const allRows = Array.isArray(state.stockWeek?.rows) ? state.stockWeek.rows : [];
+
+    // 更新控制項狀態
+    document.querySelectorAll('#exec_stk_bubble_mode .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === state.stockBubbleMode);
+    });
+    if (omSel) {
+      const oms = [...new Set(allRows.map((r) => String(r.om || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en'));
+      if (!oms.includes(state.stockBubbleOm)) state.stockBubbleOm = '';
+      omSel.innerHTML = '<option value="">全部 OM</option>' + oms.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+      omSel.value = state.stockBubbleOm;
+      omSel.classList.toggle('hidden', state.stockBubbleMode === 'om');
+    }
+
+    const validStores = allRows
+      .map((row) => {
+        const soh = stkNum(row.shop_stock_value);
+        const ratio = stkNum(row.ratio);
+        const turnday = stkNum(row.shop_turnday);
+        const dailyCogs = stkNum(row.p90d_daily_cogs);
+        if (soh == null || soh <= 0 || ratio == null || turnday == null || turnday <= 0) return null;
+        return {
+          site: String(row.site_code || ''),
+          shop: stkShopName(row),
+          om: String(row.om || '').trim() || '未設定 OM',
+          rawOm: String(row.om || '').trim(),
+          natureKey: stkNatureKey(row.shop_nature),
+          soh,
+          excess0: stkNum(row.deadstock_value) ?? 0,
+          excessOver2: stkNum(row.excess_value_over2) ?? 0,
+          ratioPct: ratio * 100,
+          turnday,
+          dailyCogs: dailyCogs != null && dailyCogs > 0 ? dailyCogs : soh / turnday,
+          isNew: Boolean(row.is_new),
+        };
+      })
+      .filter(Boolean);
+
+    if (!validStores.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">暫無有效的店舖周轉與不良存貨數據</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const isOmMode = state.stockBubbleMode === 'om';
+    const isTopBest = state.stockBubbleMode === 'top_best';
+    const benchPool = !isOmMode && state.stockBubbleOm
+      ? validStores.filter((d) => d.rawOm === state.stockBubbleOm)
+      : validStores;
+
+    const totalSoh = benchPool.reduce((s, d) => s + d.soh, 0);
+    const totalExcess0 = benchPool.reduce((s, d) => s + d.excess0, 0);
+    const totalDailyCogs = benchPool.reduce((s, d) => s + d.dailyCogs, 0);
+    const benchRatioPct = totalSoh > 0 ? (totalExcess0 / totalSoh) * 100 : 10;
+    const benchTurnday = totalDailyCogs > 0 ? totalSoh / totalDailyCogs : 90;
+
+    const natureColors = { local: '#0f5c9c', mix: '#d97706', tourist: '#0f766e' };
+    let items = [];
+    if (isOmMode) {
+      const omMap = new Map();
+      validStores.forEach((s) => {
+        let g = omMap.get(s.om);
+        if (!g) {
+          g = { kind: 'om', id: s.om, label: s.om, rawOm: s.rawOm, stores: 0, soh: 0, excess0: 0, excessOver2: 0, dailyCogs: 0 };
+          omMap.set(s.om, g);
+        }
+        g.stores += 1;
+        g.soh += s.soh;
+        g.excess0 += s.excess0;
+        g.excessOver2 += s.excessOver2;
+        g.dailyCogs += s.dailyCogs;
+      });
+      items = [...omMap.values()]
+        .map((g) => ({
+          ...g,
+          ratioPct: g.soh > 0 ? (g.excess0 / g.soh) * 100 : 0,
+          turnday: g.dailyCogs > 0 ? g.soh / g.dailyCogs : 0,
+        }))
+        .map((g) => ({
+          ...g,
+          color: (g.turnday >= benchTurnday && g.ratioPct >= benchRatioPct) ? '#b42318' : (g.turnday < benchTurnday && g.ratioPct < benchRatioPct) ? '#1e8449' : '#0f5c9c',
+        }))
+        .sort((a, b) => b.soh - a.soh);
+    } else if (isTopBest) {
+      const comp = benchPool.filter((d) => !d.isNew);
+      const src = comp.length >= 4 ? comp : benchPool;
+      const worst = src.slice().sort((a, b) => b.ratioPct - a.ratioPct).slice(0, 10);
+      const worstSet = new Set(worst.map((d) => d.site));
+      const best = src.filter((d) => !worstSet.has(d.site)).sort((a, b) => a.ratioPct - b.ratioPct).slice(0, 10);
+      items = [
+        ...worst.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'worst', color: '#b42318' })),
+        ...best.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'best', color: '#1e8449' })),
+      ].sort((a, b) => b.soh - a.soh);
+    } else {
+      items = benchPool.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, color: natureColors[d.natureKey] || '#64748b' })).sort((a, b) => b.soh - a.soh);
+    }
+
+    const sortedTd = items.map((d) => d.turnday).sort((a, b) => a - b);
+    const p95Td = sortedTd[Math.min(sortedTd.length - 1, Math.floor(sortedTd.length * 0.95))];
+    const maxTdRaw = sortedTd[sortedTd.length - 1];
+    const xMaxRaw = !isOmMode && maxTdRaw > p95Td * 2.2 ? Math.max(p95Td * 1.25, benchTurnday * 1.4) : maxTdRaw * 1.14;
+    const xMax = Math.max(60, Math.ceil(xMaxRaw / 20) * 20);
+
+    const sortedR = items.map((d) => d.ratioPct).sort((a, b) => a - b);
+    const p95R = sortedR[Math.min(sortedR.length - 1, Math.floor(sortedR.length * 0.95))];
+    const maxRRaw = sortedR[sortedR.length - 1];
+    const yMaxRaw = !isOmMode && maxRRaw > p95R * 2.2 ? Math.max(p95R * 1.32, benchRatioPct * 1.5) : maxRRaw * 1.32;
+    const yMax = Math.max(15, Math.ceil(yMaxRaw / 5) * 5);
+
+    const W = 560;
+    const H = 310;
+    const padL = 46;
+    const padR = 20;
+    const padT = 26;
+    const padB = 42;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const sx = (v) => padL + (Math.min(xMax, Math.max(0, v)) / xMax) * plotW;
+    const sy = (v) => padT + plotH - (Math.min(yMax, Math.max(0, v)) / yMax) * plotH;
+    const maxSoh = Math.max(1, ...items.map((d) => d.soh));
+    const sr = (v) => (isOmMode ? 8 + Math.sqrt(v / maxSoh) * 16 : 5.5 + Math.sqrt(v / maxSoh) * 13.5);
+
+    const bx = sx(benchTurnday);
+    const by = sy(benchRatioPct);
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
+    svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
+
+    for (let i = 0; i <= 4; i += 1) {
+      const yv = (yMax * i) / 4;
+      const y = sy(yv);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10.5">${yv.toFixed(0)}%</text>`;
+    }
+    for (let i = 0; i <= 5; i += 1) {
+      const xv = (xMax * i) / 5;
+      const x = sx(xv);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" fill="#64748b" font-size="10.5">${Math.round(xv)}日</text>`;
+    }
+
+    svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<line x1="${padL}" y1="${by.toFixed(1)}" x2="${W - padR}" y2="${by.toFixed(1)}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
+    svg += `<text x="${bx.toFixed(1)}" y="${padT - 7}" text-anchor="middle" fill="#334155" font-size="10" font-weight="700">基準 ${Math.round(benchTurnday)}日</text>`;
+    svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">基準 ${benchRatioPct.toFixed(1)}%</text>`;
+
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
+    svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋低死貨（過量備貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康標杆區</text>`;
+
+    const labeledIds = new Set();
+    if (isOmMode || isTopBest || items.length <= 22) {
+      items.forEach((d) => labeledIds.add(d.id));
+    } else {
+      items.filter((d) => d.turnday >= benchTurnday && d.ratioPct >= benchRatioPct).sort((a, b) => b.excess0 - a.excess0).slice(0, 5).forEach((d) => labeledIds.add(d.id));
+      items.slice(0, 3).forEach((d) => labeledIds.add(d.id));
+    }
+
+    items.forEach((d, idx) => {
+      const cx = sx(d.turnday);
+      const cy = sy(d.ratioPct);
+      const r = sr(d.soh);
+      svg += `<g class="hover-hit" data-exec-stk-bubble="${idx}">`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" fill-opacity="0.24" stroke="${d.color}" stroke-width="1.8" />`;
+      svg += '</g>';
+    });
+
+    const placed = [];
+    items
+      .map((d) => ({ d, cx: sx(d.turnday), cy: sy(d.ratioPct), r: sr(d.soh) }))
+      .filter((p) => labeledIds.has(p.d.id))
+      .sort((a, b) => a.cy - b.cy)
+      .forEach((p) => {
+        const aboveY = Math.max(padT + 14, p.cy - p.r - 4);
+        const belowY = Math.min(H - padB - 4, p.cy + p.r + 11);
+        const collides = (lx, ly) => placed.some((o) => Math.abs(o.x - lx) < 46 && Math.abs(o.y - ly) < 13);
+        let ly = aboveY;
+        if (collides(p.cx, aboveY) && !collides(p.cx, belowY)) ly = belowY;
+        placed.push({ x: p.cx, y: ly });
+        svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
+      });
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，周轉天數 · 愈左愈快)</text>`;
+    svg += `<text x="13" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 13 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = isOmMode
+        ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>高危</span><span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>單邊偏高</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>健康標杆</span>'
+        : isTopBest
+          ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>最差 Top 10</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>最佳 Best 10</span>'
+          : '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>民生區</span><span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>混合區</span><span class="legend-item"><span class="legend-swatch" style="background:#0f766e"></span>遊客區</span>';
+    }
+    if (noteEl) {
+      noteEl.innerHTML = isOmMode
+        ? '💡 <strong>按 OM 加權</strong>顯示，點擊任一 OM 氣泡可鑽取該 OM 轄下店舖 Top 10 / Best 10 分佈。'
+        : isTopBest
+          ? '💡 僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠），方便兩極對比。'
+          : '💡 右上角為「慢周轉＋高死貨」優先清貨區；左下角為健康標杆區。';
+    }
+
+    wrap.querySelectorAll('[data-exec-stk-bubble]').forEach((el) => {
+      const d = items[Number(el.dataset.execStkBubble)];
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          d.kind === 'om'
+            ? `<div class="tip-title">OM ${esc(d.label)}（${d.stores} 店）</div><div>加權 Turnday：<strong>${Math.round(d.turnday)} 日</strong></div><div>不良存貨佔比：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtM(d.excess0)}）</div><div>轄下 SOH：<strong>${fmtM(d.soh)}</strong></div><div class="tip-hint">點擊查看此 OM 轄下店舖 →</div>`
+            : `<div class="tip-title">${esc(d.site)} ${esc(d.shop)}</div><div>OM：${esc(d.om)}</div><div>Turnday：<strong>${Math.round(d.turnday)} 日</strong></div><div>不良存貨佔比：<strong>${d.ratioPct.toFixed(2)}%</strong>（${fmtM(d.excess0)}）</div><div>SOH：<strong>${fmtM(d.soh)}</strong></div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+      el.addEventListener('click', () => {
+        hideChartTip();
+        if (d.kind === 'om' && d.rawOm) {
+          state.stockBubbleOm = d.rawOm;
+          state.stockBubbleMode = 'top_best';
+          renderExecStockBubble();
+        }
+      });
+    });
+  }
+
+  function renderExecStockHealth() {
+    const wrap = $('exec_stk_health_wrap');
+    const legend = $('exec_stk_health_legend');
+    if (!wrap) return;
+    const allRows = Array.isArray(state.stockWeek?.rows) ? state.stockWeek.rows : [];
+    if (!allRows.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">暫無存貨健康結構數據</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const addRow = (entry, row) => {
+      const soh = stkNum(row.shop_stock_value);
+      if (soh == null || soh <= 0) return;
+      const zero = Math.max(0, stkNum(row.deadstock_value) ?? 0);
+      const over2 = Math.max(0, stkNum(row.excess_value_over2) ?? 0);
+      entry.stores += 1;
+      entry.total += Math.max(soh, zero + over2);
+      entry.healthy += Math.max(0, soh - zero - over2);
+      entry.over2 += over2;
+      entry.zero += zero;
+    };
+
+    let entries = [];
+    if (state.stockHealthDim === 'nature') {
+      const map = new Map();
+      const labels = { local: '民生區', mix: '混合區', tourist: '遊客區' };
+      allRows.forEach((row) => {
+        const k = stkNatureKey(row.shop_nature);
+        if (!map.has(k)) map.set(k, { label: labels[k] || '其他', stores: 0, total: 0, healthy: 0, over2: 0, zero: 0 });
+        addRow(map.get(k), row);
+      });
+      entries = [...map.values()].filter((e) => e.total > 0);
+    } else if (state.stockHealthDim === 'store') {
+      entries = allRows
+        .map((row) => {
+          const e = { label: `${row.site_code || ''} ${stkShopName(row)}`.trim(), stores: 0, total: 0, healthy: 0, over2: 0, zero: 0 };
+          addRow(e, row);
+          return e;
+        })
+        .filter((e) => e.total > 0);
+    } else {
+      const map = new Map();
+      allRows.forEach((row) => {
+        const om = String(row.om || '').trim() || '未設定 OM';
+        if (!map.has(om)) map.set(om, { label: om, stores: 0, total: 0, healthy: 0, over2: 0, zero: 0 });
+        addRow(map.get(om), row);
+      });
+      entries = [...map.values()].filter((e) => e.total > 0);
+    }
+
+    const isPct = state.stockHealthMode === 'pct';
+    entries.sort((a, b) => {
+      if (isPct) {
+        return ((b.over2 + b.zero) / b.total) - ((a.over2 + a.zero) / a.total);
+      }
+      if (state.stockHealthDim === 'store') return (b.over2 + b.zero) - (a.over2 + a.zero);
+      return b.total - a.total;
+    });
+    if (state.stockHealthDim === 'store') entries = entries.slice(0, 12);
+
+    const W = 560;
+    const rowH = 29;
+    const padL = state.stockHealthDim === 'store' ? 124 : 94;
+    const padR = 72;
+    const padT = 12;
+    const padB = 16;
+    const H = padT + entries.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const maxTot = Math.max(1, ...entries.map((r) => r.total));
+    const segDefs = [
+      { key: 'healthy', label: '健康存貨', color: '#1e8449' },
+      { key: 'over2', label: '過量慢銷 (>2×月銷)', color: '#d97706' },
+      { key: 'zero', label: '90日0銷售死貨', color: '#b42318' },
+    ];
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    entries.forEach((r, i) => {
+      const y = padT + i * rowH + 5;
+      const denom = isPct ? r.total : maxTot;
+      let x = padL;
+      svg += `<g class="hover-hit" data-exec-stk-hl="${i}">`;
+      svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(r.label, 14))}</text>`;
+      segDefs.forEach((seg) => {
+        const val = r[seg.key] || 0;
+        if (val <= 0) return;
+        const w = (val / denom) * plotW;
+        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="18" fill="${seg.color}" fill-opacity="0.86" />`;
+        x += w;
+      });
+      const warnPct = r.total > 0 ? ((r.over2 + r.zero) / r.total) * 100 : 0;
+      const endLbl = isPct ? `異常 ${warnPct.toFixed(1)}%` : fmtM(r.total);
+      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
+      svg += '</g>';
+    });
+    svg += '</svg>';
+    wrap.innerHTML = svg;
+    if (legend) {
+      legend.innerHTML = segDefs.map((s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</span>`).join('');
+    }
+    wrap.querySelectorAll('[data-exec-stk-hl]').forEach((el) => {
+      const r = entries[Number(el.dataset.execStkHl)];
+      const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          `<div class="tip-title">${esc(r.label)}（${r.stores} 店 · ${fmtM(r.total)}）</div>`
+            + `<div>🟢 健康存貨：<strong>${fmtM(r.healthy)}</strong> (${pct(r.healthy)})</div>`
+            + `<div>🟠 過量慢銷：<strong>${fmtM(r.over2)}</strong> (${pct(r.over2)})</div>`
+            + `<div>🔴 90日0銷售：<strong>${fmtM(r.zero)}</strong> (${pct(r.zero)})</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+    });
+  }
+
+  function renderExecStockTrend() {
+    const wrap = $('exec_stk_trend_wrap');
+    const legend = $('exec_stk_trend_legend');
+    const titleEl = $('exec_stk_trend_title');
+    if (!wrap) return;
+    const rawSeries = Array.isArray(state.stockSummary?.series) ? state.stockSummary.series.slice() : [];
+    const series = rawSeries.filter((r) => r && r.report_date).sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)));
+    if (!series.length || !globalThis.ChartLite) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">暫無存貨趨勢數據</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const latest = String(series[series.length - 1].report_date).slice(0, 10);
+    const d = new Date(`${latest}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - state.stockTrendMonths);
+    const cutoff = d.toISOString().slice(0, 10);
+    const visible = series.filter((r) => String(r.report_date).slice(0, 10) >= cutoff);
+
+    const defs = {
+      ratio: { title: '全公司存貨核心指標趨勢（不良存貨 ÷ 店舖存貨）', name: '不良存貨佔比', color: '#0f5c9c', isRatio: true, pick: (r) => stkNum(r.ratio) },
+      ovs_carry: { title: '全公司存貨核心指標趨勢（不良 SKU ÷ 店內貨品）', name: '不良 SKU ÷ Carry', color: '#0f766e', isRatio: true, pick: (r) => stkNum(r.ovs_carry_ratio) },
+      d_item: { title: '全公司存貨核心指標趨勢（D item 存貨值 ÷ 全店存貨）', name: 'D item 佔比', color: '#d97706', isRatio: true, pick: (r) => stkNum(r.d_item_ratio) },
+      rf_count: { title: '全公司存貨核心指標趨勢（No. of RF SKU 自動補貨數）', name: 'RF SKU 合計', color: '#0f766e', isRatio: false, pick: (r) => stkNum(r.total_rf_sku) },
+    };
+    const def = defs[state.stockTrendMetric] || defs.ratio;
+    if (titleEl) titleEl.textContent = def.title;
+
+    const points = visible.map((r) => ({ date: r.report_date, value: def.pick(r) }));
+    const usable = points.filter((p) => p.value != null);
+    if (usable.length < 2) {
+      wrap.innerHTML = `<div class="muted text-center" style="padding:40px;">${def.name}目前有效期數不足 2 期，尚無法繪製折線圖</div>`;
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    globalThis.ChartLite.renderLine(wrap, {
+      series: [{ key: state.stockTrendMetric, label: def.name, color: def.color, points }],
+      height: 230,
+      yFormat: (v) => (def.isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
+      tipFormat: (v) => (def.isRatio ? fmtPct(v, 2) : fmtInt(v)),
+      ariaLabel: `${def.name}趨勢`,
+    });
+    if (legend) {
+      legend.innerHTML = `<span class="legend-item"><span class="legend-swatch" style="background:${def.color}"></span>${def.name}（最近 ${state.stockTrendMonths} 個月）</span>`;
+    }
+  }
+
+  function renderExecStockOmTable() {
+    const tbody = $('exec_stk_om_tbody');
+    const sub = $('exec_stk_om_sub');
+    if (!tbody) return;
+    const rows = Array.isArray(state.stockWeek?.rows) ? state.stockWeek.rows : [];
+    const reportDate = String(state.stockWeek?.report_date || '').slice(0, 10);
+    if (sub && reportDate) sub.textContent = `${reportDate} 期別 · 各 OM 轄下店舖加權比率，按不良存貨值佔比由高至低排序`;
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="muted text-center">暫無 OM 存貨資料</td></tr>';
+      return;
+    }
+
+    const map = new Map();
+    rows.forEach((row) => {
+      const om = String(row.om || '').trim() || '未設定 OM';
+      let g = map.get(om);
+      if (!g) {
+        g = { om, stores: 0, soh: 0, excess: 0, sku0: 0, carry: 0, dVal: 0, hasD: false, dailyCogs: 0 };
+        map.set(om, g);
+      }
+      g.stores += 1;
+      const soh = stkNum(row.shop_stock_value);
+      const td = stkNum(row.shop_turnday);
+      const dc = stkNum(row.p90d_daily_cogs);
+      if (soh != null && soh > 0) {
+        g.soh += soh;
+        g.excess += stkNum(row.deadstock_value) ?? 0;
+        const dv = stkNum(row.d_item_value);
+        if (dv != null) { g.dVal += dv; g.hasD = true; }
+        if (dc != null && dc > 0) g.dailyCogs += dc;
+        else if (td != null && td > 0) g.dailyCogs += soh / td;
+      }
+      if (stkNum(row.sku_count_0sale) != null) g.sku0 += stkNum(row.sku_count_0sale);
+      if (stkNum(row.sku_carry_count) != null && stkNum(row.sku_carry_count) > 0) g.carry += stkNum(row.sku_carry_count);
+    });
+
+    const list = [...map.values()]
+      .map((g) => ({
+        ...g,
+        ratio: g.soh > 0 ? g.excess / g.soh : null,
+        ovsCarry: g.carry > 0 ? g.sku0 / g.carry : null,
+        dRatio: g.hasD && g.soh > 0 ? g.dVal / g.soh : null,
+        turnday: g.dailyCogs > 0 ? g.soh / g.dailyCogs : null,
+      }))
+      .sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1));
+
+    tbody.innerHTML = list.map((g, i) => `<tr>
+      <td class="num fw-700">#${i + 1}</td>
+      <td class="fw-700">${esc(g.om)}</td>
+      <td class="text-right num">${fmtInt(g.stores)}</td>
+      <td class="text-right num">${fmtM(g.soh)}</td>
+      <td class="text-right num">${fmtM(g.excess)}</td>
+      <td class="text-right num fw-700" style="${(g.ratio ?? 0) >= 0.1 ? 'color:#b42318' : ''}">${fmtPct(g.ratio, 2)}</td>
+      <td class="text-right num">${fmtPct(g.ovsCarry, 2)}</td>
+      <td class="text-right num">${g.dRatio != null ? fmtPct(g.dRatio, 2) : '—'}</td>
+      <td class="text-right num">${g.turnday != null ? `${Math.round(g.turnday)} 日` : '—'}</td>
+    </tr>`).join('');
   }
 
   async function init() {

@@ -22,6 +22,7 @@ import {
   getS27Overview,
   queryS27Skus,
 } from '../services/s27Dashboard.js';
+import { getShopStockSummary, getShopStockWeek } from '../services/shopStock.js';
 import { buildS27SkuExcelBuffer } from '../lib/s27Export.js';
 
 export const execRouter = Router();
@@ -223,5 +224,34 @@ execRouter.get(
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
     res.send(buffer);
+  }),
+);
+
+/* ==================== I14 存貨 Dashboard（管理層唯讀） ==================== */
+
+execRouter.get(
+  '/stock/summary',
+  requireExecOrAdmin,
+  asyncHandler(async (_req: Request, res: Response) => {
+    const summary = await getShopStockSummary();
+    res.json({ ok: true, ...summary });
+  }),
+);
+
+execRouter.get(
+  '/stock/weeks/:reportDate',
+  requireExecOrAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const reportDate = String(req.params.reportDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate)) {
+      res.status(400).json({ error: '報表日期格式應為 YYYY-MM-DD' });
+      return;
+    }
+    const week = await getShopStockWeek(reportDate);
+    if (!week) {
+      res.status(404).json({ error: '找不到該期存貨報表' });
+      return;
+    }
+    res.json({ ok: true, ...week });
   }),
 );

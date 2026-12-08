@@ -2329,16 +2329,16 @@
     const p95R = sortedR[Math.min(sortedR.length - 1, Math.floor(sortedR.length * 0.95))];
     const maxRRaw = sortedR[sortedR.length - 1];
     const yMaxRaw = !isOmMode && maxRRaw > p95R * 2.2
-      ? Math.max(p95R * 1.25, benchRatioPct * 1.5)
-      : maxRRaw * 1.18;
-    const yMax = Math.max(12, Math.ceil(yMaxRaw / 5) * 5);
+      ? Math.max(p95R * 1.32, benchRatioPct * 1.5)
+      : maxRRaw * 1.32;
+    const yMax = Math.max(15, Math.ceil(yMaxRaw / 5) * 5);
     const yMin = 0;
 
     const W = 560;
-    const H = 310;
+    const H = 315;
     const padL = 46;
     const padR = 20;
-    const padT = 22;
+    const padT = 26;
     const padB = 42;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -2371,15 +2371,15 @@
       svg += `<text x="${x.toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" fill="#64748b" font-size="10.5">${Math.round(xv)}日</text>`;
     }
 
-    // 十字加權基準線
+    // 十字加權基準線（「基準 XX日」放於框頂外緣，避免與右上象限標題及氣泡標籤重疊）
     svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
     svg += `<line x1="${padL}" y1="${by.toFixed(1)}" x2="${W - padR}" y2="${by.toFixed(1)}" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75" />`;
-    svg += `<text x="${Math.min(W - padR - 4, bx + 4).toFixed(1)}" y="${padT + 11}" fill="#334155" font-size="10" font-weight="600">基準 ${Math.round(benchTurnday)}日</text>`;
-    svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 22, by - 4).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="600">基準 ${benchRatioPct.toFixed(1)}%</text>`;
+    svg += `<text x="${bx.toFixed(1)}" y="${padT - 7}" text-anchor="middle" fill="#334155" font-size="10" font-weight="700">基準 ${Math.round(benchTurnday)}日</text>`;
+    svg += `<text x="${W - padR - 4}" y="${Math.max(padT + 26, by - 5).toFixed(1)}" text-anchor="end" fill="#334155" font-size="10" font-weight="700">基準 ${benchRatioPct.toFixed(1)}%</text>`;
 
-    // 四象限角標（放貼邊位置，減少與標籤重疊）
-    svg += `<text x="${W - padR - 6}" y="${padT + 12}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
-    svg += `<text x="${padL + 6}" y="${padT + 12}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
+    // 四象限角標
+    svg += `<text x="${W - padR - 6}" y="${padT + 13}" text-anchor="end" fill="#b42318" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋高死貨（優先清貨）</text>`;
+    svg += `<text x="${padL + 6}" y="${padT + 13}" text-anchor="start" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">快周轉＋高死貨（清尾貨）</text>`;
     svg += `<text x="${W - padR - 6}" y="${H - padB - 6}" text-anchor="end" fill="#b45309" font-size="9.5" font-weight="600" opacity="0.78">慢周轉＋低死貨（過量備貨）</text>`;
     svg += `<text x="${padL + 6}" y="${H - padB - 6}" text-anchor="start" fill="#15803d" font-size="9.5" font-weight="600" opacity="0.78">健康標杆區</text>`;
 
@@ -2396,7 +2396,7 @@
       items.slice(0, 3).forEach((d) => labeledIds.add(d.id));
     }
 
-    // 氣泡
+    // 第一層：先畫所有氣泡圓圈，避免後畫的圓圈蓋住先畫的文字
     items.forEach((d, idx) => {
       const cx = sx(d.turnday);
       const cy = sy(d.ratioPct);
@@ -2404,12 +2404,26 @@
       const clamped = d.turnday > xMax || d.ratioPct > yMax;
       svg += `<g class="stk-diag-hit" data-stk-bubble-idx="${idx}">`;
       svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" fill-opacity="0.24" stroke="${d.color}" stroke-width="${clamped ? '2' : '1.7'}"${clamped ? ' stroke-dasharray="3,2"' : ''} />`;
-      if (labeledIds.has(d.id)) {
-        const lblY = Math.max(padT + 11, cy - r - 3);
-        svg += `<text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(d.label)}</text>`;
-      }
       svg += '</g>';
     });
+
+    // 第二層：畫文字標籤（自動避讓：若上方與已放置標籤距離太近，改放圓圈下方）
+    const placedLabels = [];
+    items
+      .map((d, idx) => ({ d, idx, cx: sx(d.turnday), cy: sy(d.ratioPct), r: sr(d.soh) }))
+      .filter((p) => labeledIds.has(p.d.id))
+      .sort((a, b) => a.cy - b.cy)
+      .forEach((p) => {
+        const aboveY = Math.max(padT + 14, p.cy - p.r - 4);
+        const belowY = Math.min(H - padB - 4, p.cy + p.r + 11);
+        const collides = (lx, ly) => placedLabels.some((o) => Math.abs(o.x - lx) < 46 && Math.abs(o.y - ly) < 13);
+        let ly = aboveY;
+        if (collides(p.cx, aboveY) && !collides(p.cx, belowY)) {
+          ly = belowY;
+        }
+        placedLabels.push({ x: p.cx, y: ly });
+        svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
+      });
 
     svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，周轉天數 · 愈左愈快)</text>`;
     svg += `<text x="12" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 12 ${(padT + plotH / 2).toFixed(1)})">不良存貨佔比 (%)</text>`;

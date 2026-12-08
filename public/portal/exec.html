@@ -70,6 +70,7 @@
           <button type="button" class="nav-tab" data-tab="assortment">🗂️ 品類結構與理想 SKU <span class="tab-count" id="tab_cate_count">—</span></button>
           <button type="button" class="nav-tab" data-tab="problems">🚨 問題診斷與採購警示 <span class="tab-count" id="tab_prob_count">—</span></button>
           <button type="button" class="nav-tab" data-tab="drilldown">🔎 Brand 與 SKU 明細 <span class="tab-count" id="tab_sku_count">—</span></button>
+          <button type="button" class="nav-tab" data-tab="stock">🏪 店舖存貨與呆貨</button>
           <button type="button" class="nav-tab" data-tab="methodology">📘 口徑與規則說明</button>
         </nav>
       </div>
@@ -860,6 +861,122 @@
           </div>
 
         </section>
+
+        <!-- TAB 5: STORE INVENTORY (I14) -->
+        <section class="tab-panel" id="panel-stock">
+          <div class="kpi-grid" id="exec_stk_kpi_grid">
+            <div class="card"><div class="card-body muted">載入店舖存貨資料中…</div></div>
+          </div>
+
+          <div class="grid-2-eq">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>存貨效率四象限氣泡圖（Turnday × 不良佔比）</h2>
+                  <div class="card-sub">X 軸：周轉天數（Turnday）× Y 軸：不良存貨佔比；氣泡大小＝存貨值</div>
+                </div>
+                <div class="chart-ctrl-row">
+                  <div class="seg-group" id="exec_stk_bubble_mode">
+                    <button type="button" class="seg-btn active" data-mode="om">按 OM</button>
+                    <button type="button" class="seg-btn" data-mode="top_best">Top 10 / Best 10</button>
+                    <button type="button" class="seg-btn" data-mode="all">全部店舖</button>
+                  </div>
+                  <select id="exec_stk_bubble_om" class="inline-input hidden"><option value="">全部 OM</option></select>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="exec_stk_bubble_wrap"></div>
+                <div class="chart-legend" id="exec_stk_bubble_legend"></div>
+                <div class="chart-note" id="exec_stk_bubble_note"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>存貨 3 層健康結構堆疊圖</h2>
+                  <div class="card-sub">拆解健康存貨、過量慢銷（&gt;2×月銷）與 90 日 0 銷售死貨</div>
+                </div>
+                <div class="chart-ctrl-row">
+                  <div class="seg-group" id="exec_stk_health_dim">
+                    <button type="button" class="seg-btn active" data-dim="om">按 OM</button>
+                    <button type="button" class="seg-btn" data-dim="nature">按分區</button>
+                    <button type="button" class="seg-btn" data-dim="store">Top 12 異常店</button>
+                  </div>
+                  <div class="seg-group" id="exec_stk_health_mode">
+                    <button type="button" class="seg-btn active" data-mode="amount">金額 ($M)</button>
+                    <button type="button" class="seg-btn" data-mode="pct">佔比 (%)</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="exec_stk_health_wrap"></div>
+                <div class="chart-legend" id="exec_stk_health_legend"></div>
+                <div class="chart-note">
+                  💡 🟢 <strong>健康存貨</strong>＝全店存貨 − 過量 − 0 銷售；🟠 <strong>過量慢銷</strong>＝&gt;2×月銷量且&gt;2件；🔴 <strong>90日0銷售</strong>＝呆死貨。切「金額」抓最大資金積壓，切「佔比 %」按異常比率由高至低鎖定異常區。
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 id="exec_stk_trend_title">全公司存貨核心指標趨勢</h2>
+                <div class="card-sub" id="exec_stk_trend_sub">隨每期 I14 報表累積時間軸，追蹤不良存貨與 D item 改善進度</div>
+              </div>
+              <div class="chart-ctrl-row">
+                <div class="seg-group" id="exec_stk_trend_metric">
+                  <button type="button" class="seg-btn active" data-metric="ratio">不良存貨佔比</button>
+                  <button type="button" class="seg-btn" data-metric="ovs_carry">不良 SKU ÷ Carry</button>
+                  <button type="button" class="seg-btn" data-metric="d_item">D item 佔比</button>
+                  <button type="button" class="seg-btn" data-metric="rf_count">RF SKU 數</button>
+                </div>
+                <div class="seg-group" id="exec_stk_trend_months">
+                  <button type="button" class="seg-btn" data-months="3">3 個月</button>
+                  <button type="button" class="seg-btn" data-months="6">6 個月</button>
+                  <button type="button" class="seg-btn active" data-months="12">12 個月</button>
+                  <button type="button" class="seg-btn" data-months="24">24 個月</button>
+                </div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chart-wrap" id="exec_stk_trend_wrap"></div>
+              <div class="chart-legend" id="exec_stk_trend_legend"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>OM 綜合存貨表現排名（加權）</h2>
+                <div class="card-sub" id="exec_stk_om_sub">最新一期各 OM 轄下店舖加權比率，按不良存貨值佔比由高至低排序</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="tbl-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>OM</th>
+                      <th class="text-right">店數</th>
+                      <th class="text-right">全店存貨 (SOH)</th>
+                      <th class="text-right">不良存貨值 (0銷售)</th>
+                      <th class="text-right">不良存貨值佔比</th>
+                      <th class="text-right">不良 SKU ÷ Carry</th>
+                      <th class="text-right">D item 佔比</th>
+                      <th class="text-right">加權 Turnday</th>
+                    </tr>
+                  </thead>
+                  <tbody id="exec_stk_om_tbody">
+                    <tr><td colspan="9" class="muted text-center">載入中…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </main>
   </div>
@@ -890,6 +1007,7 @@
   <!-- Shared Floating Chart Tooltip -->
   <div id="exec_chart_tip" class="exec-chart-tip hidden"></div>
 
+  <script src="/js/chart-lite.js"></script>
   <script src="/portal/js/exec.js"></script>
 </body>
 </html>

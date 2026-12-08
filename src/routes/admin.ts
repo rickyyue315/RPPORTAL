@@ -124,7 +124,7 @@ import {
   resolveReturnReasonCode,
 } from '../lib/fields.js';
 import { isValidIsoDate, validateUrgentReason } from '../lib/validation.js';
-import { getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
+import { getUploadedFieldFile, getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
 import { EXPORT_CONTENT_TYPE } from '../services/exportFiles.js';
 import { requireCsrf } from '../middleware/csrf.js';
 import {
@@ -144,6 +144,10 @@ import {
   generateZeroSalesTemplateWorkbook,
   parseZeroSalesWorkbook,
 } from '../lib/zeroSales.js';
+import {
+  parseZeroSalesSkuSummaryWorkbook,
+  type ZeroSalesSkuSummaryRow,
+} from '../lib/zeroSalesSkuSummary.js';
 import {
   createBatch as createZeroSalesBatch,
   getZeroSalesSummary as getZeroSalesSummaryStats,
@@ -243,6 +247,23 @@ const upload = multer({
     fileSize: config.maxUploadBytes,
     files: 1,
     parts: 12,
+    fields: 10,
+    fieldSize: 64 * 1024,
+    fieldNameSize: 100,
+    headerPairs: 200,
+  },
+});
+
+/**
+ * 零銷售上載一次收兩個檔：派發清單（file）+ By SKU 全公司匯總（sku_file，可選）。
+ * 獨立一個 multer instance，避免放寬其他上載路由的檔案數上限。
+ */
+const uploadZeroSales = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: config.maxUploadBytes,
+    files: 2,
+    parts: 14,
     fields: 10,
     fieldSize: 64 * 1024,
     fieldNameSize: 100,
@@ -3326,18 +3347,26 @@ const zeroSalesUploadSchema = z.object({
   reply_notice: z.string().max(1000).optional().default(''),
 });
 
-/** POST /api/admin/zero-sales/batches — 上載 Excel 開新一週批次 */
+/** POST /api/admin/zero-sales/batches — 上載 Excel 開新一週批次（可同時附上 By SKU 全公司匯總） */
 adminRouter.post(
   '/zero-sales/batches',
   requireAdmin,
   excelImportLimiter,
-  upload.single('file'),
+  uploadZeroSales.fields([{ name: 'file', maxCount: 1 }, { name: 'sku_file', maxCount: 1 }]),
   asyncHandler(async (req: Request, res: Response) => {
-    const file = getUploadedFile(req)!;
+    const file = getUploadedFieldFile(req, 'file');
+    const skuFile = getUploadedFieldFile(req, 'sku_file');
     const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
     if (uploadError) {
       res.status(uploadError.status).json({ error: uploadError.message });
       return;
+    }
+    if (skuFile) {
+      const skuFileError = validateUploadedXlsx(skuFile, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+      if (skuFileError) {
+        res.status(skuFileError.status).json({ error: `By SKU 匯總：${skuFileError.message}` });
+        return;
+      }
     }
     const meta = zeroSalesUploadSchema.safeParse(req.body);
     if (!meta.success) {
@@ -3346,18 +3375,64 @@ adminRouter.post(
     }
     const stores = await query<{ site_code: string }>('SELECT site_code FROM stores');
     const storeCodes = new Set(stores.rows.map((s) => s.site_code));
-    const parsed = await parseZeroSalesWorkbook(file.buffer, storeCodes, config.maxImportRows);
+    const parsed = await parseZeroSalesWorkbook(file!.buffer, storeCodes, config.maxImportRows);
     if (!parsed.ok || !parsed.rows) {
       await writeAuditEvent({
         eventType: 'zero_sales_import_error',
         actorRole: 'admin',
         actor: req.adminUsername,
         ip: getClientIp(req),
-        metadata: { filename: file.originalname, errors: parsed.errors ?? [] },
+        metadata: { filename: file!.originalname, errors: parsed.errors ?? [] },
       });
       res.status(400).json({ error: '匯入失敗', totalRows: parsed.totalRows, errors: parsed.errors ?? [] });
       return;
     }
+
+    // By SKU 全公司匯總（可選）：同一期、同一批次。解析失敗就整批拒絕，
+    // 不要「靜靜只上載派發清單」——店舖頁會少了全公司對比而不自知。
+    let skuSummary: { rows: ZeroSalesSkuSummaryRow[]; filename: string } | undefined;
+    let skuSummaryStats: {
+      filename: string;
+      rows: number;
+      dispatch_skus: number;
+      matched_skus: number;
+      missing_skus: string[];
+      missing_optional: string[];
+    } | null = null;
+    if (skuFile) {
+      const summaryParsed = await parseZeroSalesSkuSummaryWorkbook(skuFile.buffer, config.maxImportRows);
+      if (!summaryParsed.ok || !summaryParsed.rows) {
+        await writeAuditEvent({
+          eventType: 'zero_sales_sku_summary_import_error',
+          actorRole: 'admin',
+          actor: req.adminUsername,
+          ip: getClientIp(req),
+          metadata: { filename: skuFile.originalname, errors: summaryParsed.errors ?? [] },
+        });
+        res.status(400).json({
+          error: 'By SKU 全公司匯總匯入失敗（整批未建立）',
+          field: 'sku_file',
+          totalRows: summaryParsed.totalRows,
+          errors: summaryParsed.errors ?? [],
+        });
+        return;
+      }
+      const summaryRows = summaryParsed.rows;
+      const summarySkus = new Set(summaryRows.map((r) => r.sku));
+      const dispatchSkus = Array.from(new Set(parsed.rows.map((r) => r.sku)));
+      const missing = dispatchSkus.filter((s) => !summarySkus.has(s));
+      skuSummaryStats = {
+        filename: skuFile.originalname,
+        rows: summaryRows.length,
+        dispatch_skus: dispatchSkus.length,
+        matched_skus: dispatchSkus.length - missing.length,
+        // 對不上的一般是新貨／已 cut，只列前 20 個方便追查
+        missing_skus: missing.slice(0, 20),
+        missing_optional: summaryParsed.missingOptional ?? [],
+      };
+      skuSummary = { rows: summaryRows, filename: skuFile.originalname };
+    }
+
     const autoFillRepeats = String(req.body.auto_fill_repeats ?? '1') !== '0';
     const replyRequired = String(req.body.reply_required ?? '1') !== '0';
     // 前端在「此週次／此檔案已上載過」的確認框按確定後，會帶 force=1 再送一次
@@ -3374,6 +3449,7 @@ adminRouter.post(
         replyRequired,
         replyNotice: meta.data.reply_notice ?? '',
         force,
+        skuSummary,
       });
     } catch (err) {
       // 重複上載：回 409 + 既有批次資料，前端可以問「仍要上載嗎？」
@@ -3394,7 +3470,7 @@ adminRouter.post(
       actor: req.adminUsername,
       ip: getClientIp(req),
       metadata: {
-        filename: file.originalname,
+        filename: file!.originalname,
         week_label: meta.data.week_label,
         batchId,
         totalRows: parsed.totalRows,
@@ -3405,11 +3481,13 @@ adminRouter.post(
         closed_batches: closedBatches.map((b) => ({ batch_id: b.id, week_label: b.week_label, pending: b.pending })),
         // 原表多出的欄位（例如 Shop Stock Qty (LLM)）：已忽略，記錄下來方便追溯來源格式變更
         ignored_columns: parsed.ignoredColumns ?? [],
+        sku_summary: skuSummaryStats,
       },
     });
     res.status(201).json({
       ok: true, batchId, totalRows: parsed.totalRows, closedBatches, autoFilled, replyRequired,
       ignoredColumns: parsed.ignoredColumns ?? [],
+      skuSummary: skuSummaryStats,
     });
   }),
 );

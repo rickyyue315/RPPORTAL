@@ -175,6 +175,50 @@
     return '';
   }
 
+  /** 千分位；null / undefined / 非數字一律回空字串（不顯示，不當 0） */
+  function fmtNum(v) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return '';
+    return v.toLocaleString('en-US');
+  }
+
+  /**
+   * 全公司同款貨表現（描述下方第三行細字，不另開欄）。
+   *
+   * 目的：讓店舖知道「唔係隻貨冇人要，係本舖賣唔到」——
+   * 全公司有幾多間舖有貨、其中幾多間 90 日零銷售、全公司合計仍賣出幾多件。
+   *
+   * 數據紀律：
+   *   * 三個數字全部來自該期附上的 By SKU 匯總（與零銷售同一次上載、同一期數）；
+   *   * 任何一項缺值就不顯示該項，絕不補 0（0 件＝全公司真的零銷售，與「冇資料」不同）；
+   *   * 只出聚合數字，不出店名、不出排名（與「存貨走勢」頁同一口徑）。
+   */
+  function companyLine(it) {
+    const co = it && it.company;
+    if (!co) return '';
+    const carry = typeof co.carry_shops === 'number' ? co.carry_shops : null;
+    const zero = typeof co.zero_sale_shops === 'number' ? co.zero_sale_shops : null;
+    const sold = typeof co.sold_qty_p90d === 'number' ? co.sold_qty_p90d : null;
+    const parts = [];
+    if (carry !== null) {
+      parts.push(`<span class="zs-prop zs-prop-co">全公司 ${fmtNum(carry)} 間舖有貨</span>`);
+    }
+    if (zero !== null) {
+      parts.push(`<span class="zs-prop zs-prop-co-miss">其中 ${fmtNum(zero)} 間 90 日零銷售</span>`);
+    }
+    if (sold !== null) {
+      parts.push(`<span class="zs-prop zs-prop-co-sold">合計賣出 ${fmtNum(sold)} 件</span>`);
+    }
+    if (!parts.length) return '';
+    const tip = [
+      '全公司同款貨（同一期 By SKU 報表）',
+      sold !== null ? `90 日合計賣出 ${fmtNum(sold)} 件` : '',
+      co.monthly_sold !== null && typeof co.monthly_sold === 'number' ? `店舖月均銷量 ${fmtNum(co.monthly_sold)} 件` : '',
+      co.net_sales_p90d !== null && typeof co.net_sales_p90d === 'number' ? `90 日 Net Sales HK$${fmtNum(co.net_sales_p90d)}` : '',
+      '「零銷售」＝該店 90 日內冇賣出且有過量存貨，實際零銷售店舖可能更多',
+    ].filter(Boolean).join('｜');
+    return `<div class="zs-props zs-props-company" title="${p.escapeHtml(tip)}">${parts.join('<span class="zs-prop-sep">·</span>')}</div>`;
+  }
+
   async function loadReasons() {
     const data = await p.api('/api/portal/zero-sales/reasons');
     reasons = data.reasons || [];
@@ -373,7 +417,7 @@
         let cell;
         if (c.key === 'Brand') cell = p.escapeHtml(brandCode(it));
         // 貨源與 RP Type 跟在描述下方，店舖一眼看到又不用橫向捲
-        else if (c.key === 'SKU Desc') cell = `${p.escapeHtml(payloadVal(it, 'SKU Desc'))}${propsLine(it)}`;
+        else if (c.key === 'SKU Desc') cell = `${p.escapeHtml(payloadVal(it, 'SKU Desc'))}${propsLine(it)}${companyLine(it)}`;
         else cell = p.escapeHtml(payloadVal(it, c.key));
         html += `<td>${cell}</td>`;
       });

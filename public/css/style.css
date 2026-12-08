@@ -1455,6 +1455,11 @@ table.zs-table td.zs-c-repeat { min-width: 200px; }
 .zs-prop-vd { color: #6b3fa0; }
 .zs-prop-rp { color: var(--body); }
 .zs-prop-sep { color: var(--faint); font-weight: 400; }
+/* 全公司同款貨對比（第三行細字）：只用來對比，不代表店舖好壞，所以不用紅／綠好壞色 */
+.zs-props-company { margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--border); }
+.zs-prop-co { color: var(--body); font-weight: 600; }
+.zs-prop-co-miss { color: #9a5b12; font-weight: 600; }
+.zs-prop-co-sold { color: var(--muted); font-weight: 600; }
 table.zs-table th, table.zs-table td { font-size: 13px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); }
 table.zs-table thead th {
   position: sticky; top: 0; z-index: 2;

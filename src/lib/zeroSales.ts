@@ -597,6 +597,10 @@ export const ZERO_SALES_STORE_EXPORT_COLUMNS = [
   '存貨量',
   'RP Type',
   'Safety Stock',
+  // 全公司同款貨（該期 By SKU 匯總；缺值留空，不寫 0）
+  '全公司有貨店舖',
+  '其中90日零銷售店舖',
+  '全公司90日賣出件數',
 ] as const;
 
 export interface ZeroSalesStoreExportItem {
@@ -619,6 +623,12 @@ export interface ZeroSalesStoreExportItem {
   prev_reason_label: string | null;
   /** 若回覆由系統自動套用，記錄來源週次；null／undefined = 店舖自行回覆 */
   auto_filled_from_week?: string | null;
+  /** 全公司同款貨數字（該期有附 By SKU 匯總才有；null = 該期冇資料） */
+  company?: {
+    carry_shops: number | null;
+    zero_sale_shops: number | null;
+    sold_qty_p90d: number | null;
+  } | null;
 }
 
 /** 「重複提示」欄：第N次上榜（上次 週次：原因）；首次上榜為空白 */
@@ -667,9 +677,13 @@ export async function buildZeroSalesStoreExportBuffer(items: ZeroSalesStoreExpor
       parseQty(p['Shop Stock Qty (CM)']) ?? p['Shop Stock Qty (CM)'] ?? '',
       p['RP Type'] ?? '',
       p['Safety Stock (現時)'] ?? '',
+      // 缺值一律留空儲存格（Excel 空 = 冇資料），不寫 0
+      it.company?.carry_shops ?? '',
+      it.company?.zero_sale_shops ?? '',
+      it.company?.sold_qty_p90d ?? '',
     ]);
   }
-  const widths = [12, 22, 16, 36, 16, 14, 10, 36, 34, 12, 12, 14];
+  const widths = [12, 22, 16, 36, 16, 14, 10, 36, 34, 12, 12, 14, 14, 18, 16];
   widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
   applyDefaultFont(workbook);

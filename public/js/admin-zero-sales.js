@@ -341,6 +341,7 @@
   async function upload() {
     const res = $('zs_upload_result');
     const file = $('zs_file').files[0];
+    const skuFile = $('zs_sku_file')?.files?.[0] || null;
     let week = ($('zs_week').value || '').trim();
     if (!week && $('zs_week_date')?.value) {
       refreshWeekFromDate();
@@ -350,6 +351,8 @@
     if (!file) { res.innerHTML = '<div class="alert alert-danger">請選擇 .xlsx</div>'; return; }
     const fd = new FormData();
     fd.append('file', file);
+    // 同一期的 By SKU 全公司匯總（可選）：與批次同一交易寫入，店舖頁才顯示得出全公司對比
+    if (skuFile) fd.append('sku_file', skuFile);
     fd.append('week_label', week);
     fd.append('note', $('zs_note').value || '');
     fd.append('auto_fill_repeats', $('zs_auto_fill_upload')?.checked === false ? '0' : '1');
@@ -394,13 +397,39 @@
       const ignoredText = ignored.length
         ? `<div class="small text-secondary mt-1">已忽略原表多出的欄位：${ignored.map((c) => esc(c)).join('、')}（不影響匯入，如要納入統計請通知 RP Team）</div>`
         : '';
-      res.innerHTML = `<div class="alert alert-success">已建立批次（${data.totalRows} 行）${autoText}${noReplyText}${closedText}。舊週次已轉為唯讀，店舖不能再回覆。${ignoredText}</div>`;
+      // By SKU 全公司匯總的覆蓋率：派發的 SKU 有幾多個能在匯總找到對應期數。
+      // 對不上的一般是新貨／已 cut，該行店舖頁就不會顯示全公司數字（不會補 0）。
+      const ss = data.skuSummary;
+      let skuSummaryText = '';
+      if (ss) {
+        const pct = ss.dispatch_skus ? Math.round((ss.matched_skus / ss.dispatch_skus) * 1000) / 10 : 0;
+        const lowCoverage = pct < 90;
+        const missingList = (ss.missing_skus || []);
+        const missingText = missingList.length
+          ? `<div class="small mt-1">未對上（前 ${missingList.length} 個）：${missingList.map((s) => esc(s)).join('、')}</div>`
+          : '';
+        const optionalText = (ss.missing_optional || []).length
+          ? `<div class="small text-secondary mt-1">By SKU 檔缺少可選欄位：${ss.missing_optional.map((c) => esc(c)).join('、')}（已留空處理，不會當 0）</div>`
+          : '';
+        skuSummaryText = `<div class="alert ${lowCoverage ? 'alert-warning' : 'alert-success'} mt-2">`
+          + `By SKU 全公司匯總：${esc(ss.filename)}（${ss.rows} 個 SKU）；`
+          + `本期派發 ${ss.dispatch_skus} 個 SKU，其中 <b>${ss.matched_skus}</b> 個對得上（${pct}%）`
+          + `${lowCoverage ? '——覆蓋率偏低，店舖會有不少行看不到全公司數字，請確認是否上載了同一期的報表' : ''}`
+          + `${missingText}${optionalText}</div>`;
+      }
+      res.innerHTML = `<div class="alert alert-success">已建立批次（${data.totalRows} 行）${autoText}${noReplyText}${closedText}。舊週次已轉為唯讀，店舖不能再回覆。${ignoredText}</div>${skuSummaryText}`;
       $('zs_file').value = '';
+      if ($('zs_sku_file')) $('zs_sku_file').value = '';
       await loadBatches(true);
       await loadSummary();
       refreshRepeatsIfOpen();
     } catch (err) {
-      res.innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
+      // By SKU 檔錯誤會以 field='sku_file' 回傳逐行原因，直接列出方便對照原表
+      const errs = err?.data?.errors;
+      const detail = (err?.data?.field === 'sku_file' && Array.isArray(errs) && errs.length)
+        ? `<div class="small mt-1">${errs.slice(0, 10).map((e) => `第 ${esc(String(e.row ?? ''))} 列：${esc(e.reason || '')}`).join('<br>')}</div>`
+        : '';
+      res.innerHTML = `<div class="alert alert-danger">${esc(err.message)}${detail}</div>`;
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '上載開新批次'; }
     }

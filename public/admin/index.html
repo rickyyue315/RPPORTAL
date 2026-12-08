@@ -358,6 +358,11 @@
               <div><label class="form-label">週次 (例如 2026-W40)</label><input type="text" id="zs_week" class="form-control" placeholder="2026-W40"><div class="hint" id="zs_week_hint">選擇日期後自動填入 ISO 週次，可再手改</div></div>
               <div class="flex-grow-1" style="min-width:200px"><label class="form-label">備註</label><input type="text" id="zs_note" class="form-control"></div>
               <div><label class="form-label">Excel (.xlsx)</label><input type="file" id="zs_file" accept=".xlsx" class="form-control"></div>
+              <div style="min-width:220px;max-width:380px">
+                <label class="form-label">By SKU 全公司匯總（可選）</label>
+                <input type="file" id="zs_sku_file" accept=".xlsx" class="form-control">
+                <div class="hint">同一期的 I14「By SKU」報表。上載後店舖會多看到一行「全公司幾多間舖有貨／幾多間 90 日零銷售／合計賣出幾多件」，只出合計，不出店名及排名。</div>
+              </div>
               <div class="align-self-end d-flex gap-2">
                 <a class="btn btn-outline-primary" href="/api/admin/zero-sales/template">下載模板</a>
                 <button class="btn btn-primary" id="btn_zs_upload">上載開新批次</button>

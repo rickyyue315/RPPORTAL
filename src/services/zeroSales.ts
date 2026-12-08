@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../db/pool.js';
 import { toHKDateString, toHKString } from '../lib/time.js';
 import type { PoolClient } from 'pg';
+import type { ZeroSalesSkuSummaryRow } from '../lib/zeroSalesSkuSummary.js';
 import { getEffectiveOmBySite } from './effectiveOm.js';
 
 export interface ZeroSalesBatchRow {
@@ -80,6 +81,34 @@ export interface ZeroSalesItemRow {
   auto_filled_from_week?: string;
   /** 此行的寫入上限：2 = 初次回覆 + 1 次修改；3 = 自動套用 + 2 次修改 */
   reply_limit?: number;
+  /**
+   * 全公司層面的同款貨表現（來自同批次附上的 By SKU 匯總）。
+   * null = 該期未附匯總或此 SKU 對不上，店舖頁不顯示此行（不會補 0）。
+   */
+  company?: ZeroSalesCompanyStats | null;
+}
+
+/**
+ * 全公司同款貨數字。所有欄位可為 null：原表空白／缺欄一律留空，
+ * 前端必須分得開「0 件」與「冇資料」。
+ */
+export interface ZeroSalesCompanyStats {
+  /** 有貨店舖數 (No. of Shop Carry) */
+  carry_shops: number | null;
+  /** 90 日零銷售且有過量存貨的店舖數 (No. of Overstock Shop (P90D 0 Sales)) */
+  zero_sale_shops: number | null;
+  /** 全公司 90 日合計賣出件數 (Sold Qty (P90D)) */
+  sold_qty_p90d: number | null;
+  /** 店舖月均銷量 (Shop Monthly Sold Qty (P90D)) */
+  monthly_sold: number | null;
+  /** 全公司 90 日 Net Sales（金額，可選） */
+  net_sales_p90d: number | null;
+}
+
+function numOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim());
+  return Number.isFinite(n) ? n : null;
 }
 
 export interface ZeroSalesReasonRow {
@@ -744,6 +773,58 @@ export class ZeroSalesDuplicateBatchError extends Error {
   }
 }
 
+/**
+ * 寫入 By SKU 全公司匯總（建立批次時同一交易內呼叫）。
+ * 每 300 行一個 INSERT，避免 9,600 行一次過撞到參數上限；回傳實際寫入行數。
+ */
+async function insertSkuSummary(
+  client: PoolClient,
+  batchId: string,
+  rows: ZeroSalesSkuSummaryRow[],
+): Promise<number> {
+  const CHUNK = 300;
+  let written = 0;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
+    const values: unknown[] = [];
+    const tuples: string[] = [];
+    for (const r of chunk) {
+      const n = values.length;
+      tuples.push(`(${Array.from({ length: 16 }, (_, k) => `$${n + k + 1}`).join(', ')})`);
+      values.push(
+        batchId, r.sku, r.brand, r.desc_text, r.buyer, r.supply_source, r.item_status,
+        r.carry_shops, r.zero_sale_shops, r.sold_qty_p90d, r.monthly_sold,
+        r.shop_stock_qty, r.wh_stock_qty, r.total_stock_qty, r.net_sales_p90d, r.gp_p90d,
+      );
+    }
+    await client.query(
+      `INSERT INTO zero_sales_sku_summary
+         (batch_id, sku, brand, desc_text, buyer, supply_source, item_status,
+          carry_shops, zero_sale_shops, sold_qty_p90d, monthly_sold,
+          shop_stock_qty, wh_stock_qty, total_stock_qty, net_sales_p90d, gp_p90d)
+       VALUES ${tuples.join(', ')}
+       ON CONFLICT (batch_id, sku) DO UPDATE SET
+         brand = EXCLUDED.brand,
+         desc_text = EXCLUDED.desc_text,
+         buyer = EXCLUDED.buyer,
+         supply_source = EXCLUDED.supply_source,
+         item_status = EXCLUDED.item_status,
+         carry_shops = EXCLUDED.carry_shops,
+         zero_sale_shops = EXCLUDED.zero_sale_shops,
+         sold_qty_p90d = EXCLUDED.sold_qty_p90d,
+         monthly_sold = EXCLUDED.monthly_sold,
+         shop_stock_qty = EXCLUDED.shop_stock_qty,
+         wh_stock_qty = EXCLUDED.wh_stock_qty,
+         total_stock_qty = EXCLUDED.total_stock_qty,
+         net_sales_p90d = EXCLUDED.net_sales_p90d,
+         gp_p90d = EXCLUDED.gp_p90d`,
+      values,
+    );
+    written += chunk.length;
+  }
+  return written;
+}
+
 export async function createBatch(input: {
   weekLabel: string;
   note: string;
@@ -758,6 +839,14 @@ export async function createBatch(input: {
   replyNotice?: string;
   /** true = 略過「同週次／同檔案」重複上載檢查（管理員在確認對話框按確定後才帶上） */
   force?: boolean;
+  /**
+   * 同一次上載附帶的 By SKU 全公司匯總（可選）。
+   * 與批次同一個交易寫入：匯總寫入失敗即整批回滾，不會出現「有批次但冇匯總」的半成品。
+   */
+  skuSummary?: {
+    rows: ZeroSalesSkuSummaryRow[];
+    filename: string;
+  };
 }): Promise<{ batchId: string; closedBatches: ZeroSalesClosedBatch[]; autoFilled: number; replyRequired: boolean }> {
   const replyRequired = input.replyRequired !== false;
   return withTransaction(async (client) => {
@@ -809,6 +898,15 @@ export async function createBatch(input: {
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (batch_id, site_code, sku) DO UPDATE SET payload = EXCLUDED.payload`,
         [batchId, r.siteCode, r.sku, JSON.stringify(r.data)],
+      );
+    }
+    // By SKU 全公司匯總：同一個交易內寫入，失敗即整批回滾，
+    // 避免出現「有批次、冇匯總」的半成品（店舖頁會靜靜少了那一行）。
+    if (input.skuSummary && input.skuSummary.rows.length) {
+      const written = await insertSkuSummary(client, batchId, input.skuSummary.rows);
+      await client.query(
+        'UPDATE zero_sales_batches SET sku_summary_rows = $1, sku_summary_filename = $2 WHERE id = $3',
+        [written, input.skuSummary.filename ?? '', batchId],
       );
     }
     // 即時封存：新批次上載後，之前所有仍開放的批次立刻轉為唯讀。
@@ -1206,10 +1304,24 @@ export async function listMyItems(siteCode: string, opts: { status?: string; bat
   const where = ['i.site_code = $1'];  const params: unknown[] = [siteCode];
   if (opts.status === 'pending' || opts.status === 'replied') { params.push(opts.status); where.push(`i.status = $${params.length}`); }
   if (opts.batchId) { params.push(opts.batchId); where.push(`i.batch_id = $${params.length}`); }
-  const r = await query<ZeroSalesItemRow>(
-    `SELECT i.*, b.week_label, b.reply_required, b.created_at AS batch_created_at, b.closed_at AS batch_closed_at
+  const r = await query<ZeroSalesItemRow & {
+    co_present?: boolean;
+    co_carry_shops?: unknown;
+    co_zero_sale_shops?: unknown;
+    co_sold_qty_p90d?: unknown;
+    co_monthly_sold?: unknown;
+    co_net_sales_p90d?: unknown;
+  }>(
+    `SELECT i.*, b.week_label, b.reply_required, b.created_at AS batch_created_at, b.closed_at AS batch_closed_at,
+            (s.sku IS NOT NULL) AS co_present,
+            s.carry_shops AS co_carry_shops,
+            s.zero_sale_shops AS co_zero_sale_shops,
+            s.sold_qty_p90d AS co_sold_qty_p90d,
+            s.monthly_sold AS co_monthly_sold,
+            s.net_sales_p90d AS co_net_sales_p90d
      FROM zero_sales_items i
      JOIN zero_sales_batches b ON b.id = i.batch_id
+     LEFT JOIN zero_sales_sku_summary s ON s.batch_id = i.batch_id AND s.sku = i.sku
      WHERE ${where.join(' AND ')}
      ORDER BY b.created_at DESC,
               CASE WHEN i.status = 'pending' THEN 0 ELSE 1 END,
@@ -1217,19 +1329,36 @@ export async function listMyItems(siteCode: string, opts: { status?: string; bat
      LIMIT 1000`,
     params,
   );
-  const mapped = r.rows.map((row) => ({
-    ...row,
-    payload: typeof row.payload === 'string' ? JSON.parse(row.payload as unknown as string) : (row.payload ?? {}),
-    replied_at: row.replied_at ? toHKString(row.replied_at) : null,
-    auto_filled_at: row.auto_filled_at ? toHKString(row.auto_filled_at as unknown as string) : null,
-    auto_filled: Boolean(row.auto_filled_at),
-    auto_filled_from_week: row.auto_filled_from_week ?? '',
-    reply_limit: row.reply_limit ?? 2,
-    batch_created_at: row.batch_created_at ? toHKString(row.batch_created_at as unknown as string) : undefined,
-    batch_closed_at: row.batch_closed_at ? toHKString(row.batch_closed_at as unknown as string) : null,
-    is_open: !row.batch_closed_at && row.reply_required !== false,
-    batch_date: row.batch_created_at ? toHKDateString(row.batch_created_at as unknown as string) : undefined,
-  }));
+  const mapped = r.rows.map((row) => {
+    // 拆走 join 用的原始欄，避免未經整理的 co_* 欄位外洩到 API 回應
+    const {
+      co_present, co_carry_shops, co_zero_sale_shops, co_sold_qty_p90d, co_monthly_sold, co_net_sales_p90d,
+      ...base
+    } = row;
+    return {
+      ...base,
+      payload: typeof base.payload === 'string' ? JSON.parse(base.payload as unknown as string) : (base.payload ?? {}),
+      replied_at: base.replied_at ? toHKString(base.replied_at) : null,
+      auto_filled_at: base.auto_filled_at ? toHKString(base.auto_filled_at as unknown as string) : null,
+      auto_filled: Boolean(base.auto_filled_at),
+      auto_filled_from_week: base.auto_filled_from_week ?? '',
+      reply_limit: base.reply_limit ?? 2,
+      batch_created_at: base.batch_created_at ? toHKString(base.batch_created_at as unknown as string) : undefined,
+      batch_closed_at: base.batch_closed_at ? toHKString(base.batch_closed_at as unknown as string) : null,
+      is_open: !base.batch_closed_at && base.reply_required !== false,
+      batch_date: base.batch_created_at ? toHKDateString(base.batch_created_at as unknown as string) : undefined,
+      // 只在該期確有 By SKU 匯總、且此 SKU 對得上時才回傳；否則 null（前端不顯示，不補 0）
+      company: co_present
+        ? {
+          carry_shops: numOrNull(co_carry_shops),
+          zero_sale_shops: numOrNull(co_zero_sale_shops),
+          sold_qty_p90d: numOrNull(co_sold_qty_p90d),
+          monthly_sold: numOrNull(co_monthly_sold),
+          net_sales_p90d: numOrNull(co_net_sales_p90d),
+        }
+        : null,
+    };
+  });
   return attachZeroSalesHistory(mapped);
 }
 

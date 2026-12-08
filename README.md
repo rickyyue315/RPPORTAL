@@ -330,6 +330,23 @@ pg_restore --no-owner --no-privileges --clean --if-exists \
 - **匯出**：Admin 匯出的「未回覆店舖」工作表不列無須回覆的週次；`記錄狀態` 欄標示「無須回覆（只供參考）」。店舖端匯出的狀態欄為「無須回覆」／「已回覆（本週無須回覆）」。
 - **API**：`PUT /api/admin/zero-sales/batches/:id/reply-required`，body `{ reply_required: boolean, notice?: string }`（省略 `notice` 時沿用原值）；上載 `POST /api/admin/zero-sales/batches` 可加 `reply_required=0` / `reply_notice`。切換會寫入審計 `zero_sales_reply_required_changed`。
 
+## 90日零銷售：By SKU 全公司匯總（店舖「其他舖賣到」對比）
+
+店舖見到自己 Top 10 零銷售，最常問的是「係隻貨冇人要，抑或係我賣唔到？」。答案是後台每週上載零銷售批次時，**順手多送一個同期的 I14「By SKU」報表**（可選），店舖頁每行描述下方就會多一行全公司數字。
+
+- **上載位置**：後台「零銷售」分頁上載卡 → 第二個檔案欄「**By SKU 全公司匯總（可選）**」。與派發清單**同一次上載、同一期數**，以 `batch_id` 綁死，不靠日期推導對齊。
+- **店舖看到甚麼**：`全公司 93 間舖有貨 · 其中 22 間 90 日零銷售 · 合計賣出 1,240 件`（細字第 3 行，**不另開欄**——現時 9 欄已佔 1087px，加欄會把「回覆」按鈕推出畫面）。只出聚合數字，**不出店名、不出排名**，與「存貨走勢」頁同一口徑。
+- **資料紀律**：
+  - 三個數字全部來自原表（`No. of Shop Carry` / `No. of Overstock Shop (P90D 0 Sales)` / `Sold Qty (P90D)`），不做減法推導。`Carry − Overstock(0 Sales)` 只是「有賣店數」的**上限**（庫存只有 1–2 件、或 0 銷售但缺貨的店，兩邊都不計），所以**不顯示「N 間舖賣到」**。
+  - 空白／缺欄／非數字 → `NULL`，店舖頁該項不顯示；**真的 `0` 件照顯示 `0` 件**（＝全公司都冇動，與「冇資料」是兩件事）。
+  - 該期冇附匯總、或 SKU 在匯總檔對不上（新貨／已 cut）→ 該行不顯示（`company = null`），不會補 0。
+- **覆蓋率回報**：上載完成後後台顯示「本期派發 N 個 SKU，其中 M 個對得上（%）」，並列出對不上的前 20 個；覆蓋率 < 90% 會轉黃色警告（通常代表上載了不同期的報表）。
+- **失敗處理**：By SKU 檔解析失敗 → 整批 400 拒絕（`field: 'sku_file'` + 逐行原因），**不會**只建立派發批次，避免店舖頁靜靜缺少全公司數字而不自知。匯總與批次同一個交易寫入。
+- **資料模型**：`zero_sales_sku_summary`（PK `batch_id + sku`，migration `046_zero_sales_sku_summary.sql`）＋ `zero_sales_batches.sku_summary_rows / sku_summary_filename`。
+- **API**：`GET /api/portal/zero-sales/my` 每行多回 `company: { carry_shops, zero_sale_shops, sold_qty_p90d, monthly_sold, net_sales_p90d } | null`（LEFT JOIN 主鍵，不外洩 `co_*` 原始欄）。店舖匯出 Excel 加 3 欄「全公司有貨店舖／其中90日零銷售店舖／全公司90日賣出件數」，缺值留空。
+- **前端**：`public/portal/js/zero-sales.js` 的 `companyLine()`（`fmtNum` 千分位）；CSS 在 `public/css/style.css` 的 `.zs-props` 群組（`.zs-props-company` 虛線上框；不用紅／綠好壞色，因為只作對比）。
+- **Parser**：`src/lib/zeroSalesSkuSummary.ts`——只認欄名不認欄序（上游 61 欄，中間插欄亦不錯位）、剔除第 1 欄為 `Total`／`總計` 的全公司合計列、SKU 重複即拒絕。測試：`test/zeroSalesSkuSummary.test.ts`。
+
 ## 店舖「沒有回覆次數」Dashboard（沒回覆次數分頁）
 
 店舖想知自己「有幾多週冇交零銷售回覆」。`/portal/zero-sales.html` 第三個分頁（`#missed`）把這件事故意做成**累積紀錄**，而不是只顯示本週待辦。

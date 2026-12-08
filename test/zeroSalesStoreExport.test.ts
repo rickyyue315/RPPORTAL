@@ -55,11 +55,29 @@ async function readSheet(buf: Buffer): Promise<{ headers: string[]; rows: Record
 }
 
 describe('buildZeroSalesStoreExportBuffer', () => {
-  it('欄名為店舖版面指定的 12 欄', async () => {
+  it('欄名為店舖版面指定的 12 欄 + 3 欄全公司對比', async () => {
     const buf = await buildZeroSalesStoreExportBuffer([item()]);
     const { headers } = await readSheet(buf);
     expect(headers).toEqual([...ZERO_SALES_STORE_EXPORT_COLUMNS]);
-    expect(headers).toEqual(['週次', 'Brand', 'SKU', '描述', 'Warehouse/Vendor', 'SKU上載日期', '狀態', '店舖本次回覆', '重複提示', '存貨量', 'RP Type', 'Safety Stock']);
+    expect(headers).toEqual([
+      '週次', 'Brand', 'SKU', '描述', 'Warehouse/Vendor', 'SKU上載日期', '狀態', '店舖本次回覆',
+      '重複提示', '存貨量', 'RP Type', 'Safety Stock',
+      '全公司有貨店舖', '其中90日零銷售店舖', '全公司90日賣出件數',
+    ]);
+  });
+
+  it('全公司對比三欄：有資料照填，該期冇匯總則留空（不寫 0）', async () => {
+    const withCo = await readSheet(await buildZeroSalesStoreExportBuffer([
+      item({ sku: 'CO1', company: { carry_shops: 93, zero_sale_shops: 22, sold_qty_p90d: 1240 } }),
+    ]));
+    expect(withCo.rows[0]!['全公司有貨店舖']).toBe(93);
+    expect(withCo.rows[0]!['其中90日零銷售店舖']).toBe(22);
+    expect(withCo.rows[0]!['全公司90日賣出件數']).toBe(1240);
+
+    const noCo = await readSheet(await buildZeroSalesStoreExportBuffer([item({ sku: 'CO2' })]));
+    expect(noCo.rows[0]!['全公司有貨店舖']).toBe('');
+    expect(noCo.rows[0]!['其中90日零銷售店舖']).toBe('');
+    expect(noCo.rows[0]!['全公司90日賣出件數']).toBe('');
   });
 
   it('已回覆行：狀態=已回覆、本次回覆=原因+補充（兩行）、存貨量為數字', async () => {

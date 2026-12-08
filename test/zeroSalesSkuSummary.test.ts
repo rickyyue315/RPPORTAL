@@ -165,6 +165,92 @@ describe('parseZeroSalesSkuSummaryWorkbook', () => {
   });
 });
 
+/**
+ * 供應商自動匯出格式（ExcelJS 開唔到）：
+ * 單一 Export 工作表、`<x:row>`／`<x:c>` 前綴 namespace、inline string、
+ * 無 sharedStrings、儲存格無 `r` 屬性（只有位置）。
+ * 2026-12-08 真實檔 By SKU_ALLSKU_08Dec2026.xlsx 就係呢種。
+ */
+async function buildVendorExportXlsx(
+  headers: string[],
+  rows: Array<Array<string | number>>,
+  footer?: string,
+): Promise<Buffer> {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cell = (v: string | number) => (typeof v === 'number'
+    ? `<x:c s="2"><x:v>${v}</x:v></x:c>`
+    : (v === ''
+      ? '<x:c s="2"/>'
+      : `<x:c s="2" t="inlineStr"><x:is><x:t>${esc(v)}</x:t></x:is></x:c>`));
+  const rowXml = (cells: Array<string | number>) => `<x:row>${cells.map(cell).join('')}</x:row>`;
+  const sheetXml = '﻿<?xml version="1.0" encoding="utf-8"?>'
+    + '<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>'
+    + rowXml(headers)
+    + rows.map(rowXml).join('')
+    + '<x:row />'
+    + (footer ? rowXml([footer]) : '')
+    + '</x:sheetData></x:worksheet>';
+  const wbXml = '﻿<?xml version="1.0" encoding="utf-8"?>'
+    + '<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheets>'
+    + '<x:sheet name="Export" sheetId="1" r:id="R1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" />'
+    + '</x:sheets></x:workbook>';
+  const JSZip = (await import('jszip')).default;
+  const zip = new JSZip();
+  zip.file('xl/workbook.xml', wbXml);
+  zip.file('xl/worksheets/sheet1.xml', sheetXml);
+  return Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
+}
+
+describe('parseZeroSalesSkuSummaryWorkbook（供應商自動匯出格式）', () => {
+  it('x: 前綴 namespace + inlineStr 都讀得到，數值與文字分得清', async () => {
+    const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, [
+      // 用數字 cell 模擬 BI 匯出（numeric 用 <x:v>）
+      BY_SKU_HEADERS.map((h) => {
+        if (h === 'SKU') return '1234567';
+        if (h === 'Brand') return 'EYG - EO YUNG GAM(HAN BANG)';
+        if (h === 'SKU Desc') return 'BAMBOO FUNGUS 30G';
+        if (h === 'No. of Shop Carry') return 93;
+        if (h === 'No. of Overstock Shop (P90D 0 Sales)') return 22;
+        if (h === 'Sold Qty (P90D)') return 1240;
+        if (h === 'Shop Monthly Sold Qty (P90D)') return 14;
+        return '';
+      }),
+    ]);
+    const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);
+    expect(r.ok).toBe(true);
+    expect(r.sheetName).toBe('Export');
+    expect(r.totalRows).toBe(1);
+    expect(r.rows![0]).toMatchObject({
+      sku: '1234567',
+      brand: 'EYG - EO YUNG GAM(HAN BANG)',
+      desc_text: 'BAMBOO FUNGUS 30G',
+      carry_shops: 93,
+      zero_sale_shops: 22,
+      sold_qty_p90d: 1240,
+      monthly_sold: 14,
+    });
+  });
+
+  it('檔尾「Applied filters」說明列（SKU 空白）會被略過，不會變成資料列', async () => {
+    const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, [
+      BY_SKU_HEADERS.map((h) => (h === 'SKU' ? '1234567' : h === 'No. of Shop Carry' ? 93 : h === 'Sold Qty (P90D)' ? 5 : '')),
+      BY_SKU_HEADERS.map((h) => (h === 'Item' ? 'Total' : '')),
+    ], 'Applied filters:\nSITE_CODE is not HA21');
+    const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);
+    expect(r.ok).toBe(true);
+    expect(r.rows!.map((x) => x.sku)).toEqual(['1234567']);
+  });
+
+  it('表頭有 &gt; 等 XML 實體亦能對位（其餘欄不受影響）', async () => {
+    const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, []);
+    const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);
+    // 冇資料列 → 明確報「沒有任何 SKU 資料列」，而不是「格式錯誤」
+    expect(r.ok).toBe(false);
+    expect(r.errors?.[0]?.reason).toContain('沒有任何 SKU 資料列');
+    expect(r.missingOptional).toEqual([]);
+  });
+});
+
 describe('零銷售批次附上 By SKU 匯總（店舖頁全公司對比）', () => {
   let app: Express;
   let db: PGlite;

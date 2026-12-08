@@ -346,7 +346,8 @@ pg_restore --no-owner --no-privileges --clean --if-exists \
 - **資料模型**：`zero_sales_sku_summary`（PK `batch_id + sku`，migration `046_zero_sales_sku_summary.sql`）＋ `zero_sales_batches.sku_summary_rows / sku_summary_filename`。
 - **API**：`GET /api/portal/zero-sales/my` 每行多回 `company: { carry_shops, zero_sale_shops, sold_qty_p90d, monthly_sold, net_sales_p90d } | null`（LEFT JOIN 主鍵，不外洩 `co_*` 原始欄）。店舖匯出 Excel 加 3 欄「全公司有貨店舖／其中90日零銷售店舖／全公司90日賣出件數」，缺值留空。
 - **前端**：`public/portal/js/zero-sales.js` 的 `companyLine()`（`fmtNum` 千分位）；CSS 在 `public/css/style.css` 的 `.zs-props` 群組（`.zs-props-company` 虛線上框；不用紅／綠好壞色，因為只作對比）。
-- **Parser**：`src/lib/zeroSalesSkuSummary.ts`——只認欄名不認欄序（上游 61 欄，中間插欄亦不錯位）、剔除第 1 欄為 `Total`／`總計` 的全公司合計列、SKU 重複即拒絕。測試：`test/zeroSalesSkuSummary.test.ts`。
+- **Parser**：`src/lib/zeroSalesSkuSummary.ts`——只認欄名不認欄序（上游 63 欄，中間插欄亦不錯位）、剔除第 1 欄為 `Total`／`總計` 的全公司合計列、SKU 重複即拒絕。測試：`test/zeroSalesSkuSummary.test.ts`。
+- **兩種檔案格式都要食**（v2.32.2）：① 標準 Excel 另存 → ExcelJS；② **供應商自動匯出**（單一 `Export` 工作表、`<x:row>`／`<x:c>` 前綴 namespace、inline string、無 sharedStrings、儲存格無 `r` 屬性）→ ExcelJS 會直接拋 `Cannot read properties of undefined (reading 'sheets')`，改用內建寬鬆讀取器（JSZip + 逐列正則，9,465 行／23MB XML 約 0.35 秒）。此格式檔尾有一列「Applied filters: …」篩選說明，SKU 欄空白會被略過。錯誤訊息分得清「開唔到檔案」（`field: 'file'`）與「開到但搵唔到 By SKU 表頭」（`field: 'header'`）。
 
 ## 店舖「沒有回覆次數」Dashboard（沒回覆次數分頁）
 

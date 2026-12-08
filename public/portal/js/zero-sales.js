@@ -206,12 +206,13 @@
       parts.push(`<span class="zs-prop zs-prop-co-miss">其中 ${fmtNum(zero)} 間 90 日零銷售</span>`);
     }
     if (sold !== null) {
-      parts.push(`<span class="zs-prop zs-prop-co-sold">合計賣出 ${fmtNum(sold)} 件</span>`);
+      // 一定要寫明「90 日」：原表係 Sold Qty (P90D)，唔係每月銷量
+      parts.push(`<span class="zs-prop zs-prop-co-sold">90 日合計賣出 ${fmtNum(sold)} 件</span>`);
     }
     if (!parts.length) return '';
     const tip = [
       '全公司同款貨（同一期 By SKU 報表）',
-      sold !== null ? `90 日合計賣出 ${fmtNum(sold)} 件` : '',
+      sold !== null ? `90 日合計賣出 ${fmtNum(sold)} 件（不是每月數字）` : '',
       co.monthly_sold !== null && typeof co.monthly_sold === 'number' ? `店舖月均銷量 ${fmtNum(co.monthly_sold)} 件` : '',
       co.net_sales_p90d !== null && typeof co.net_sales_p90d === 'number' ? `90 日 Net Sales HK$${fmtNum(co.net_sales_p90d)}` : '',
       '「零銷售」＝該店 90 日內冇賣出且有過量存貨，實際零銷售店舖可能更多',

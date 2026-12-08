@@ -213,7 +213,11 @@
     const tip = [
       '全公司同款貨（同一期 By SKU 報表）',
       sold !== null ? `90 日合計賣出 ${fmtNum(sold)} 件（不是每月數字）` : '',
-      co.monthly_sold !== null && typeof co.monthly_sold === 'number' ? `店舖月均銷量 ${fmtNum(co.monthly_sold)} 件` : '',
+      // Shop Monthly Sold Qty (P90D) 在這個 By SKU 檔係「全公司月均」＝Sold÷3（已用真實檔核對
+      // 8,599 行，比率穩定 1.017），不是每店月均，所以只作參考不作主句
+      co.monthly_sold !== null && typeof co.monthly_sold === 'number'
+        ? `全公司月均約 ${fmtNum(Math.round(co.monthly_sold))} 件`
+        : '',
       co.net_sales_p90d !== null && typeof co.net_sales_p90d === 'number' ? `90 日 Net Sales HK$${fmtNum(co.net_sales_p90d)}` : '',
       '「零銷售」＝該店 90 日內冇賣出且有過量存貨，實際零銷售店舖可能更多',
     ].filter(Boolean).join('｜');

@@ -241,6 +241,44 @@ describe('parseZeroSalesSkuSummaryWorkbook（供應商自動匯出格式）', ()
     expect(r.rows!.map((x) => x.sku)).toEqual(['1234567']);
   });
 
+  it('Total 列 SKU 欄有值（真實檔為 "9465"）亦必須剔除', async () => {
+    // 模擬真實檔尾：Total 列 63 格齊全，SKU 欄 = 9465，其餘為全公司合計
+    const totalRow = BY_SKU_HEADERS.map((h) => {
+      if (h === 'Item') return 'Total';
+      if (h === 'Valuation Class') return 'Local Vendor (100% Return';
+      if (h === 'Buyer') return '100 - Dummy';
+      if (h === 'BRAND' || h === 'Brand') return 'ABB - ABIB';
+      if (h === 'SKU') return 9465;
+      if (h === 'No. of Shop Carry') return 93;
+      if (h === 'Sold Qty (P90D)') return 10996669;
+      return '';
+    });
+    const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, [
+      BY_SKU_HEADERS.map((h) => (h === 'SKU' ? '1234567' : h === 'No. of Shop Carry' ? 93 : h === 'Sold Qty (P90D)' ? 1240 : '')),
+      totalRow,
+    ], 'Applied filters:\r\ndummy filter (I14 SKU Summary) is not 0\r\nSITE_CODE is not HA21, HA43');
+    const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);
+    expect(r.ok).toBe(true);
+    expect(r.rows!.map((x) => x.sku)).toEqual(['1234567']);
+    expect(r.rows!.some((x) => x.sku === '9465')).toBe(false);
+  });
+
+  it('Total 字頭落在第 2 欄（第 1 欄留空）亦要剔除', async () => {
+    const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, [
+      BY_SKU_HEADERS.map((h) => (h === 'SKU' ? '1234567' : h === 'No. of Shop Carry' ? 93 : '')),
+      BY_SKU_HEADERS.map((h, i) => {
+        if (i === 0) return '';
+        if (i === 1) return 'Total';
+        if (h === 'SKU') return '9999';
+        if (h === 'Sold Qty (P90D)') return 888888;
+        return '';
+      }),
+    ]);
+    const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);
+    expect(r.ok).toBe(true);
+    expect(r.rows!.map((x) => x.sku)).toEqual(['1234567']);
+  });
+
   it('表頭有 &gt; 等 XML 實體亦能對位（其餘欄不受影響）', async () => {
     const buf = await buildVendorExportXlsx(BY_SKU_HEADERS, []);
     const r = await parseZeroSalesSkuSummaryWorkbook(buf, 20000);

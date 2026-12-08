@@ -55,6 +55,27 @@ const MAX_COLUMNS = 120;
 
 /** 全公司合計列的第 1 欄標記（大小寫不拘） */
 const TOTAL_ROW_LABELS = new Set(['total', 'grand total', '總計', '合計', '總和']);
+/** 匯出工具在檔尾加的篩選說明列（例：`Applied filters:\r\ndummy filter (I14 SKU Summary) is not 0…`） */
+const FILTER_NOTE_RE = /^applied filters?\s*[:：]/i;
+
+/**
+ * 判斷「不是資料」的列：全公司 Total 列與檔尾篩選說明列。
+ *
+ * 為何要掃多過第一欄：
+ *   * 不同匯出工具會把 Total 放喺第 1 或第 2 欄（第 1 欄留空）；
+ *   * 真實檔（By SKU_ALLSKU_08Dec2026）嘅 Total 列 **SKU 欄有值 `9465`**，
+ *     所以「SKU 空白就跳過」唔夠——一漏就會多一隻假 SKU，帶住全公司合計數字。
+ * 只掃最前 3 欄，避免把描述／品牌叫 "Total" 的貨品誤殺。
+ */
+function isNonDataRow(cells: string[]): boolean {
+  for (const c of cells.slice(0, 3)) {
+    const t = c.trim();
+    if (!t) continue;
+    if (TOTAL_ROW_LABELS.has(t.toLowerCase())) return true;
+    if (FILTER_NOTE_RE.test(t)) return true;
+  }
+  return false;
+}
 
 export interface ZeroSalesSkuSummaryRow {
   sku: string;
@@ -386,9 +407,9 @@ function mapGrid(grid: RawGrid, maxRows: number): ZeroSalesSkuSummaryParsed {
   };
 
   for (const cells of grid.rows) {
-    const firstCell = (cells[0] ?? '').trim();
-    // 全公司合計列：不剔除會令同一 SKU 重複出現
-    if (TOTAL_ROW_LABELS.has(firstCell.toLowerCase())) continue;
+    // 全公司 Total 列／檔尾「Applied filters」說明列：一定要剔除。
+    // Total 列的 SKU 欄可能是有值（真實檔為 "9465"），只靠「SKU 空白」會漏。
+    if (isNonDataRow(cells)) continue;
     const sku = readText(cells, 'sku').trim();
     if (!sku) continue;
     // 重複表頭列（有些匯出檔每頁重印表頭）

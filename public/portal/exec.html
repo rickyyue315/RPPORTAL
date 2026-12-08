@@ -138,6 +138,100 @@
             </div>
           </div>
 
+          <!-- Executive Visual Diagnostics Row 1: Bubble + Dumbbell -->
+          <div class="grid-2-eq">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>GMROI 雙因子氣泡圖（毛利率 × 存貨周轉率）</h2>
+                  <div class="card-sub">拆解低回報成因（毛利不足 vs 周轉太慢）；氣泡大小＝全線存貨成本，點擊可鑽取明細</div>
+                </div>
+                <div class="seg-group" id="bubble_dim_btns">
+                  <button type="button" class="seg-btn active" data-dim="cate">按 Cate</button>
+                  <button type="button" class="seg-btn" data-dim="buyer">按 Buyer</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="bubble_chart_wrap"></div>
+                <div class="chart-legend" id="bubble_legend"></div>
+                <div class="chart-note">
+                  💡 <strong>如何解讀：</strong>全線 GMROI ＝ 毛利率 GP% × 存貨周轉率（Sales ÷ 全線存貨成本），虛線為全公司 GMROI 基準等高線。<strong>右上角</strong>為「高毛利＋快周轉」黃金區；落在<strong>左上方</strong>（毛利高但周轉慢）應減庫存加速去化；落在<strong>右下方</strong>（賣得快但毛利低）應檢討定價與折扣。氣泡愈大代表佔用資金愈重。
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>店舖 vs 全線 GMROI 落差圖（倉存拖累診斷）</h2>
+                  <div class="card-sub">對比不含倉（店舖）與含倉（全線）回報差距，快速揪出「門市好賣但倉庫壓貨」品類</div>
+                </div>
+                <div class="chart-ctrl-row">
+                  <div class="seg-group" id="dumbbell_dim_btns">
+                    <button type="button" class="seg-btn active" data-dim="cate">按 Cate</button>
+                    <button type="button" class="seg-btn" data-dim="buyer">按 Buyer</button>
+                  </div>
+                  <div class="seg-group" id="dumbbell_sort_btns">
+                    <button type="button" class="seg-btn active" data-sort="gap">按落差</button>
+                    <button type="button" class="seg-btn" data-sort="gmroi">按全線</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="dumbbell_chart_wrap"></div>
+                <div class="chart-legend" id="dumbbell_legend"></div>
+                <div class="chart-note">
+                  💡 <strong>如何解讀：</strong>實心點為「全線 GMROI（含倉庫）」，空心點為「店舖 GMROI（不含倉庫）」，虛線為全公司基準。<strong>連線愈長（橙色警示）代表倉庫存貨對回報的拖累愈大</strong>——此類品類應優先檢討倉庫安全庫存與補貨節奏，而非急於門市減價清貨。點擊任一列可檢視 SKU 明細。
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Executive Visual Diagnostics Row 2: Pareto + Stock Health -->
+          <div class="grid-2-eq">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>SKU 80/20 帕累托效率曲線（累計銷售 vs 累計存貨）</h2>
+                  <div class="card-sub">對比業績集中度與存貨佔用，量化精簡長尾 SKU 對銷售與資金的實際影響</div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="pareto_chart_wrap"></div>
+                <div class="chart-legend" id="pareto_legend"></div>
+                <div class="chart-note" id="pareto_note">
+                  💡 <strong>如何解讀：</strong>橫軸將所有實質活躍 SKU 按 12M 銷售額由高至低排序。藍線（累計銷售 %）愈快爬升至 80%，代表業績愈集中於少數核心主力；當藍線已趨平緩、橙虛線（累計存貨 %）卻仍持續上升，右側<strong>紅色陰影區</strong>即為「低業績貢獻、高資金佔用」的建議精簡長尾區。
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>存貨健康結構堆疊圖（4 大處置象限拆解）</h2>
+                  <div class="card-sub">按管理處置象限拆解各品類／Buyer 存貨，一眼鎖定問題資金最集中區域</div>
+                </div>
+                <div class="chart-ctrl-row">
+                  <div class="seg-group" id="health_dim_btns">
+                    <button type="button" class="seg-btn active" data-dim="cate">按 Cate</button>
+                    <button type="button" class="seg-btn" data-dim="buyer">按 Buyer</button>
+                  </div>
+                  <div class="seg-group" id="health_mode_btns">
+                    <button type="button" class="seg-btn active" data-mode="amount">金額 ($M)</button>
+                    <button type="button" class="seg-btn" data-mode="pct">佔比 (%)</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart-wrap" id="health_chart_wrap"></div>
+                <div class="chart-legend" id="health_legend"></div>
+                <div class="chart-note">
+                  💡 <strong>如何解讀：</strong>🟢 <strong>健康主力</strong>維持穩定供應；🟡 <strong>帶病主力</strong>核心高銷但毛利／周轉異常，須優先救治；🟠 <strong>優化調整</strong>持續觀察；🔴 <strong>立即停單清貨</strong>應即截停採購並去化。看「金額」抓最大資金缺口，切「佔比 %」抓異常比例過高的小品類；點擊任一列可鑽取 SKU 明細。
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="card" id="gmroi_attr_card">
             <div class="card-head">
               <div>
@@ -792,6 +886,9 @@
     </div>
     <img id="lb_img" src="" alt="" />
   </div>
+
+  <!-- Shared Floating Chart Tooltip -->
+  <div id="exec_chart_tip" class="exec-chart-tip hidden"></div>
 
   <script src="/portal/js/exec.js"></script>
 </body>

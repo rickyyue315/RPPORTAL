@@ -59,6 +59,37 @@ export interface S27TrendPoint {
   buyerGmroi?: Record<string, number | null>;
 }
 
+export interface S27ParetoPoint {
+  skuPct: number;
+  skuCount: number;
+  salesPct: number;
+  stockPct: number;
+}
+
+export interface S27StockHealthRow {
+  label: string;
+  healthy: number;
+  sick: number;
+  optimize: number;
+  cut: number;
+  other: number;
+  total: number;
+}
+
+export interface S27OverviewCharts {
+  pareto: {
+    activeSku: number;
+    idealMax: number;
+    cutCount: number;
+    cutPct: number;
+    cutSalesPct: number;
+    cutStockPct: number;
+    points: S27ParetoPoint[];
+  } | null;
+  stockHealthByCate: S27StockHealthRow[];
+  stockHealthByBuyer: S27StockHealthRow[];
+}
+
 export interface S27SkuRow {
   sku: string;
   brand: string;
@@ -387,10 +418,16 @@ export async function getS27Overview(reportDate?: string): Promise<{
   selected: S27BatchMeta | null;
   previous: S27BatchMeta | null;
   summary: S27SummaryJson | null;
+  charts: S27OverviewCharts;
 }> {
+  const emptyCharts: S27OverviewCharts = {
+    pareto: null,
+    stockHealthByCate: [],
+    stockHealthByBuyer: [],
+  };
   const batches = await listS27Batches();
   if (batches.length === 0) {
-    return { batches: [], trend: [], selected: null, previous: null, summary: null };
+    return { batches: [], trend: [], selected: null, previous: null, summary: null, charts: emptyCharts };
   }
 
   const selectedIdx = reportDate
@@ -553,7 +590,151 @@ export async function getS27Overview(reportDate?: string): Promise<{
     };
   });
 
-  return { batches, trend, selected, previous, summary };
+  let charts: S27OverviewCharts = emptyCharts;
+  if (selected.has_details) {
+    const keepCount = Math.max(1, selected.active_sku - selected.cut_count);
+    const [paretoRes, cateHealthRes, buyerHealthRes] = await Promise.all([
+      query<{
+        rn: number;
+        total_n: number;
+        cum_s: string;
+        tot_s: string;
+        cum_st: string;
+        tot_st: string;
+      }>(
+        `WITH ranked AS (
+           SELECT
+             ROW_NUMBER() OVER (ORDER BY COALESCE(sales_12m, 0) DESC, sku ASC) AS rn,
+             COUNT(*) OVER () AS total_n,
+             GREATEST(COALESCE(sales_12m, 0), 0) AS s,
+             GREATEST(COALESCE(stock_cost, 0), 0) AS st
+           FROM s27_sku_details
+           WHERE batch_id = $1
+             AND tier NOT IN ('休眠主檔 (無銷無貨無單)', '非活躍／待清 (Discontinued/Pending)')
+             AND tier NOT LIKE '非活躍%'
+         ),
+         cum AS (
+           SELECT
+             rn,
+             total_n,
+             SUM(s) OVER (ORDER BY rn) AS cum_s,
+             SUM(s) OVER () AS tot_s,
+             SUM(st) OVER (ORDER BY rn) AS cum_st,
+             SUM(st) OVER () AS tot_st
+           FROM ranked
+         )
+         SELECT rn::int, total_n::int, cum_s::text, tot_s::text, cum_st::text, tot_st::text
+         FROM cum
+         WHERE rn = total_n
+            OR rn = $2
+            OR (total_n >= 20 AND rn % GREATEST(1, (total_n / 20)) = 0)
+            OR total_n < 20
+         ORDER BY rn ASC`,
+        [selected.id, keepCount],
+      ),
+      query<{
+        label: string;
+        healthy: string;
+        sick: string;
+        optimize: string;
+        cut: string;
+        other: string;
+        total: string;
+      }>(
+        `SELECT mch1 AS label,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%健康主力%'), 0)::text AS healthy,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%帶病主力%'), 0)::text AS sick,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%優化調整%'), 0)::text AS optimize,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%立即停單清貨%'), 0)::text AS cut,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant NOT ILIKE '%健康主力%' AND quadrant NOT ILIKE '%帶病主力%' AND quadrant NOT ILIKE '%優化調整%' AND quadrant NOT ILIKE '%立即停單清貨%'), 0)::text AS other,
+                COALESCE(SUM(stock_cost), 0)::text AS total
+           FROM s27_sku_details
+          WHERE batch_id = $1 AND mch1 <> ''
+          GROUP BY mch1
+          ORDER BY SUM(stock_cost) DESC NULLS LAST`,
+        [selected.id],
+      ),
+      query<{
+        label: string;
+        healthy: string;
+        sick: string;
+        optimize: string;
+        cut: string;
+        other: string;
+        total: string;
+      }>(
+        `SELECT buyer AS label,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%健康主力%'), 0)::text AS healthy,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%帶病主力%'), 0)::text AS sick,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%優化調整%'), 0)::text AS optimize,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant ILIKE '%立即停單清貨%'), 0)::text AS cut,
+                COALESCE(SUM(stock_cost) FILTER (WHERE quadrant NOT ILIKE '%健康主力%' AND quadrant NOT ILIKE '%帶病主力%' AND quadrant NOT ILIKE '%優化調整%' AND quadrant NOT ILIKE '%立即停單清貨%'), 0)::text AS other,
+                COALESCE(SUM(stock_cost), 0)::text AS total
+           FROM s27_sku_details
+          WHERE batch_id = $1 AND buyer <> ''
+          GROUP BY buyer
+          ORDER BY SUM(stock_cost) DESC NULLS LAST`,
+        [selected.id],
+      ),
+    ]);
+
+    let pareto: S27OverviewCharts['pareto'] = null;
+    if (paretoRes.rows.length > 0) {
+      const totalN = paretoRes.rows[0]!.total_n;
+      const totS = Number(paretoRes.rows[0]!.tot_s) || 0;
+      const totSt = Number(paretoRes.rows[0]!.tot_st) || 0;
+      const points: S27ParetoPoint[] = [{ skuPct: 0, skuCount: 0, salesPct: 0, stockPct: 0 }];
+      let keepSalesPct = 100;
+      let keepStockPct = 100;
+      for (const r of paretoRes.rows) {
+        const skuPct = totalN > 0 ? Math.round((r.rn / totalN) * 1000) / 10 : 0;
+        const salesPct = totS > 0 ? Math.round((Number(r.cum_s) / totS) * 1000) / 10 : 0;
+        const stockPct = totSt > 0 ? Math.round((Number(r.cum_st) / totSt) * 1000) / 10 : 0;
+        points.push({ skuPct, skuCount: r.rn, salesPct, stockPct });
+        if (r.rn === keepCount) {
+          keepSalesPct = salesPct;
+          keepStockPct = stockPct;
+        }
+      }
+      const effCut = Math.max(0, Math.min(totalN, selected.cut_count));
+      const cutPct = totalN > 0 ? Math.round((effCut / totalN) * 1000) / 10 : 0;
+      pareto = {
+        activeSku: totalN,
+        idealMax: selected.ideal_max,
+        cutCount: effCut,
+        cutPct,
+        cutSalesPct: Math.max(0, Math.round((100 - keepSalesPct) * 10) / 10),
+        cutStockPct: Math.max(0, Math.round((100 - keepStockPct) * 10) / 10),
+        points,
+      };
+    }
+
+    const mapHealth = (r: {
+      label: string;
+      healthy: string;
+      sick: string;
+      optimize: string;
+      cut: string;
+      other: string;
+      total: string;
+    }): S27StockHealthRow => ({
+      label: r.label,
+      healthy: Number(r.healthy) || 0,
+      sick: Number(r.sick) || 0,
+      optimize: Number(r.optimize) || 0,
+      cut: Number(r.cut) || 0,
+      other: Number(r.other) || 0,
+      total: Number(r.total) || 0,
+    });
+
+    charts = {
+      pareto,
+      stockHealthByCate: cateHealthRes.rows.map(mapHealth),
+      stockHealthByBuyer: buyerHealthRes.rows.map(mapHealth),
+    };
+  }
+
+  return { batches, trend, selected, previous, summary, charts };
 }
 
 export interface S27SkuQuery {

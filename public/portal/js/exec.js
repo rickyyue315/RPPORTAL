@@ -10,6 +10,11 @@
     trendMetric: 'gmroi',
     trendGmroiDim: 'company',
     trendGmroiPick: '__TOP5__',
+    bubbleDim: 'cate',
+    dumbbellDim: 'cate',
+    dumbbellSort: 'gap',
+    healthDim: 'cate',
+    healthMode: 'amount',
     selectedCate: '',
     sstMode: 'adj',
     skuPage: 1,
@@ -264,6 +269,10 @@
     renderKpis(selected, previous);
     renderTrendChart(trend || []);
     renderQuadrants(summary.quadrants || []);
+    renderBubbleChart();
+    renderDumbbellChart();
+    renderParetoChart();
+    renderStockHealthChart();
     renderRetentionTable(summary.retention || []);
     renderPlCompare(summary.plSummary || []);
     renderCateRanges(catesNoTot);
@@ -554,6 +563,481 @@
     $('trend_chart_wrap').innerHTML = svg;
     $('trend_legend').innerHTML =
       legendHtml + (pts.length === 1 ? '<span class="muted">（目前僅有 1 期數據，下週上載後將自動連成每週趨勢線）</span>' : '');
+  }
+
+  /* ---- Shared Floating Tooltip & Helpers for Diagnostic Charts ---- */
+  function showChartTip(e, html) {
+    const tip = $('exec_chart_tip');
+    if (!tip) return;
+    tip.innerHTML = html;
+    tip.classList.remove('hidden');
+    const pad = 12;
+    let x = e.clientX + pad;
+    let y = e.clientY + pad;
+    const r = tip.getBoundingClientRect();
+    if (x + r.width > window.innerWidth - 8) x = e.clientX - r.width - pad;
+    if (y + r.height > window.innerHeight - 8) y = e.clientY - r.height - pad;
+    tip.style.left = `${Math.max(8, x)}px`;
+    tip.style.top = `${Math.max(8, y)}px`;
+  }
+
+  function hideChartTip() {
+    const tip = $('exec_chart_tip');
+    if (tip) tip.classList.add('hidden');
+  }
+
+  function shortLabel(s, maxLen = 14) {
+    const str = String(s || '');
+    return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
+  }
+
+  /* ---- Chart 1: GMROI Margin x Turnover Bubble Chart ---- */
+  function renderBubbleChart() {
+    const wrap = $('bubble_chart_wrap');
+    const legend = $('bubble_legend');
+    if (!wrap || !state.overview?.summary) return;
+    const { selected, summary } = state.overview;
+    const isCate = state.bubbleDim === 'cate';
+
+    const raw = isCate
+      ? (summary.cates || [])
+          .filter((c) => c.mch1 && c.mch1 !== '總計' && (c.stockCost || 0) > 0 && c.gpPct != null)
+          .map((c) => ({
+            name: c.mch1,
+            gpPct: Number(c.gpPct) * 100,
+            turn: (c.annSales || 0) / c.stockCost,
+            stock: c.stockCost,
+            sales: c.annSales || 0,
+            gmroi: c.gmroi,
+            sku: c.activeSku || 0,
+          }))
+      : (summary.buyers || [])
+          .filter((b) => b.buyer && (b.stockCost || 0) > 0 && b.gpPct != null)
+          .map((b) => ({
+            name: b.buyer,
+            gpPct: Number(b.gpPct) * 100,
+            turn: (b.sales12m || 0) / b.stockCost,
+            stock: b.stockCost,
+            sales: b.sales12m || 0,
+            gmroi: b.gmroi,
+            sku: b.activeSku || 0,
+          }));
+
+    const items = raw
+      .filter((d) => Number.isFinite(d.gpPct) && Number.isFinite(d.turn) && d.turn >= 0)
+      .sort((a, b) => b.stock - a.stock);
+
+    if (!items.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">此維度暫無足夠存貨與毛利數據</div>';
+      legend.innerHTML = '';
+      return;
+    }
+
+    const W = 560;
+    const H = 290;
+    const padL = 48;
+    const padR = 24;
+    const padT = 18;
+    const padB = 40;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const maxTurnRaw = Math.max(...items.map((d) => d.turn));
+    const xMax = Math.max(4, Math.ceil(maxTurnRaw * 1.12));
+    const xMin = 0;
+    const gpVals = items.map((d) => d.gpPct);
+    const yMin = Math.max(0, Math.floor((Math.min(...gpVals) - 5) / 5) * 5);
+    const yMax = Math.min(100, Math.ceil((Math.max(...gpVals) + 6) / 5) * 5);
+    const ySpan = Math.max(10, yMax - yMin);
+
+    const sx = (v) => padL + ((v - xMin) / (xMax - xMin)) * plotW;
+    const sy = (v) => padT + plotH - ((v - yMin) / ySpan) * plotH;
+    const maxStock = Math.max(1, ...items.map((d) => d.stock));
+    const sr = (st) => 7 + Math.sqrt(st / maxStock) * 20;
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+
+    // Grid lines
+    for (let i = 0; i <= 4; i++) {
+      const yv = yMin + (ySpan * i) / 4;
+      const y = sy(yv);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11">${yv.toFixed(0)}%</text>`;
+    }
+    const xTicks = 5;
+    for (let i = 0; i <= xTicks; i++) {
+      const xv = xMin + ((xMax - xMin) * i) / xTicks;
+      const x = sx(xv);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" fill="#64748b" font-size="11">${xv.toFixed(1)}×</text>`;
+    }
+
+    // Iso-GMROI curves: gpPct = (G * 100) / turn
+    const bench = selected?.gmroi != null && selected.gmroi > 0 ? Number(selected.gmroi) : 2.0;
+    const isoLevels = [1.0, bench, Math.round(bench * 1.5 * 10) / 10].filter(
+      (v, idx, arr) => v > 0 && arr.indexOf(v) === idx,
+    );
+    isoLevels.forEach((g) => {
+      const pts = [];
+      const steps = 40;
+      for (let i = 1; i <= steps; i++) {
+        const t = xMin + ((xMax - xMin) * i) / steps;
+        if (t <= 0.1) continue;
+        const gp = (g * 100) / t;
+        if (gp >= yMin && gp <= yMax) pts.push(`${sx(t).toFixed(1)},${sy(gp).toFixed(1)}`);
+      }
+      if (pts.length > 1) {
+        const isBench = Math.abs(g - bench) < 0.001;
+        svg += `<polyline fill="none" stroke="${isBench ? '#0f5c9c' : '#94a3b8'}" stroke-width="${isBench ? 1.6 : 1}" stroke-dasharray="${isBench ? '5,4' : '3,3'}" opacity="${isBench ? 0.85 : 0.6}" points="${pts.join(' ')}" />`;
+        const lastPt = pts[pts.length - 1].split(',');
+        svg += `<text x="${Number(lastPt[0]) - 2}" y="${Math.max(padT + 11, Number(lastPt[1]) - 4)}" text-anchor="end" fill="${isBench ? '#0f5c9c' : '#64748b'}" font-size="10.5" font-weight="${isBench ? '700' : '500'}">${isBench ? `基準 ${g.toFixed(2)}×` : `${g.toFixed(1)}×`}</text>`;
+      }
+    });
+
+    // Bubbles (draw larger first so smaller remain clickable)
+    const labelLimit = items.length <= 10 ? items.length : 8;
+    items.forEach((d, idx) => {
+      const cx = sx(d.turn);
+      const cy = sy(d.gpPct);
+      const r = sr(d.stock);
+      const g = d.gmroi ?? 0;
+      const color = g >= 2.5 ? '#1e8449' : g >= 1.5 ? '#0f5c9c' : g >= 1.0 ? '#d97706' : '#b42318';
+      svg += `<g class="hover-hit" data-bubble-idx="${idx}">`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" />`;
+      if (idx < labelLimit) {
+        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 11, cy - r - 4).toFixed(1)}" text-anchor="middle" fill="#1e293b" font-size="10.5" font-weight="600">${esc(shortLabel(d.name, 13))}</text>`;
+      }
+      svg += '</g>';
+    });
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#475569" font-size="11">年化存貨周轉率（12M Sales ÷ 全線存貨成本）</text>`;
+    svg += `<text x="13" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="11" transform="rotate(-90 13 ${(padT + plotH / 2).toFixed(1)})">毛利率 GP%</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    legend.innerHTML =
+      '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>≥2.5× 優秀</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>1.5–2.5× 達標</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>1.0–1.5× 偏低</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>&lt;1.0× 未回本</span>';
+
+    wrap.querySelectorAll('[data-bubble-idx]').forEach((el) => {
+      const d = items[Number(el.dataset.bubbleIdx)];
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          `<div class="tip-title">${esc(d.name)}</div>` +
+            `<div>全線 GMROI：<strong>${fmtGmroi(d.gmroi)}</strong></div>` +
+            `<div>毛利率 GP%：<strong>${d.gpPct.toFixed(1)}%</strong></div>` +
+            `<div>存貨周轉率：<strong>${d.turn.toFixed(2)}× / 年</strong></div>` +
+            `<div>全線存貨：<strong>${fmtM(d.stock)}</strong> · 活躍 ${fmtInt(d.sku)} SKU</div>` +
+            `<div class="tip-hint">點擊氣泡鑽取 SKU 明細 →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+      el.addEventListener('click', () => {
+        hideChartTip();
+        jumpToSkuFilter(isCate ? { cate: d.name } : { buyer: d.name });
+      });
+    });
+  }
+
+  /* ---- Chart 2: Shop vs Total GMROI Dumbbell Chart ---- */
+  function renderDumbbellChart() {
+    const wrap = $('dumbbell_chart_wrap');
+    const legend = $('dumbbell_legend');
+    if (!wrap || !state.overview?.summary) return;
+    const { selected, summary } = state.overview;
+    const isCate = state.dumbbellDim === 'cate';
+
+    const raw = isCate
+      ? (summary.cates || [])
+          .filter((c) => c.mch1 && c.mch1 !== '總計' && c.gmroi != null && c.shopGmroi != null)
+          .map((c) => ({
+            name: c.mch1,
+            total: Number(c.gmroi),
+            shop: Number(c.shopGmroi),
+            stock: c.stockCost || 0,
+            sku: c.activeSku || 0,
+          }))
+      : (summary.buyers || [])
+          .filter((b) => b.buyer && b.gmroi != null && b.shopGmroi != null)
+          .map((b) => ({
+            name: b.buyer,
+            total: Number(b.gmroi),
+            shop: Number(b.shopGmroi),
+            stock: b.stockCost || 0,
+            sku: b.activeSku || 0,
+          }));
+
+    if (!raw.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">此維度暫無店舖 vs 全線 GMROI 對照數據</div>';
+      legend.innerHTML = '';
+      return;
+    }
+
+    const sorted = [...raw]
+      .sort((a, b) => (state.dumbbellSort === 'gap' ? (b.shop - b.total) - (a.shop - a.total) : a.total - b.total))
+      .slice(0, 10);
+
+    const W = 560;
+    const rowH = 29;
+    const padL = 114;
+    const padR = 30;
+    const padT = 16;
+    const padB = 28;
+    const H = padT + sorted.length * rowH + padB;
+    const plotW = W - padL - padR;
+
+    const maxVal = Math.max(3, ...sorted.map((d) => Math.max(d.total, d.shop))) * 1.08;
+    const sx = (v) => padL + (Math.min(maxVal, Math.max(0, v)) / maxVal) * plotW;
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+
+    const ticks = 5;
+    for (let i = 0; i <= ticks; i++) {
+      const v = (maxVal * i) / ticks;
+      const x = sx(v);
+      svg += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#e2e8f0" stroke-width="1" />`;
+      svg += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#64748b" font-size="11">${v.toFixed(1)}×</text>`;
+    }
+
+    if (selected?.gmroi != null && selected.gmroi > 0) {
+      const bx = sx(Number(selected.gmroi));
+      svg += `<line x1="${bx.toFixed(1)}" y1="${padT}" x2="${bx.toFixed(1)}" y2="${H - padB}" stroke="#0f5c9c" stroke-dasharray="4,3" stroke-width="1.4" opacity="0.7" />`;
+    }
+
+    sorted.forEach((d, i) => {
+      const y = padT + i * rowH + rowH / 2;
+      const x1 = sx(d.total);
+      const x2 = sx(d.shop);
+      const gap = d.shop - d.total;
+      const barColor = gap >= 2.5 ? '#d97706' : '#0891b2';
+      svg += `<g class="hover-hit" data-db-idx="${i}">`;
+      svg += `<rect x="${padL}" y="${(y - 13).toFixed(1)}" width="${plotW}" height="26" fill="transparent" />`;
+      svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(d.name, 14))}</text>`;
+      svg += `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${barColor}" stroke-width="4" stroke-linecap="round" opacity="0.55" />`;
+      svg += `<circle cx="${x1.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#0f5c9c" />`;
+      svg += `<circle cx="${x2.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#fff" stroke="#0891b2" stroke-width="2.4" />`;
+      if (Math.abs(x2 - x1) > 36) {
+        svg += `<text x="${((x1 + x2) / 2).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" fill="${gap >= 2.5 ? '#b45309' : '#475569'}" font-size="10.5" font-weight="600">${gap >= 0 ? `-${gap.toFixed(2)}×` : `+${Math.abs(gap).toFixed(2)}×`}</text>`;
+      }
+      svg += '</g>';
+    });
+
+    svg += '</svg>';
+    wrap.innerHTML = svg;
+    legend.innerHTML =
+      '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c;height:8px;width:8px;border-radius:50%"></span>全線 GMROI（含倉庫）</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#fff;border:2px solid #0891b2;height:8px;width:8px;border-radius:50%"></span>店舖 GMROI（不含倉）</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>落差 ≥ 2.5×（倉存拖累顯著）</span>';
+
+    wrap.querySelectorAll('[data-db-idx]').forEach((el) => {
+      const d = sorted[Number(el.dataset.dbIdx)];
+      const gap = d.shop - d.total;
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          `<div class="tip-title">${esc(d.name)}</div>` +
+            `<div>店舖 GMROI（不含倉）：<strong>${fmtGmroi(d.shop)}</strong></div>` +
+            `<div>全線 GMROI（含倉庫）：<strong>${fmtGmroi(d.total)}</strong></div>` +
+            `<div>倉存拖累落差：<strong>${gap >= 0 ? `-${gap.toFixed(2)}×` : `+${Math.abs(gap).toFixed(2)}×`}</strong></div>` +
+            `<div>全線存貨：<strong>${fmtM(d.stock)}</strong> · 活躍 ${fmtInt(d.sku)} SKU</div>` +
+            `<div class="tip-hint">點擊檢視 SKU 明細 →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+      el.addEventListener('click', () => {
+        hideChartTip();
+        jumpToSkuFilter(isCate ? { cate: d.name } : { buyer: d.name });
+      });
+    });
+  }
+
+  /* ---- Chart 4: SKU 80/20 Pareto Efficiency Curve ---- */
+  function renderParetoChart() {
+    const wrap = $('pareto_chart_wrap');
+    const legend = $('pareto_legend');
+    const noteEl = $('pareto_note');
+    if (!wrap) return;
+    const pareto = state.overview?.charts?.pareto;
+    if (!pareto || !pareto.points?.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">此歷史期數僅保留彙總，無 SKU 明細可供繪製帕累托曲線</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const pts = pareto.points;
+    const W = 560;
+    const H = 285;
+    const padL = 46;
+    const padR = 22;
+    const padT = 18;
+    const padB = 40;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const sx = (v) => padL + (v / 100) * plotW;
+    const sy = (v) => padT + plotH - (v / 100) * plotH;
+
+    const keepPct = Math.max(0, Math.min(100, 100 - pareto.cutPct));
+    const cutX = sx(keepPct);
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+
+    // Shaded Cut Zone
+    if (pareto.cutPct > 0.5) {
+      svg += `<rect x="${cutX.toFixed(1)}" y="${padT}" width="${(sx(100) - cutX).toFixed(1)}" height="${plotH}" fill="#b42318" fill-opacity="0.08" />`;
+      svg += `<line x1="${cutX.toFixed(1)}" y1="${padT}" x2="${cutX.toFixed(1)}" y2="${H - padB}" stroke="#b42318" stroke-dasharray="4,3" stroke-width="1.4" />`;
+      const cx = (cutX + sx(100)) / 2;
+      svg += `<text x="${cx.toFixed(1)}" y="${padT + 18}" text-anchor="middle" fill="#b42318" font-size="11" font-weight="700">建議精簡區 (${pareto.cutPct.toFixed(1)}%)</text>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${padT + 33}" text-anchor="middle" fill="#991b1b" font-size="10.5">僅佔 ${pareto.cutSalesPct.toFixed(1)}% 銷售</text>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${padT + 47}" text-anchor="middle" fill="#991b1b" font-size="10.5">佔用 ${pareto.cutStockPct.toFixed(1)}% 存貨</text>`;
+    }
+
+    // Grid
+    [0, 20, 40, 60, 80, 100].forEach((v) => {
+      const y = sy(v);
+      svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${v === 80 ? '#94a3b8' : '#e2e8f0'}" stroke-dasharray="${v === 80 ? '3,3' : ''}" stroke-width="1" />`;
+      svg += `<text x="${padL - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11">${v}%</text>`;
+      const x = sx(v);
+      svg += `<text x="${x.toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" fill="#64748b" font-size="11">${v}%</text>`;
+    });
+
+    const salesPts = pts.map((p) => `${sx(p.skuPct).toFixed(1)},${sy(p.salesPct).toFixed(1)}`).join(' ');
+    const stockPts = pts.map((p) => `${sx(p.skuPct).toFixed(1)},${sy(p.stockPct).toFixed(1)}`).join(' ');
+
+    svg += `<polyline fill="none" stroke="#0f5c9c" stroke-width="2.6" points="${salesPts}" />`;
+    svg += `<polyline fill="none" stroke="#d97706" stroke-width="2.4" stroke-dasharray="6,3" points="${stockPts}" />`;
+
+    pts.forEach((p, idx) => {
+      if (idx === 0) return;
+      const x = sx(p.skuPct);
+      svg += `<g class="hover-hit" data-par-idx="${idx}">`;
+      svg += `<circle cx="${x.toFixed(1)}" cy="${sy(p.salesPct).toFixed(1)}" r="4" fill="#fff" stroke="#0f5c9c" stroke-width="2" />`;
+      svg += `<circle cx="${x.toFixed(1)}" cy="${sy(p.stockPct).toFixed(1)}" r="3.8" fill="#fff" stroke="#d97706" stroke-width="2" />`;
+      svg += '</g>';
+    });
+
+    svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#475569" font-size="11">累計活躍 SKU 佔比（共 ${fmtInt(pareto.activeSku)} 個，按 12M 銷售額由高至低排序）</text>`;
+    svg += '</svg>';
+
+    wrap.innerHTML = svg;
+    legend.innerHTML =
+      '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>累計年化銷售 %</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>累計全線存貨 %（虛線）</span>' +
+      '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>建議精簡長尾區</span>';
+
+    if (noteEl) {
+      noteEl.innerHTML =
+        `💡 <strong>如何解讀：</strong>橫軸將 ${fmtInt(pareto.activeSku)} 個活躍 SKU 按銷售由高至低排序。` +
+        `目前按理想上限可精簡尾部 <strong>${fmtInt(pareto.cutCount)} 個 SKU（${pareto.cutPct.toFixed(1)}%）</strong>，` +
+        `此批長尾僅貢獻 <strong>${pareto.cutSalesPct.toFixed(1)}% 銷售</strong>，卻佔用了 <strong>${pareto.cutStockPct.toFixed(1)}% 存貨資金</strong>——` +
+        `精簡長尾可顯著釋放現金流且對整體營收影響極微。`;
+    }
+
+    wrap.querySelectorAll('[data-par-idx]').forEach((el) => {
+      const p = pts[Number(el.dataset.parIdx)];
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          `<div class="tip-title">前 ${p.skuPct.toFixed(1)}% 活躍 SKU（${fmtInt(p.skuCount)} 個）</div>` +
+            `<div>累計銷售貢獻：<strong>${p.salesPct.toFixed(1)}%</strong></div>` +
+            `<div>累計存貨佔用：<strong>${p.stockPct.toFixed(1)}%</strong></div>` +
+            `<div class="tip-hint">點擊檢視「長尾精簡候選」清單 →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+      el.addEventListener('click', () => {
+        hideChartTip();
+        jumpToSkuFilter({ tier: '長尾精簡候選' });
+      });
+    });
+  }
+
+  /* ---- Chart 5: Stock Health Stacked Bar by Quadrant ---- */
+  function renderStockHealthChart() {
+    const wrap = $('health_chart_wrap');
+    const legend = $('health_legend');
+    if (!wrap) return;
+    const charts = state.overview?.charts;
+    const isCate = state.healthDim === 'cate';
+    const raw = isCate ? charts?.stockHealthByCate || [] : charts?.stockHealthByBuyer || [];
+    const rows = raw.filter((r) => r.total > 0).slice(0, 10);
+
+    if (!rows.length) {
+      wrap.innerHTML = '<div class="muted text-center" style="padding:40px;">此歷史期數僅保留彙總，無 SKU 明細可供繪製存貨健康結構圖</div>';
+      if (legend) legend.innerHTML = '';
+      return;
+    }
+
+    const W = 560;
+    const rowH = 29;
+    const padL = 114;
+    const padR = 68;
+    const padT = 12;
+    const padB = 18;
+    const H = padT + rows.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const maxTot = Math.max(1, ...rows.map((r) => r.total));
+    const isPct = state.healthMode === 'pct';
+
+    const segDefs = [
+      { key: 'healthy', label: '健康主力', color: '#1e8449' },
+      { key: 'sick', label: '帶病主力', color: '#d97706' },
+      { key: 'optimize', label: '優化調整', color: '#ea580c' },
+      { key: 'cut', label: '停單清貨', color: '#b42318' },
+      { key: 'other', label: '其他／休眠', color: '#94a3b8' },
+    ];
+
+    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+
+    rows.forEach((r, i) => {
+      const y = padT + i * rowH + 5;
+      const barH = 18;
+      const denom = isPct ? r.total : maxTot;
+      let x = padL;
+      svg += `<g class="hover-hit" data-hl-idx="${i}">`;
+      svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(r.label, 14))}</text>`;
+      segDefs.forEach((seg) => {
+        const val = r[seg.key] || 0;
+        if (val <= 0) return;
+        const w = (val / denom) * plotW;
+        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="${barH}" fill="${seg.color}" fill-opacity="0.86" />`;
+        x += w;
+      });
+      const warnPct = r.total > 0 ? (((r.sick + r.cut) / r.total) * 100).toFixed(0) : '0';
+      const endLbl = isPct ? `異常 ${warnPct}%` : fmtM(r.total);
+      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && Number(warnPct) >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
+      svg += '</g>';
+    });
+
+    svg += '</svg>';
+    wrap.innerHTML = svg;
+    legend.innerHTML = segDefs
+      .slice(0, 4)
+      .map((s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</span>`)
+      .join('');
+
+    wrap.querySelectorAll('[data-hl-idx]').forEach((el) => {
+      const r = rows[Number(el.dataset.hlIdx)];
+      const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');
+      el.addEventListener('mousemove', (e) => {
+        showChartTip(
+          e,
+          `<div class="tip-title">${esc(r.label)}（總存貨 ${fmtM(r.total)}）</div>` +
+            `<div>🟢 健康主力：<strong>${fmtM(r.healthy)}</strong> (${pct(r.healthy)})</div>` +
+            `<div>🟡 帶病主力：<strong>${fmtM(r.sick)}</strong> (${pct(r.sick)})</div>` +
+            `<div>🟠 優化調整：<strong>${fmtM(r.optimize)}</strong> (${pct(r.optimize)})</div>` +
+            `<div>🔴 停單清貨：<strong>${fmtM(r.cut)}</strong> (${pct(r.cut)})</div>` +
+            `<div class="tip-hint">點擊檢視 SKU 明細 →</div>`,
+        );
+      });
+      el.addEventListener('mouseleave', hideChartTip);
+      el.addEventListener('click', () => {
+        hideChartTip();
+        jumpToSkuFilter(isCate ? { cate: r.label } : { buyer: r.label });
+      });
+    });
   }
 
   function renderQuadrants(rows) {
@@ -1363,6 +1847,46 @@
       document.querySelectorAll('#sst_mode_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       const sum = state.overview?.summary;
       if (sum) renderSstTable(sum.sstSummary || [], sum.adjSst || []);
+    });
+
+    $('bubble_dim_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dim]');
+      if (!btn) return;
+      state.bubbleDim = btn.dataset.dim;
+      document.querySelectorAll('#bubble_dim_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderBubbleChart();
+    });
+
+    $('dumbbell_dim_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dim]');
+      if (!btn) return;
+      state.dumbbellDim = btn.dataset.dim;
+      document.querySelectorAll('#dumbbell_dim_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderDumbbellChart();
+    });
+
+    $('dumbbell_sort_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sort]');
+      if (!btn) return;
+      state.dumbbellSort = btn.dataset.sort;
+      document.querySelectorAll('#dumbbell_sort_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderDumbbellChart();
+    });
+
+    $('health_dim_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dim]');
+      if (!btn) return;
+      state.healthDim = btn.dataset.dim;
+      document.querySelectorAll('#health_dim_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderStockHealthChart();
+    });
+
+    $('health_mode_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn) return;
+      state.healthMode = btn.dataset.mode;
+      document.querySelectorAll('#health_mode_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderStockHealthChart();
     });
 
     $('sst_tbody').addEventListener('click', (e) => {

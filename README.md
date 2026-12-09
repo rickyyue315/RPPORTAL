@@ -155,8 +155,8 @@ railway config apply  # 確認後建立 Web + PostgreSQL
 | `LOGIN_ATTEMPT_RETENTION_DAYS` | `90` |
 | `IMPORT_BATCH_RETENTION_DAYS` | `730` |
 | `EXPORT_BATCH_RETENTION_DAYS` | `730` |
-| `BACKUP_SCHEDULE_HOURS` | 每日備份時間（香港時間，預設 `2,14`）；同時決定後台「延遲」門檻 |
-| `BACKUP_RETENTION_DAYS` | 備份保留日數（預設 `7`，兩次／日 = 最多 14 份） |
+| `BACKUP_SCHEDULE_HOURS` | 每日備份時間（香港時間，預設 `2`，即每日一次）；同時決定後台「延遲」門檻 |
+| `BACKUP_RETENTION_DAYS` | 備份保留日數（預設 `7`，每日一次 = 最多 7 份） |
 | `BACKUP_S3_ENDPOINT` / `_REGION` / `_BUCKET` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | Railway Storage Bucket 讀取憑證；留空 = 未接駁，後台顯示「未接駁儲存空間」 |
 | `BACKUP_S3_FORCE_PATH_STYLE` | `false`（只有較舊的 bucket 才需要改 `true`） |
 | `RETURN_SCHEDULE_PATH` | `./return-schedule.json` |
@@ -189,14 +189,14 @@ railway config apply  # 確認後建立 Web + PostgreSQL
 
 ### 每日備份（cron service）
 
-Railway 原生 volume backup 只限 Pro workspace，所以備份改為在**同一個 project** 加一個 cron service：每日 **02:00／14:00**（香港時間）執行 `pg_dump -Fc`，上傳到 Railway Storage Bucket，保留 **7 日**（最多 14 份）。
+Railway 原生 volume backup 只限 Pro workspace，所以備份改為在**同一個 project** 加一個 cron service：每日 **02:00**（香港時間）執行 `pg_dump -Fc`，上傳到 Railway Storage Bucket，保留 **7 日**（最多 7 份）。
 
 **設定步驟**
 
 1. Project canvas → **Create → Bucket**，region 選與 app 相同的地區，命名例如 `ndrf-backup`。
 2. 開 bucket 的 **Credentials** 頁，記低 `ENDPOINT`／`ACCESS_KEY_ID`／`SECRET_ACCESS_KEY`／`BUCKET`。
 3. **Create → GitHub Repo** 指向同一個 repo，在 **Settings → Build → Dockerfile Path** 填 `Dockerfile.backup`。
-4. **Settings → Cron Schedule** 填 `0 6,18 * * *`（**UTC**；即 02:00 與 14:00 香港時間）。
+4. **Settings → Cron Schedule** 填 `0 18 * * *`（**UTC**；即 02:00 香港時間，每日一次）。
 5. cron service 的 Variables：
 
    ```
@@ -211,18 +211,18 @@ Railway 原生 volume backup 只限 Pro workspace，所以備份改為在**同�
 
 6. **rpportal 服務**加同一組 `BACKUP_S3_*`（唯讀：後台顯示狀態 + 下載最新一份）。留空不會令 app 出錯，只會顯示「未接駁儲存空間」並停用下載掣。
 
-**成本**（2026-11-02 實測）：每次執行 **5 秒**，dump **2.1 MB**；14 份 ≈ 30 MB。
+**成本**（2026-11-02 實測）：每次執行 **5 秒**，dump **2.1 MB**；7 份 ≈ 15 MB。
 
 | 項目 | 用量 | 單價 | 月費 |
 |---|---|---|---|
-| Bucket 儲存 | ~0.03 GB（帳單按 1 GB-month 起計） | US$0.015 / GB-month | **US$0.015** |
-| Cron 運算 | 60 次 × 約 8 秒 × 1 vCPU | US$0.00000772 / vCPU-s | ~US$0.004 |
-| Cron 記憶體 | 60 次 × 約 8 秒 × 0.5 GB | US$0.00000386 / GB-s | ~US$0.001 |
+| Bucket 儲存 | ~0.015 GB（帳單按 1 GB-month 起計） | US$0.015 / GB-month | **US$0.015** |
+| Cron 運算 | 30 次 × 約 8 秒 × 1 vCPU | US$0.00000772 / vCPU-s | ~US$0.002 |
+| Cron 記憶體 | 30 次 × 約 8 秒 × 0.5 GB | US$0.00000386 / GB-s | ~US$0.001 |
 | **合計** | | | **約 US$0.02／月（≈ HK$0.16）** |
 
 兩個要點：
 
-- Railway bucket 的 GB-month **向上取整到整數**（0.03 → 記作 1 GB-month），所以 30 MB 與 900 MB 同價。單份 dump 要超過約 **73 MB**（1 GB ÷ 14 份）才會跳到 US$0.03 —— 以現時 2.1 MB 計有 35 倍增長空間。
+- Railway bucket 的 GB-month **向上取整到整數**（0.015 → 記作 1 GB-month），所以 15 MB 與 900 MB 同價。單份 dump 要超過約 **146 MB**（1 GB ÷ 7 份）才會跳到 US$0.03 —— 以現時 2.1 MB 計有 70 倍增長空間。
 - 以上全部食落 Hobby 的 US$5 credit，所以**發票實際增加是 $0**；上面的數字是「資源消耗值」，只在逼近 credit 上限時才有意義。
 
 

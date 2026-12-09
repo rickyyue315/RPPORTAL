@@ -176,7 +176,7 @@ export const config = {
   // 每日備份：Railway cron service 用 pg_dump 寫入 Storage Bucket。應用程式只需
   // 讀取權限（後台「下載最新備份」），上傳由 cron container 負責，所以這裡沒有
   // 任何寫入路徑。BACKUP_S3_* 留空 = 未啟用，後台會顯示「未設定」而不是報錯。
-  backupScheduleHours: (process.env.BACKUP_SCHEDULE_HOURS ?? '2,14')
+  backupScheduleHours: (process.env.BACKUP_SCHEDULE_HOURS ?? '2')
     .split(',')
     .map((s) => Number(s.trim()))
     .filter((n) => Number.isInteger(n) && n >= 0 && n <= 23)

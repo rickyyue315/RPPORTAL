@@ -1,6 +1,6 @@
 {
   "name": "ndrf-portal",
-  "version": "2.32.7",
+  "version": "2.32.8",
   "private": true,
   "type": "module",
   "description": "NDRF request platform - public submission + admin backend",

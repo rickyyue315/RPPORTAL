@@ -1,7 +1,7 @@
 #!/bin/sh
 # 每日 Postgres 備份：pg_dump -Fc → 上傳 Storage Bucket → 清理過期檔案。
 #
-# 由 Railway cron service 執行（schedule `0 6,18 * * *` UTC = 02:00／14:00 香港時間）。
+# 由 Railway cron service 執行（schedule `0 18 * * *` UTC = 02:00 香港時間，每日一次）。
 # 每次執行都會在 backup_runs 寫一筆紀錄；後台「系統 → 資料庫備份」只讀該表，
 # 所以 cron 停掉時「上次備份：X 小時前」會變色，不需要額外監控。
 #

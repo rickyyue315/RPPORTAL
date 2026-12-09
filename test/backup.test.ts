@@ -88,8 +88,8 @@ afterAll(() => {
 });
 
 describe('備份健康度門檻', () => {
-  it('由排程密度推算：兩次／日 → 14 / 26 小時', () => {
-    expect(backupThresholds([2, 14])).toEqual({ late: 14, stale: 26 });
+  it('由排程密度推算：每日一次 → 26 / 50 小時', () => {
+    expect(backupThresholds([2])).toEqual({ late: 26, stale: 50 });
   });
 
   it('四次／日會收窄容忍度', () => {
@@ -97,10 +97,10 @@ describe('備份健康度門檻', () => {
   });
 
   it('沒有紀錄一律當 never，不會當成正常', () => {
-    expect(healthFor(null, [2, 14])).toBe('never');
-    expect(healthFor(3, [2, 14])).toBe('ok');
-    expect(healthFor(14.1, [2, 14])).toBe('late');
-    expect(healthFor(26.1, [2, 14])).toBe('stale');
+    expect(healthFor(null, [2])).toBe('never');
+    expect(healthFor(3, [2])).toBe('ok');
+    expect(healthFor(26.1, [2])).toBe('late');
+    expect(healthFor(50.1, [2])).toBe('stale');
   });
 
   it('下載檔名只保留安全字元', () => {
@@ -148,16 +148,16 @@ describe('GET /api/admin/backup/status', () => {
 
   it('未完成的 running 紀錄不會當成有備份', async () => {
     await db.query('DELETE FROM backup_runs');
-    await insertRun({ status: 'success', hoursAgo: 40, objectKey: DUMP_KEY, dumpBytes: DUMP_BODY.length });
+    await insertRun({ status: 'success', hoursAgo: 55, objectKey: DUMP_KEY, dumpBytes: DUMP_BODY.length });
     await insertRun({ status: 'running', hoursAgo: 1 });
 
     const agent = await adminAgent();
     const res = await agent.get('/api/admin/backup/status');
 
-    // 最新一筆是 running，但「上次成功」仍然是 40 小時前那份。
+    // 最新一筆是 running，但「上次成功」仍然是 55 小時前那份（每日一次 → 50 小時後才 stale）。
     expect(res.body.recent[0].status).toBe('running');
     expect(res.body.health).toBe('stale');
-    expect(res.body.age_hours).toBeGreaterThan(39);
+    expect(res.body.age_hours).toBeGreaterThan(54);
   });
 });
 

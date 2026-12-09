@@ -49,7 +49,7 @@ export interface BackupStatusPayload {
   recent: BackupRunView[];
 }
 
-const DEFAULT_SCHEDULE_HOURS = [2, 14];
+const DEFAULT_SCHEDULE_HOURS = [2];
 
 function toIsoString(value: Date | string | null): string | null {
   if (!value) return null;
@@ -81,8 +81,8 @@ function scheduleHours(): number[] {
 }
 
 /**
- * 由排程密度推算容忍度：兩次／日 = 每 12 小時一次，所以 14 小時仍是正常，
- * 26 小時（等於連續錯過兩次）才算 stale。
+ * 由排程密度推算容忍度：每日一次 = 每 24 小時一次，所以 26 小時（遲到一點）
+ * 仍是正常，50 小時（等於連續錯過兩次）才算 stale。
  */
 export function backupThresholds(hours: number[]): { late: number; stale: number } {
   const perDay = hours.length || DEFAULT_SCHEDULE_HOURS.length;

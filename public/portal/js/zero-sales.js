@@ -206,13 +206,15 @@
       parts.push(`<span class="zs-prop zs-prop-co-miss">其中 ${fmtNum(zero)} 間 90 日零銷售</span>`);
     }
     if (sold !== null) {
-      // 一定要寫明「90 日」：原表係 Sold Qty (P90D)，唔係每月銷量
-      parts.push(`<span class="zs-prop zs-prop-co-sold">90 日合計賣出 ${fmtNum(sold)} 件</span>`);
+      // 寫明「90 日」：原表係 Sold Qty (P90D)，唔係每月銷量。
+      // 寫「其他店舖」：呢行係喺本舖零銷售嘅 SKU 下面出現，店舖好易誤讀成「我賣咗 243 件」。
+      // 本舖 90 日賣 0 件（上榜條件），所以全公司合計＝其他店舖合計，數字一樣，講法更清楚。
+      parts.push(`<span class="zs-prop zs-prop-co-sold">其他店舖 90 日合計賣出 ${fmtNum(sold)} 件</span>`);
     }
     if (!parts.length) return '';
     const tip = [
       '全公司同款貨（同一期 By SKU 報表）',
-      sold !== null ? `90 日合計賣出 ${fmtNum(sold)} 件（不是每月數字）` : '',
+      sold !== null ? `其他店舖 90 日合計賣出 ${fmtNum(sold)} 件（本舖 90 日 0 件，所以等於全公司合計；不是每月數字）` : '',
       // Shop Monthly Sold Qty (P90D) 在這個 By SKU 檔係「全公司月均」＝Sold÷3（已用真實檔核對
       // 8,599 行，比率穩定 1.017），不是每店月均，所以只作參考不作主句
       co.monthly_sold !== null && typeof co.monthly_sold === 'number'

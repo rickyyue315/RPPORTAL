@@ -361,7 +361,7 @@
               <div style="min-width:220px;max-width:380px">
                 <label class="form-label">By SKU 全公司匯總（可選）</label>
                 <input type="file" id="zs_sku_file" accept=".xlsx" class="form-control">
-                <div class="hint">同一期的 I14「By SKU」報表。上載後店舖會多看到一行「全公司幾多間舖有貨／幾多間 90 日零銷售／90 日合計賣出幾多件」，只出合計，不出店名及排名。</div>
+                <div class="hint">同一期的 I14「By SKU」報表。上載後店舖會多看到一行「全公司幾多間舖有貨／幾多間 90 日零銷售／其他店舖 90 日合計賣出幾多件」，只出合計，不出店名及排名。</div>
               </div>
               <div class="align-self-end d-flex gap-2">
                 <a class="btn btn-outline-primary" href="/api/admin/zero-sales/template">下載模板</a>
@@ -468,7 +468,7 @@
             </label>
             <div id="zs_batch_result"></div>
             <input type="file" id="zs_sku_file_patch" accept=".xlsx" hidden>
-            <p class="text-secondary small">批次列表每列的「<b>補 By SKU</b>」可為已存在（已派發）的週次補上同期的 I14「By SKU」全公司匯總，<b>不會</b>重新派發、不影響任何已回覆紀錄；再上載同一期會<b>取代</b>舊檔（不會兩份數字並存）。店舖頁隨即多一行「全公司幾多間舖有貨／幾多間 90 日零銷售／90 日合計賣出幾多件」。</p>
+            <p class="text-secondary small">批次列表每列的「<b>補 By SKU</b>」可為已存在（已派發）的週次補上同期的 I14「By SKU」全公司匯總，<b>不會</b>重新派發、不影響任何已回覆紀錄；再上載同一期會<b>取代</b>舊檔（不會兩份數字並存）。店舖頁隨即多一行「全公司幾多間舖有貨／幾多間 90 日零銷售／其他店舖 90 日合計賣出幾多件」。</p>
             <div class="table-responsive">
               <table class="table table-vcenter"><thead><tr><th>週次</th><th>行數</th><th>店數</th><th>已回覆</th><th>未回覆</th><th>建立人</th><th>建立時間</th><th>操作</th></tr></thead><tbody id="zs_batches_body"><tr><td colspan="8" class="text-center text-secondary">捲動到此處自動載入…</td></tr></tbody></table>
             </div>

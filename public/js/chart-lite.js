@@ -47,6 +47,127 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const DAY = 86400000;
   const observers = typeof WeakMap === 'function' ? new WeakMap() : null;
+  const STYLE_ID = 'ct-lite-style';
+
+  function shouldAnimate(opts, isRedraw) {
+    if (isRedraw === true) return false;
+    if (opts && opts.animate === false) return false;
+    return true;
+  }
+
+  function ensureStyles() {
+    if (typeof document === 'undefined' || !document.head) return;
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+@keyframes ctClipReveal {
+  from { clip-path: inset(-32px 100% -32px -20px); }
+  to { clip-path: inset(-32px -20px -32px -20px); }
+}
+@keyframes ctFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ctPulse {
+  0%, 100% { opacity: 0.32; transform: scale(1); }
+  50% { opacity: 0.08; transform: scale(1.65); }
+}
+@keyframes ctBarGrow {
+  from { transform: scaleY(0); opacity: 0.4; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+.ct-svg.ct-anim .ct-series-reveal {
+  animation: ctClipReveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ct-svg.ct-anim .ct-val-label {
+  animation: ctFadeIn 200ms ease 140ms both;
+}
+.ct-last-halo {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: ctPulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.ct-series {
+  transition: opacity 0.16s ease;
+}
+.ct-series.is-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+.ct-svg.has-focus .ct-series:not(.is-focused):not(.is-hidden) {
+  opacity: 0.24;
+}
+.ct-svg.has-focus .ct-series.is-focused .ct-line-path {
+  stroke-width: 2.6;
+}
+.ct-line-path {
+  transition: stroke-width 0.14s ease;
+}
+.ct-guide,
+.ct-focus-group {
+  transition: opacity 0.12s ease;
+}
+.ct-tip {
+  transition: opacity 0.12s ease, left 0.08s ease-out;
+}
+.ct-tip-row.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin: 0 -4px;
+}
+.ct-svg.ct-anim .ct-bar-rect {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ctBarGrow 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .ct-svg *,
+  .ct-tip {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ct-last-halo {
+    display: none !important;
+  }
+}
+`;
+    document.head.appendChild(style);
+  }
+
+  function clearAnimLater(svg, ms) {
+    if (!svg || typeof setTimeout !== 'function') return;
+    setTimeout(() => {
+      if (svg.isConnected) svg.classList.remove('ct-anim');
+    }, ms || 420);
+  }
+
+  function applySeriesFocus(svg, keyOrIndex) {
+    if (!svg) return;
+    const groups = svg.querySelectorAll('.ct-series');
+    if (keyOrIndex == null || keyOrIndex === '') {
+      svg.classList.remove('has-focus');
+      groups.forEach((g) => g.classList.remove('is-focused'));
+      return;
+    }
+    const byIndex = typeof keyOrIndex === 'number' && Number.isFinite(keyOrIndex);
+    const targetVal = String(keyOrIndex);
+    let matched = false;
+    groups.forEach((g) => {
+      if (g.classList.contains('is-hidden')) {
+        g.classList.remove('is-focused');
+        return;
+      }
+      const hit = byIndex
+        ? g.getAttribute('data-series-index') === targetVal
+        : g.getAttribute('data-series-key') === targetVal;
+      g.classList.toggle('is-focused', hit);
+      if (hit) matched = true;
+    });
+    svg.classList.toggle('has-focus', matched);
+  }
 
   /* ==================== 純函數（不碰 DOM） ==================== */
 
@@ -263,7 +384,7 @@
       if (Math.abs(nextW - lastW) < 8 && Math.abs(nextH - lastH) < 8) return;
       lastW = nextW;
       lastH = nextH;
-      if (el.__ctOpts) (rerender || renderLine)(el, el.__ctOpts);
+      if (el.__ctOpts) (rerender || renderLine)(el, el.__ctOpts, true);
     });
     observers.set(el, ro);
     ro.observe(el);
@@ -321,8 +442,9 @@
 
   /* ==================== 主渲染 ==================== */
 
-  function renderLine(el, opts) {
+  function renderLine(el, opts, isRedraw) {
     if (!el || typeof document === 'undefined') return null;
+    ensureStyles();
     const o = opts || {};
     el.__ctOpts = o;
     el.__ctRenderer = renderLine;
@@ -331,6 +453,22 @@
 
     const specs = (Array.isArray(o.series) ? o.series : []).filter(Boolean).slice(0, 3)
       .map((spec, i) => normalizeSeries(spec, i));
+
+    const validKeys = new Set(specs.filter((s) => s.points.some((p) => p.v !== null)).map((s) => s.key));
+    let hiddenSet = new Set();
+    if (Array.isArray(o.hiddenKeys)) {
+      o.hiddenKeys.forEach((k) => {
+        if (validKeys.has(String(k))) hiddenSet.add(String(k));
+      });
+    } else if (el.__ctHidden instanceof Set) {
+      el.__ctHidden.forEach((k) => {
+        if (validKeys.has(k)) hiddenSet.add(k);
+      });
+    }
+    if (validKeys.size > 0 && hiddenSet.size >= validKeys.size) {
+      hiddenSet = new Set();
+    }
+    el.__ctHidden = hiddenSet;
     const finite = [];
     specs.forEach((s) => s.points.forEach((p) => { if (p.v !== null) finite.push(p); }));
 
@@ -423,13 +561,14 @@
 
     const xScale = (t) => scaleX(t, minT, maxT, padL, padL + innerW);
 
+    const animate = shouldAnimate(o, isRedraw);
     const svg = svgEl('svg', {
       viewBox: `0 0 ${W} ${H}`,
       width: W,
       height: H,
       role: 'img',
       'aria-label': o.ariaLabel || defaultAria(specs, finite),
-      class: 'ct-svg',
+      class: animate ? 'ct-svg ct-anim' : 'ct-svg',
     });
     svg.style.display = 'block';
     svg.style.width = '100%';
@@ -528,8 +667,15 @@
     }
 
     /* --- 折線 + 圓點 --- */
+    const revealGroup = svgEl('g', { class: 'ct-series-reveal' });
     const dots = [];
-    specs.forEach((s) => {
+    specs.forEach((s, seriesIndex) => {
+      const isHidden = hiddenSet.has(s.key);
+      const seriesGroup = svgEl('g', {
+        class: isHidden ? 'ct-series is-hidden' : 'ct-series',
+        'data-series-key': s.key,
+        'data-series-index': seriesIndex,
+      });
       const plotted = s.points.map((p) => ({
         x: xScale(p.t),
         y: p.v === null ? NaN : scaleOf(s)(p.v),
@@ -542,8 +688,9 @@
       const drawPath = (pts, color) => {
         const d = buildPath(pts);
         if (!d) return;
-        svg.appendChild(svgEl('path', {
+        seriesGroup.appendChild(svgEl('path', {
           d,
+          class: 'ct-line-path',
           fill: 'none',
           stroke: color,
           'stroke-width': 2,
@@ -563,23 +710,49 @@
       if (plotted.length <= (o.maxPoints || 24)) {
         plotted.forEach((p) => {
           if (!Number.isFinite(p.y)) return;
-          const c = svgEl('circle', { cx: round(p.x, 2), cy: round(p.y, 2), r: 2.6, fill: '#fff', stroke: colorOf(p), 'stroke-width': 1.6 });
-          svg.appendChild(c);
+          const c = svgEl('circle', {
+            class: 'ct-dot',
+            cx: round(p.x, 2),
+            cy: round(p.y, 2),
+            r: 2.6,
+            fill: '#fff',
+            stroke: colorOf(p),
+            'stroke-width': 1.6,
+          });
+          seriesGroup.appendChild(c);
         });
       }
-      // 最後一個有效點永遠標出來（最新值）
+      // 最後一個有效點永遠標出來（最新值）+ 脈衝光環
       const last = plotted.filter((p) => Number.isFinite(p.y)).pop();
       if (last) {
-        svg.appendChild(svgEl('circle', {
-          cx: round(last.x, 2), cy: round(last.y, 2), r: 4, fill: s.color, stroke: '#fff', 'stroke-width': 1.5,
+        seriesGroup.appendChild(svgEl('circle', {
+          class: 'ct-last-halo',
+          cx: round(last.x, 2),
+          cy: round(last.y, 2),
+          r: 6.5,
+          fill: 'none',
+          stroke: s.color,
+          'stroke-width': 1.5,
+        }));
+        seriesGroup.appendChild(svgEl('circle', {
+          class: 'ct-last-dot',
+          cx: round(last.x, 2),
+          cy: round(last.y, 2),
+          r: 4,
+          fill: s.color,
+          stroke: '#fff',
+          'stroke-width': 1.5,
         }));
       }
-      dots.push({ series: s, plotted });
+      revealGroup.appendChild(seriesGroup);
+      dots.push({ series: s, seriesIndex, plotted });
     });
+    svg.appendChild(revealGroup);
 
     /* --- 數值標籤（opt-in）：第 1 條線標在點上方、第 2 條標在下方；
        期數太密時用 barLabelIndices 抽樣（永遠保留最新一期），避免疊字。 --- */
     if (o.valueLabels) {
+      const labelsLayer = svgEl('g', { class: 'ct-labels-layer' });
       const globalLabel = typeof o.labelFormat === 'function' ? o.labelFormat : yFmt;
       const globalPer = Number(o.labelSpacing) || 44;
       dots.forEach((entry, seriesIndex) => {
@@ -587,6 +760,12 @@
         if (Array.isArray(o.labelSeries) && !o.labelSeries.includes(seriesIndex)) return;
         const plotted = entry.plotted;
         if (!plotted.length) return;
+        const isHidden = hiddenSet.has(entry.series.key);
+        const labelGroup = svgEl('g', {
+          class: isHidden ? 'ct-series ct-series-labels is-hidden' : 'ct-series ct-series-labels',
+          'data-series-key': entry.series.key,
+          'data-series-index': seriesIndex,
+        });
         // 雙軸時兩邊單位不同，各系列可以有自己的格式與標籤闊度
         const labelOf = entry.series.format || globalLabel;
         const maxLabels = Math.max(2, Math.floor(innerW / (entry.series.labelSpacing || globalPer)));
@@ -606,6 +785,7 @@
           const anchor = i === firstVisible ? 'start' : (i === lastVisible ? 'end' : 'middle');
           const offsetX = i === firstVisible ? -2 : (i === lastVisible ? 2 : 0);
           const label = svgEl('text', {
+            class: 'ct-val-label',
             x: round(p.x + offsetX, 2),
             y: round(p.y + (above ? -7 : 14), 2),
             'text-anchor': anchor,
@@ -619,18 +799,21 @@
             'stroke-linejoin': 'round',
           });
           label.textContent = labelOf(p.v);
-          svg.appendChild(label);
+          labelGroup.appendChild(label);
         });
+        labelsLayer.appendChild(labelGroup);
       });
+      svg.appendChild(labelsLayer);
     }
 
     /* --- tooltip 層 --- */
     const guide = svgEl('line', {
+      class: 'ct-guide',
       x1: 0, x2: 0, y1: padT, y2: padT + innerH,
       stroke: '#94a3b8', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0,
     });
     svg.appendChild(guide);
-    const focus = svgEl('g', { opacity: 0 });
+    const focus = svgEl('g', { class: 'ct-focus-group', opacity: 0 });
     dots.forEach((entry) => {
       const c = svgEl('circle', { cx: 0, cy: 0, r: 4.5, fill: '#fff', stroke: entry.series.color, 'stroke-width': 2 });
       focus.appendChild(c);
@@ -650,11 +833,13 @@
       fill: 'transparent', style: 'touch-action: pan-y',
     });
 
-    const place = (clientX) => {
+    const place = (clientX, clientY) => {
       if (!dateList.length) return;
       const rect = svg.getBoundingClientRect();
-      const scale = rect.width ? (W / rect.width) : 1;
-      const px = (clientX - rect.left) * scale;
+      const scaleXRatio = rect.width ? (W / rect.width) : 1;
+      const scaleYRatio = rect.height ? (H / rect.height) : 1;
+      const px = (clientX - rect.left) * scaleXRatio;
+      const py = Number.isFinite(clientY) ? (clientY - rect.top) * scaleYRatio : NaN;
       let best = dateList[0];
       let bestD = Infinity;
       dateList.forEach((t) => {
@@ -670,30 +855,66 @@
       let idx = 0;
       let anyValue = false;
       const rows = [];
+      let visibleCount = 0;
+      let closestIndex = null;
+      let closestDist = Infinity;
       dots.forEach((entry) => {
         const p = entry.plotted.find((q) => q.t === best);
         const c = circles[idx];
         idx += 1;
+        if (hiddenSet.has(entry.series.key)) {
+          c.setAttribute('opacity', 0);
+          return;
+        }
+        visibleCount += 1;
         if (p && Number.isFinite(p.y)) {
           c.setAttribute('cx', round(p.x, 2));
           c.setAttribute('cy', round(p.y, 2));
           c.setAttribute('opacity', 1);
           anyValue = true;
+          if (Number.isFinite(py)) {
+            const dy = Math.abs(p.y - py);
+            if (dy < closestDist && dy <= 28) {
+              closestDist = dy;
+              closestIndex = entry.seriesIndex;
+            }
+          }
           const tipFmt = entry.series.format || (typeof o.tipFormat === 'function' ? o.tipFormat : yFmt);
-          rows.push({ label: entry.series.label, color: entry.series.color, text: tipFmt(p.v) });
+          rows.push({
+            seriesIndex: entry.seriesIndex,
+            label: entry.series.label,
+            color: entry.series.color,
+            text: tipFmt(p.v),
+          });
         } else {
           c.setAttribute('opacity', 0);
-          rows.push({ label: entry.series.label, color: entry.series.color, text: '無數據' });
+          rows.push({
+            seriesIndex: entry.seriesIndex,
+            label: entry.series.label,
+            color: entry.series.color,
+            text: '無數據',
+          });
         }
       });
+      if (visibleCount >= 2 && closestIndex !== null) {
+        applySeriesFocus(svg, closestIndex);
+      } else {
+        applySeriesFocus(svg, null);
+      }
       // 圖頂那行附加數字也放進 tooltip，標籤被抽樣隔開時仍查得到
       if (hasTop) {
         const tp = topPoints.find((q) => q.t === best);
-        if (tp) rows.push({ label: topSpec.label || '參考', color: topSpec.color || '#1f2937', text: topFmt(tp.v) });
+        if (tp) rows.push({ seriesIndex: -1, label: topSpec.label || '參考', color: topSpec.color || '#1f2937', text: topFmt(tp.v) });
       }
-      if (!anyValue) { guide.setAttribute('opacity', 0); focus.setAttribute('opacity', 0); tip.hidden = true; return; }
+      if (!anyValue) {
+        guide.setAttribute('opacity', 0);
+        focus.setAttribute('opacity', 0);
+        applySeriesFocus(svg, null);
+        tip.hidden = true;
+        return;
+      }
       tip.innerHTML = `<div class="ct-tip-date">${fmtDay(best, true)}</div>`
-        + rows.map((r) => `<div class="ct-tip-row"><span class="ct-tip-dot" style="background:${r.color}"></span>`
+        + rows.map((r) => `<div class="ct-tip-row${r.seriesIndex === closestIndex && visibleCount >= 2 ? ' is-active' : ''}"><span class="ct-tip-dot" style="background:${r.color}"></span>`
           + `<span class="ct-tip-label">${escapeText(r.label)}</span><b>${escapeText(r.text)}</b></div>`).join('');
       tip.hidden = false;
       // tooltip 定位：貼近右邊界時自動翻到左邊，避免超出容器
@@ -711,11 +932,12 @@
     const hide = () => {
       guide.setAttribute('opacity', 0);
       focus.setAttribute('opacity', 0);
+      applySeriesFocus(svg, null);
       tip.hidden = true;
     };
 
     ['pointermove', 'pointerdown'].forEach((evt) => {
-      svg.addEventListener(evt, (e) => { place(e.clientX); }, { passive: true });
+      svg.addEventListener(evt, (e) => { place(e.clientX, e.clientY); }, { passive: true });
     });
     svg.addEventListener('pointerleave', hide);
     svg.addEventListener('pointercancel', hide);
@@ -723,6 +945,7 @@
     svg.appendChild(hit);
     box.appendChild(svg);
     box.appendChild(tip);
+    if (animate) clearAnimLater(svg, 420);
 
     startObserving(box, W, H, renderLine);
 
@@ -742,8 +965,9 @@
    *   ariaLabel: String         SVG 無障礙描述前綴
    *   maxBarLabels: Number      每張小圖最多顯示幾個柱標籤（會按闊度自動調整）
    */
-  function renderBarGrid(el, opts) {
+  function renderBarGrid(el, opts, isRedraw) {
     if (!el || typeof document === 'undefined') return null;
+    ensureStyles();
     const o = opts || {};
     el.__ctOpts = o;
     el.__ctRenderer = renderBarGrid;
@@ -823,9 +1047,10 @@
     });
     el.appendChild(grid);
 
+    const animate = shouldAnimate(o, isRedraw);
     panels.forEach(({ spec, plot }) => {
       const fallbackW = Math.round((el.clientWidth || 960) / Math.max(1, specs.length));
-      drawBarPanel(plot, spec, Math.max(190, Math.round(plot.clientWidth || fallbackW || 240)), H, o);
+      drawBarPanel(plot, spec, Math.max(190, Math.round(plot.clientWidth || fallbackW || 240)), H, o, animate);
     });
 
     startObserving(el, Math.round(el.clientWidth || 0), Math.round(el.clientHeight || 0), renderBarGrid);
@@ -836,7 +1061,7 @@
     };
   }
 
-  function drawBarPanel(plot, spec, W, H, opts) {
+  function drawBarPanel(plot, spec, W, H, opts, animate) {
     plot.innerHTML = '';
     const finite = spec.points.filter((p) => p.value !== null);
     if (!finite.length) {
@@ -868,7 +1093,7 @@
       height: H,
       role: 'img',
       'aria-label': opts.ariaLabel ? `${opts.ariaLabel}｜${autoLabel}` : autoLabel,
-      class: 'ct-svg',
+      class: animate ? 'ct-svg ct-anim' : 'ct-svg',
     });
     svg.style.display = 'block';
     svg.style.width = '100%';
@@ -909,7 +1134,8 @@
       if (p.value !== null) {
         const y = yScale(p.value);
         const height = Math.max(p.value > 0 ? 1 : 0.75, baseY - y);
-        svg.appendChild(svgEl('rect', {
+        const barAttrs = {
+          class: 'ct-bar-rect',
           x: round(cx - barW / 2, 2),
           y: round(baseY - height, 2),
           width: round(barW, 2),
@@ -917,7 +1143,9 @@
           rx: Math.min(2, barW / 2),
           fill: spec.color,
           opacity: i === n - 1 ? 1 : 0.72,
-        }));
+        };
+        if (animate) barAttrs.style = `animation-delay:${Math.min(i * 6, 120)}ms`;
+        svg.appendChild(svgEl('rect', barAttrs));
 
         // 透明熱區比柱本身闊，滑鼠容易停留在很窄的週柱上
         const hit = svgEl('rect', {
@@ -955,6 +1183,7 @@
     });
 
     plot.appendChild(svg);
+    if (animate) clearAnimLater(svg, 450);
   }
 
   function escapeText(value) {
@@ -980,7 +1209,52 @@
   /** 用最後一次 render 的 opts 重畫（尺寸改變／由放大模式返回時用）。 */
   function redraw(el) {
     if (!el || !el.__ctOpts) return null;
-    return (el.__ctRenderer || renderLine)(el, el.__ctOpts);
+    return (el.__ctRenderer || renderLine)(el, el.__ctOpts, true);
+  }
+
+  function focusSeries(el, keyOrIndex) {
+    if (!el || typeof el.querySelector !== 'function') return;
+    applySeriesFocus(el.querySelector('svg.ct-svg'), keyOrIndex);
+  }
+
+  function toggleSeries(el, key) {
+    if (!el || typeof el.querySelector !== 'function' || key == null) return true;
+    const svg = el.querySelector('svg.ct-svg');
+    if (!svg) return true;
+    const keyStr = String(key);
+    const hiddenSet = el.__ctHidden instanceof Set ? el.__ctHidden : (el.__ctHidden = new Set());
+    const allMain = [...svg.querySelectorAll('.ct-series:not(.ct-series-labels)')];
+    const targetGroups = [...svg.querySelectorAll(`.ct-series[data-series-key="${CSS && CSS.escape ? CSS.escape(keyStr) : keyStr}"]`)];
+    if (!targetGroups.length) return !hiddenSet.has(keyStr);
+
+    const currentlyHidden = hiddenSet.has(keyStr);
+    if (!currentlyHidden) {
+      const visibleCount = allMain.filter((g) => !g.classList.contains('is-hidden')).length;
+      if (visibleCount <= 1) return true; // 至少保留一條可見線
+      hiddenSet.add(keyStr);
+      targetGroups.forEach((g) => g.classList.add('is-hidden'));
+      applySeriesFocus(svg, null);
+      return false;
+    }
+    hiddenSet.delete(keyStr);
+    targetGroups.forEach((g) => g.classList.remove('is-hidden'));
+    return true;
+  }
+
+  function bindLegend(chartEl, legendEl) {
+    if (!chartEl || !legendEl || typeof legendEl.querySelectorAll !== 'function') return;
+    legendEl.querySelectorAll('[data-series-key]').forEach((item) => {
+      if (item.dataset.ctLegendBound === '1') return;
+      item.dataset.ctLegendBound = '1';
+      const key = item.getAttribute('data-series-key');
+      item.addEventListener('pointerenter', () => focusSeries(chartEl, key));
+      item.addEventListener('pointerleave', () => focusSeries(chartEl, null));
+      item.addEventListener('click', () => {
+        const visible = toggleSeries(chartEl, key);
+        item.classList.toggle('is-off', !visible);
+        if (item.hasAttribute('aria-pressed')) item.setAttribute('aria-pressed', visible ? 'true' : 'false');
+      });
+    });
   }
 
   const ChartLite = {
@@ -988,6 +1262,10 @@
     renderBarGrid,
     redraw,
     clear,
+    shouldAnimate,
+    focusSeries,
+    toggleSeries,
+    bindLegend,
     barLabelIndices,
     weeklyLabelVisibility,
     dateTicks,

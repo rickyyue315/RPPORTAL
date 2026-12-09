@@ -18,6 +18,10 @@ interface ChartLiteApi {
   weeklyLabelVisibility: (
     rows: { report_date: string; report_kind: string }[]
   ) => (row: { report_date: string; report_kind: string }) => boolean;
+  shouldAnimate: (opts?: { animate?: boolean }, isRedraw?: boolean) => boolean;
+  focusSeries: (el: unknown, keyOrIndex?: unknown) => void;
+  toggleSeries: (el: unknown, key?: unknown) => boolean;
+  bindLegend: (chartEl: unknown, legendEl: unknown) => void;
 }
 
 const ChartLite = (globalThis as unknown as { ChartLite: ChartLiteApi }).ChartLite;
@@ -29,6 +33,20 @@ describe('chart-lite 純函數', () => {
     expect(ChartLite).toBeTruthy();
     expect(typeof (ChartLite as unknown as { renderLine: unknown }).renderLine).toBe('function');
     expect(typeof (ChartLite as unknown as { renderBarGrid: unknown }).renderBarGrid).toBe('function');
+    expect(typeof ChartLite.shouldAnimate).toBe('function');
+    expect(typeof ChartLite.focusSeries).toBe('function');
+    expect(typeof ChartLite.toggleSeries).toBe('function');
+    expect(typeof ChartLite.bindLegend).toBe('function');
+  });
+
+  describe('shouldAnimate（首次動畫 vs 重繪跳過）', () => {
+    it('預設首次繪製播放動畫，重繪或 animate: false 跳過', () => {
+      expect(ChartLite.shouldAnimate({}, false)).toBe(true);
+      expect(ChartLite.shouldAnimate(undefined, undefined)).toBe(true);
+      expect(ChartLite.shouldAnimate({}, true)).toBe(false);
+      expect(ChartLite.shouldAnimate({ animate: false }, false)).toBe(false);
+      expect(ChartLite.shouldAnimate({ animate: true }, true)).toBe(false);
+    });
   });
 
   describe('barLabelIndices（柱上標籤抽樣）', () => {

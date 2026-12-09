@@ -914,3 +914,34 @@ describe('文案錯別字', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('動態 SVG 圖表與匯出保護', () => {
+  const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+
+  it('ChartLite 支援 SVG 動態展開、聚焦及無障礙減動，並於 ChartExport 清除動畫狀態', () => {
+    const chartLite = read('public/js/chart-lite.js');
+    expect(chartLite).toContain('ctClipReveal');
+    expect(chartLite).toContain('prefers-reduced-motion');
+    expect(chartLite).toContain('shouldAnimate');
+    expect(chartLite).toContain('toggleSeries');
+
+    const chartExport = read('public/js/chart-export.js');
+    expect(chartExport).toContain("clone.classList.remove('ct-anim', 'has-focus')");
+    expect(chartExport).toContain('.ct-last-halo');
+  });
+
+  it('Exec 專頁圖表具備動態 SVG 展開、聚焦降噪、十字準線與互動圖例，且 .stk-share / .om-share 維持 HTML 結構', () => {
+    const execJs = read('public/portal/js/exec.js');
+    const execCss = read('public/portal/css/exec.css');
+    expect(execJs).toContain('exec-anim');
+    expect(execJs).toContain('legend-btn');
+    expect(execJs).toContain('exec-guide');
+    expect(execCss).toContain('execClipReveal');
+    expect(execCss).toContain('has-focus');
+    expect(execCss).toContain('prefers-reduced-motion');
+
+    // .stk-share / .om-share 保留原本 HTML 按鈕結構
+    expect(read('public/js/admin-stock.js')).toContain('stk-share-col');
+    expect(read('public/portal/js/om.js')).toContain('om-share-col');
+  });
+});

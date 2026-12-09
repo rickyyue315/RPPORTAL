@@ -704,6 +704,174 @@ tbody tr.clickable:hover { background: #eef6ff; }
   margin-top: 3px;
 }
 
+/* ChartLite baseline tooltip & empty state on Exec */
+.ct-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 130px;
+  padding: 16px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+.ct-tip {
+  position: absolute;
+  z-index: 3;
+  min-width: 108px;
+  max-width: min(340px, calc(100% - 8px));
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  overflow-wrap: anywhere;
+}
+.ct-tip[hidden] { display: none; }
+.ct-tip-date { font-weight: 700; margin-bottom: 2px; white-space: nowrap; }
+.ct-tip-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; row-gap: 2px; }
+.ct-tip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; align-self: center; }
+.ct-tip-label { color: #cbd5e1; min-width: 0; }
+.ct-tip-row b { margin-left: auto; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+
+/* Interactive Legends */
+.legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+.legend-btn:hover {
+  background: var(--surface-muted);
+  border-color: var(--border);
+}
+.legend-btn.is-active-hover {
+  background: var(--surface-brand);
+  border-color: var(--border-accent);
+  color: var(--ink);
+}
+.legend-btn.is-off {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.legend-btn.is-off .legend-swatch {
+  filter: grayscale(1);
+}
+
+/* Dynamic SVG Animations & Focus */
+@keyframes execClipReveal {
+  from { clip-path: inset(-28px 100% -28px -18px); }
+  to { clip-path: inset(-28px -18px -28px -18px); }
+}
+@keyframes execBarSweep {
+  from { clip-path: inset(-2px 100% -2px 0); }
+  to { clip-path: inset(-2px 0 -2px 0); }
+}
+@keyframes execPopIn {
+  from { opacity: 0; transform: scale(0.35); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes execRowIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes execFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes execPulse {
+  0%, 100% { opacity: 0.34; transform: scale(1); }
+  50% { opacity: 0.08; transform: scale(1.65); }
+}
+.exec-anim .exec-line-reveal {
+  animation: execClipReveal 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.exec-anim .exec-bar-track {
+  animation: execBarSweep 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.exec-anim .exec-bubble-dot {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: execPopIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.exec-anim .exec-row-hit {
+  animation: execRowIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.exec-anim .exec-fade-in {
+  animation: execFadeIn 240ms ease 120ms both;
+}
+.exec-last-halo {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: execPulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.chart-svg .exec-series,
+.diag-svg .hover-hit,
+.diag-svg .exec-seg,
+.diag-svg .exec-bubble-lbl {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.chart-svg.has-focus .exec-series:not(.is-focused) {
+  opacity: 0.18;
+}
+.chart-svg.has-focus .exec-series.is-focused .exec-line-path {
+  stroke-width: 3.2;
+}
+.diag-svg.has-focus .hover-hit:not(.is-focused) {
+  opacity: 0.22;
+}
+.diag-svg.has-focus .hover-hit.is-focused {
+  opacity: 1;
+}
+.diag-svg.has-focus .hover-hit.is-focused .exec-bubble-dot {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transform: scale(1.1);
+  fill-opacity: 0.36;
+}
+.diag-svg.has-focus .exec-bubble-lbl:not(.is-focused) {
+  opacity: 0.22;
+}
+.diag-svg.has-seg-focus .exec-seg:not(.is-seg-focused) {
+  opacity: 0.18;
+}
+.exec-guide {
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+.exec-chart-tip {
+  transition: opacity 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce), print {
+  .chart-svg *,
+  .diag-svg *,
+  .exec-chart-tip,
+  .legend-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+  .exec-last-halo {
+    display: none !important;
+  }
+}
+
 @media print {
   .header-controls, .nav-tabs, .filter-bar, .pager-bar, .guide-nav { display: none !important; }
   .exec-header { position: static; box-shadow: none; }

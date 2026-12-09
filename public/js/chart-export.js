@@ -388,11 +388,14 @@
     }
 
     const clone = svgEl.cloneNode(true);
-    // 匯出時不應帶住 hover 狀態：引導線與 focus 圓點可能仍係 opacity 1
-    clone.querySelectorAll('line[stroke="#94a3b8"][stroke-dasharray="3 3"]').forEach((node) => {
-      node.setAttribute('opacity', '0');
+    // 匯出時不應帶住動畫、hover 聚焦或脈衝光環：只輸出靜態終態
+    clone.classList.remove('ct-anim', 'has-focus');
+    clone.querySelectorAll('.ct-last-halo, .ct-series.is-hidden').forEach((node) => node.remove());
+    clone.querySelectorAll('.ct-series, .ct-series-reveal, .ct-val-label').forEach((node) => {
+      node.classList.remove('is-focused');
+      node.removeAttribute('style');
     });
-    clone.querySelectorAll('g[opacity]').forEach((node) => {
+    clone.querySelectorAll('.ct-guide, .ct-focus-group, line[stroke="#94a3b8"][stroke-dasharray="3 3"], g[opacity]').forEach((node) => {
       node.setAttribute('opacity', '0');
     });
     clone.setAttribute('x', String(pad));

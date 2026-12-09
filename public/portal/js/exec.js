@@ -10,6 +10,8 @@
     trendMetric: 'gmroi',
     trendGmroiDim: 'company',
     trendGmroiPick: '__TOP5__',
+    trendScopeKey: '',
+    hiddenTrendSeries: new Set(),
     bubbleDim: 'cate',
     dumbbellDim: 'cate',
     dumbbellSort: 'gap',
@@ -400,12 +402,19 @@
     }
   }
 
-  function renderTrendChart(pts) {
+  function renderTrendChart(pts, opts) {
+    const animate = opts?.animate !== false;
     syncTrendSubbar();
     if (!pts.length) {
       $('trend_chart_wrap').innerHTML = '<div class="muted text-center" style="padding:40px;">尚無趨勢數據</div>';
       $('trend_legend').innerHTML = '';
       return;
+    }
+
+    const scopeKey = `${state.trendMetric}|${state.trendGmroiDim}|${state.trendGmroiPick}`;
+    if (state.trendScopeKey !== scopeKey) {
+      state.trendScopeKey = scopeKey;
+      state.hiddenTrendSeries = new Set();
     }
 
     const W = 680;
@@ -423,6 +432,7 @@
     let legendHtml = '';
     let fmtY = (v) => String(v);
     let isMultiGmroi = false;
+    let legendBadge = '';
 
     if (state.trendMetric === 'gmroi') {
       fmtY = (v) => `${v.toFixed(2)}×`;
@@ -431,9 +441,7 @@
 
       if (dim === 'company') {
         lines = [{ label: '全線 GMROI（含倉庫）', fn: (p) => p.gmroi ?? null, color: '#0f5c9c', fmt: (v) => `${v.toFixed(2)}×` }];
-        legendHtml =
-          '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>全線 GMROI（含倉庫）</span>' +
-          '<span class="badge b-success">↑ 愈高愈好（每 $1 存貨年賺毛利；&lt; 1.00× 代表未回本）</span>';
+        legendBadge = '<span class="badge b-success">↑ 愈高愈好（每 $1 存貨年賺毛利；&lt; 1.00× 代表未回本）</span>';
       } else if (dim === 'adjSst') {
         isMultiGmroi = true;
         const keys = (sum?.adjSst || []).map((a) => a.adjSst);
@@ -488,10 +496,7 @@
       }
 
       if (isMultiGmroi) {
-        legendHtml =
-          lines
-            .map((l) => `<span class="legend-item"><span class="legend-swatch" style="background:${l.color}"></span>${esc(l.label)}</span>`)
-            .join('') + '<span class="badge b-success">↑ 愈高愈好</span>';
+        legendBadge = '<span class="badge b-success">↑ 愈高愈好</span>';
       }
     } else if (state.trendMetric === 'activeSku') {
       lines = [
@@ -499,25 +504,39 @@
         { label: '建議理想上限', fn: (p) => p.ideal_max, color: '#1e8449', dashed: true, fmt: (v) => fmtInt(v) },
       ];
       fmtY = (v) => fmtInt(v);
-      legendHtml =
-        '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>實質活躍 SKU</span>' +
-        '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>建議理想上限（虛線）</span>' +
-        '<span class="badge b-brand">↓ 貼近綠色理想上限愈好（代表成功精簡長尾）</span>';
+      legendBadge = '<span class="badge b-brand">↓ 貼近綠色理想上限愈好（代表成功精簡長尾）</span>';
     } else if (state.trendMetric === 'probStock') {
       lines = [{ label: 'P1+P2 問題存貨', fn: (p) => p.prob_stock / 1e6, color: '#b42318', fmt: (v) => `$${v.toFixed(1)}M` }];
       fmtY = (v) => `$${v.toFixed(0)}M`;
-      legendHtml =
-        '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>P1＋P2 問題存貨成本（HK$M）</span>' +
-        '<span class="badge b-success">↓ 愈低愈好（代表問題存貨資金積壓減少）</span>';
+      legendBadge = '<span class="badge b-success">↓ 愈低愈好（代表問題存貨資金積壓減少）</span>';
     } else {
       lines = [{ label: '長尾在途件數', fn: (p) => p.po_alert_qty / 1000, color: '#d97706', fmt: (v) => `${Math.round(v)}K` }];
       fmtY = (v) => `${Math.round(v)}K`;
-      legendHtml =
-        '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>長尾／停售在途件數（千件）</span>' +
-        '<span class="badge b-success">↓ 愈低愈好（代表冗餘在途採購單已截停）</span>';
+      legendBadge = '<span class="badge b-success">↓ 愈低愈好（代表冗餘在途採購單已截停）</span>';
     }
 
-    const allVals = lines.flatMap((l) => pts.map(l.fn)).filter((v) => v != null && Number.isFinite(v));
+    if (lines.length > 1) {
+      legendHtml =
+        lines
+          .map((l) => {
+            const isHidden = state.hiddenTrendSeries.has(l.label);
+            return `<button type="button" class="legend-item legend-btn${isHidden ? ' is-off' : ''}" data-series-label="${esc(l.label)}" aria-pressed="${isHidden ? 'false' : 'true'}" title="點擊顯示/隱藏「${esc(l.label)}」"><span class="legend-swatch" style="background:${l.color}"></span>${esc(l.label)}${l.dashed ? '（虛線）' : ''}</button>`;
+          })
+          .join('') + legendBadge;
+    } else {
+      legendHtml =
+        lines
+          .map((l) => `<span class="legend-item"><span class="legend-swatch" style="background:${l.color}"></span>${esc(l.label)}</span>`)
+          .join('') + legendBadge;
+    }
+
+    let visibleLines = lines.filter((l) => !state.hiddenTrendSeries.has(l.label));
+    if (!visibleLines.length) {
+      state.hiddenTrendSeries.clear();
+      visibleLines = lines;
+    }
+
+    const allVals = visibleLines.flatMap((l) => pts.map(l.fn)).filter((v) => v != null && Number.isFinite(v));
     if (!allVals.length) {
       $('trend_chart_wrap').innerHTML = '<div class="muted text-center" style="padding:40px;">此維度暫無足夠跨期數據</div>';
       $('trend_legend').innerHTML = legendHtml;
@@ -531,7 +550,7 @@
     const yMax = rawMax + span * 0.16;
     const yAt = (v) => padT + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
 
-    let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="chart-svg${animate ? ' exec-anim' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
     for (let i = 0; i <= 4; i++) {
       const val = yMin + ((yMax - yMin) * i) / 4;
       const y = yAt(val);
@@ -546,7 +565,9 @@
       svg += `<text x="${x}" y="${H - 10}" text-anchor="middle" fill="${isSel ? '#0f5c9c' : '#64748b'}" font-weight="${isSel ? '700' : '500'}" font-size="11">${esc(p.report_date.slice(5))}</text>`;
     });
 
-    lines.forEach((line) => {
+    svg += '<g class="exec-line-reveal">';
+    visibleLines.forEach((line) => {
+      svg += `<g class="exec-series" data-series-label="${esc(line.label)}">`;
       const validPts = pts.map((p, i) => ({ p, i, val: line.fn(p) })).filter((x) => x.val != null && Number.isFinite(x.val));
       if (validPts.length > 1) {
         const d = validPts.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${xAt(pt.i).toFixed(1)} ${yAt(pt.val).toFixed(1)}`).join(' ');
@@ -554,31 +575,149 @@
           const areaD = `${d} L ${xAt(validPts[validPts.length - 1].i).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xAt(validPts[0].i).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
           svg += `<path d="${areaD}" fill="${line.color}" opacity="0.07" />`;
         }
-        svg += `<path d="${d}" fill="none" stroke="${line.color}" stroke-width="${line.dashed ? 2 : isMultiGmroi ? 2.2 : 2.8}" ${line.dashed ? 'stroke-dasharray="6 4"' : ''} />`;
+        svg += `<path class="exec-line-path" d="${d}" fill="none" stroke="${line.color}" stroke-width="${line.dashed ? 2 : isMultiGmroi ? 2.2 : 2.8}" ${line.dashed ? 'stroke-dasharray="6 4"' : ''} />`;
       }
       validPts.forEach((pt, idx) => {
         const x = xAt(pt.i);
         const y = yAt(pt.val);
         const isSel = pt.p.report_date === state.selectedDate;
         const isLast = idx === validPts.length - 1;
-        svg += `<circle cx="${x}" cy="${y}" r="${isSel ? 5 : 3.5}" fill="#fff" stroke="${line.color}" stroke-width="${isSel ? 2.8 : 2}"><title>${esc(line.label)} (${pt.p.report_date}): ${line.fmt(pt.val)}</title></circle>`;
+        if (isLast && visibleLines.length <= 2) {
+          svg += `<circle class="exec-last-halo" cx="${x}" cy="${y}" r="6.5" fill="none" stroke="${line.color}" stroke-width="1.6" />`;
+        }
+        svg += `<circle cx="${x}" cy="${y}" r="${isSel ? 5 : 3.5}" fill="#fff" stroke="${line.color}" stroke-width="${isSel ? 2.8 : 2}" />`;
         if (isMultiGmroi) {
           if (isLast) {
-            svg += `<text x="${x + 8}" y="${y + 4}" text-anchor="start" fill="${line.color}" font-weight="700" font-size="10.5">${line.fmt(pt.val)}</text>`;
+            svg += `<text class="exec-fade-in" x="${x + 8}" y="${y + 4}" text-anchor="start" fill="${line.color}" font-weight="700" font-size="10.5">${line.fmt(pt.val)}</text>`;
           }
         } else if (!line.dashed || isLast) {
-          svg += `<text x="${x}" y="${y - 10}" text-anchor="middle" fill="${isSel ? line.color : '#334155'}" font-weight="${isSel ? '800' : '600'}" font-size="11">${line.fmt(pt.val)}</text>`;
+          svg += `<text class="exec-fade-in" x="${x}" y="${y - 10}" text-anchor="middle" fill="${isSel ? line.color : '#334155'}" font-weight="${isSel ? '800' : '600'}" font-size="11">${line.fmt(pt.val)}</text>`;
         }
       });
+      svg += '</g>';
+    });
+    svg += '</g>';
+
+    // Crosshair + per-date hover columns
+    svg += `<line class="exec-guide" x1="0" x2="0" y1="${padT}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0" />`;
+    const slotW = pts.length > 1 ? plotW / (pts.length - 1) : plotW;
+    pts.forEach((p, i) => {
+      const cx = xAt(i);
+      const rx = Math.max(padL - 8, cx - slotW / 2);
+      const rw = Math.min(W - padR + 8 - rx, slotW);
+      svg += `<rect class="exec-col-hit" data-pt-idx="${i}" x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(12, rw).toFixed(1)}" height="${plotH}" fill="transparent" />`;
     });
 
     svg += '</svg>';
-    $('trend_chart_wrap').innerHTML = svg;
-    $('trend_legend').innerHTML =
+    const wrap = $('trend_chart_wrap');
+    const legendEl = $('trend_legend');
+    wrap.innerHTML = svg;
+    legendEl.innerHTML =
       legendHtml + (pts.length === 1 ? '<span class="muted">（目前僅有 1 期數據，下週上載後將自動連成每週趨勢線）</span>' : '');
+
+    const svgEl = wrap.querySelector('svg');
+    if (animate) clearAnimLater(svgEl);
+    const guideEl = svgEl?.querySelector('.exec-guide');
+    wrap.querySelectorAll('.exec-col-hit').forEach((hit) => {
+      const idx = Number(hit.dataset.ptIdx);
+      const p = pts[idx];
+      const cx = xAt(idx);
+      hit.addEventListener('mousemove', (e) => {
+        if (guideEl) {
+          guideEl.setAttribute('x1', cx.toFixed(1));
+          guideEl.setAttribute('x2', cx.toFixed(1));
+          guideEl.setAttribute('opacity', '0.9');
+        }
+        const rowsHtml = visibleLines
+          .map((line) => {
+            const val = line.fn(p);
+            const txt = val != null && Number.isFinite(val) ? line.fmt(val) : '—';
+            return `<div><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${line.color};margin-right:6px"></span>${esc(line.label)}：<strong>${esc(txt)}</strong></div>`;
+          })
+          .join('');
+        showChartTip(e, `<div class="tip-title">${esc(p.report_date)}</div>${rowsHtml}`);
+      });
+      hit.addEventListener('mouseleave', () => {
+        if (guideEl) guideEl.setAttribute('opacity', '0');
+        hideChartTip();
+      });
+    });
+
+    if (lines.length > 1 && svgEl) {
+      legendEl.querySelectorAll('.legend-btn[data-series-label]').forEach((btn) => {
+        const lbl = btn.dataset.seriesLabel;
+        btn.addEventListener('mouseenter', () => {
+          if (state.hiddenTrendSeries.has(lbl)) return;
+          svgEl.classList.add('has-focus');
+          svgEl.querySelectorAll('.exec-series').forEach((g) => {
+            g.classList.toggle('is-focused', g.dataset.seriesLabel === lbl);
+          });
+          btn.classList.add('is-active-hover');
+        });
+        btn.addEventListener('mouseleave', () => {
+          svgEl.classList.remove('has-focus');
+          svgEl.querySelectorAll('.exec-series').forEach((g) => g.classList.remove('is-focused'));
+          btn.classList.remove('is-active-hover');
+        });
+        btn.addEventListener('click', () => {
+          if (state.hiddenTrendSeries.has(lbl)) {
+            state.hiddenTrendSeries.delete(lbl);
+          } else {
+            const remaining = lines.filter((l) => !state.hiddenTrendSeries.has(l.label)).length;
+            if (remaining <= 1) return;
+            state.hiddenTrendSeries.add(lbl);
+          }
+          renderTrendChart(pts, { animate: false });
+        });
+      });
+    }
   }
 
   /* ---- Shared Floating Tooltip & Helpers for Diagnostic Charts ---- */
+  function clearAnimLater(svg, ms = 480) {
+    if (!svg) return;
+    setTimeout(() => {
+      if (svg.isConnected) svg.classList.remove('exec-anim');
+    }, ms);
+  }
+
+  function bindGroupFocus(svg, selector, onEnter, onLeave) {
+    if (!svg) return;
+    const nodes = svg.querySelectorAll(selector);
+    nodes.forEach((el) => {
+      el.addEventListener('mouseenter', () => {
+        svg.classList.add('has-focus');
+        nodes.forEach((n) => n.classList.toggle('is-focused', n === el));
+        if (onEnter) onEnter(el);
+      });
+      el.addEventListener('mouseleave', () => {
+        svg.classList.remove('has-focus');
+        nodes.forEach((n) => n.classList.remove('is-focused'));
+        if (onLeave) onLeave(el);
+      });
+    });
+  }
+
+  function bindLegendFilter(legendEl, svg, attrName, targetSelector, opts) {
+    if (!legendEl || !svg) return;
+    const focusCls = opts?.focusClass || 'has-focus';
+    const itemCls = opts?.itemClass || 'is-focused';
+    legendEl.querySelectorAll(`.legend-btn[${attrName}]`).forEach((btn) => {
+      const val = btn.getAttribute(attrName);
+      btn.addEventListener('mouseenter', () => {
+        svg.classList.add(focusCls);
+        svg.querySelectorAll(targetSelector).forEach((el) => {
+          el.classList.toggle(itemCls, el.getAttribute(attrName) === val);
+        });
+        btn.classList.add('is-active-hover');
+      });
+      btn.addEventListener('mouseleave', () => {
+        svg.classList.remove(focusCls);
+        svg.querySelectorAll(targetSelector).forEach((el) => el.classList.remove(itemCls));
+        btn.classList.remove('is-active-hover');
+      });
+    });
+  }
   function showChartTip(e, html) {
     const tip = $('exec_chart_tip');
     if (!tip) return;
@@ -668,7 +807,7 @@
     const maxStock = Math.max(1, ...items.map((d) => d.stock));
     const sr = (st) => 7 + Math.sqrt(st / maxStock) * 20;
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
 
     // Grid lines
     for (let i = 0; i <= 4; i++) {
@@ -701,9 +840,9 @@
       }
       if (pts.length > 1) {
         const isBench = Math.abs(g - bench) < 0.001;
-        svg += `<polyline fill="none" stroke="${isBench ? '#0f5c9c' : '#94a3b8'}" stroke-width="${isBench ? 1.6 : 1}" stroke-dasharray="${isBench ? '5,4' : '3,3'}" opacity="${isBench ? 0.85 : 0.6}" points="${pts.join(' ')}" />`;
+        svg += `<polyline class="exec-fade-in" fill="none" stroke="${isBench ? '#0f5c9c' : '#94a3b8'}" stroke-width="${isBench ? 1.6 : 1}" stroke-dasharray="${isBench ? '5,4' : '3,3'}" opacity="${isBench ? 0.85 : 0.6}" points="${pts.join(' ')}" />`;
         const lastPt = pts[pts.length - 1].split(',');
-        svg += `<text x="${Number(lastPt[0]) - 2}" y="${Math.max(padT + 11, Number(lastPt[1]) - 4)}" text-anchor="end" fill="${isBench ? '#0f5c9c' : '#64748b'}" font-size="10.5" font-weight="${isBench ? '700' : '500'}">${isBench ? `基準 ${g.toFixed(2)}×` : `${g.toFixed(1)}×`}</text>`;
+        svg += `<text class="exec-fade-in" x="${Number(lastPt[0]) - 2}" y="${Math.max(padT + 11, Number(lastPt[1]) - 4)}" text-anchor="end" fill="${isBench ? '#0f5c9c' : '#64748b'}" font-size="10.5" font-weight="${isBench ? '700' : '500'}">${isBench ? `基準 ${g.toFixed(2)}×` : `${g.toFixed(1)}×`}</text>`;
       }
     });
 
@@ -714,11 +853,12 @@
       const cy = sy(d.gpPct);
       const r = sr(d.stock);
       const g = d.gmroi ?? 0;
+      const tier = g >= 2.5 ? 'excellent' : g >= 1.5 ? 'good' : g >= 1.0 ? 'low' : 'loss';
       const color = g >= 2.5 ? '#1e8449' : g >= 1.5 ? '#0f5c9c' : g >= 1.0 ? '#d97706' : '#b42318';
-      svg += `<g class="hover-hit" data-bubble-idx="${idx}">`;
-      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" />`;
+      svg += `<g class="hover-hit" data-bubble-idx="${idx}" data-tier="${tier}">`;
+      svg += `<circle class="exec-bubble-dot" style="animation-delay:${Math.min(idx * 18, 220)}ms" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" />`;
       if (idx < labelLimit) {
-        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 11, cy - r - 4).toFixed(1)}" text-anchor="middle" fill="#1e293b" font-size="10.5" font-weight="600">${esc(shortLabel(d.name, 13))}</text>`;
+        svg += `<text class="exec-fade-in" x="${cx.toFixed(1)}" y="${Math.max(padT + 11, cy - r - 4).toFixed(1)}" text-anchor="middle" fill="#1e293b" font-size="10.5" font-weight="600">${esc(shortLabel(d.name, 13))}</text>`;
       }
       svg += '</g>';
     });
@@ -729,10 +869,15 @@
 
     wrap.innerHTML = svg;
     legend.innerHTML =
-      '<span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>≥2.5× 優秀</span>' +
-      '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>1.5–2.5× 達標</span>' +
-      '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>1.0–1.5× 偏低</span>' +
-      '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>&lt;1.0× 未回本</span>';
+      '<button type="button" class="legend-item legend-btn" data-tier="excellent"><span class="legend-swatch" style="background:#1e8449"></span>≥2.5× 優秀</button>' +
+      '<button type="button" class="legend-item legend-btn" data-tier="good"><span class="legend-swatch" style="background:#0f5c9c"></span>1.5–2.5× 達標</button>' +
+      '<button type="button" class="legend-item legend-btn" data-tier="low"><span class="legend-swatch" style="background:#d97706"></span>1.0–1.5× 偏低</button>' +
+      '<button type="button" class="legend-item legend-btn" data-tier="loss"><span class="legend-swatch" style="background:#b42318"></span>&lt;1.0× 未回本</button>';
+
+    const bubbleSvg = wrap.querySelector('svg');
+    clearAnimLater(bubbleSvg);
+    bindGroupFocus(bubbleSvg, '[data-bubble-idx]');
+    bindLegendFilter(legend, bubbleSvg, 'data-tier', '[data-bubble-idx]');
 
     wrap.querySelectorAll('[data-bubble-idx]').forEach((el) => {
       const d = items[Number(el.dataset.bubbleIdx)];
@@ -805,7 +950,7 @@
     const maxVal = Math.max(3, ...sorted.map((d) => Math.max(d.total, d.shop))) * 1.08;
     const sx = (v) => padL + (Math.min(maxVal, Math.max(0, v)) / maxVal) * plotW;
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
 
     const ticks = 5;
     for (let i = 0; i <= ticks; i++) {
@@ -826,7 +971,7 @@
       const x2 = sx(d.shop);
       const gap = d.shop - d.total;
       const barColor = gap >= 2.5 ? '#d97706' : '#0891b2';
-      svg += `<g class="hover-hit" data-db-idx="${i}">`;
+      svg += `<g class="hover-hit exec-row-hit" data-db-idx="${i}" style="animation-delay:${i * 22}ms">`;
       svg += `<rect x="${padL}" y="${(y - 13).toFixed(1)}" width="${plotW}" height="26" fill="transparent" />`;
       svg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(d.name, 14))}</text>`;
       svg += `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${barColor}" stroke-width="4" stroke-linecap="round" opacity="0.55" />`;
@@ -840,6 +985,9 @@
 
     svg += '</svg>';
     wrap.innerHTML = svg;
+    const dbSvg = wrap.querySelector('svg');
+    clearAnimLater(dbSvg);
+    bindGroupFocus(dbSvg, '[data-db-idx]');
     legend.innerHTML =
       '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c;height:8px;width:8px;border-radius:50%"></span>全線 GMROI（含倉庫）</span>' +
       '<span class="legend-item"><span class="legend-swatch" style="background:#fff;border:2px solid #0891b2;height:8px;width:8px;border-radius:50%"></span>店舖 GMROI（不含倉）</span>' +
@@ -895,21 +1043,21 @@
     const keepPct = Math.max(0, Math.min(100, 100 - pareto.cutPct));
     const cutX = sx(keepPct);
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
 
     // Shaded Cut Zone
     let cutCalloutSvg = '';
     if (pareto.cutPct > 0.5) {
       const zoneW = sx(100) - cutX;
-      svg += `<rect x="${cutX.toFixed(1)}" y="${padT}" width="${zoneW.toFixed(1)}" height="${plotH}" fill="#b42318" fill-opacity="0.08" />`;
-      svg += `<line x1="${cutX.toFixed(1)}" y1="${padT}" x2="${cutX.toFixed(1)}" y2="${H - padB}" stroke="#b42318" stroke-dasharray="4,3" stroke-width="1.4" />`;
+      svg += `<rect class="exec-fade-in" x="${cutX.toFixed(1)}" y="${padT}" width="${zoneW.toFixed(1)}" height="${plotH}" fill="#b42318" fill-opacity="0.08" />`;
+      svg += `<line class="exec-fade-in" x1="${cutX.toFixed(1)}" y1="${padT}" x2="${cutX.toFixed(1)}" y2="${H - padB}" stroke="#b42318" stroke-dasharray="4,3" stroke-width="1.4" />`;
       // Place callout box in the open lower-middle region (y ~ 36%-64%) so curves near 90%-100% never overlap it
       const boxW = Math.min(Math.max(122, zoneW - 14), 152);
       const boxH = 54;
       const cx = Math.min(sx(100) - boxW / 2 - 6, Math.max(cutX + boxW / 2 + 6, (cutX + sx(100)) / 2));
       const boxY = sy(58);
       cutCalloutSvg =
-        `<g>` +
+        `<g class="exec-fade-in">` +
         `<rect x="${(cx - boxW / 2).toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW.toFixed(1)}" height="${boxH}" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#fca5a5" stroke-width="1" />` +
         `<text x="${cx.toFixed(1)}" y="${(boxY + 17).toFixed(1)}" text-anchor="middle" fill="#b42318" font-size="11" font-weight="700">建議精簡區 (${pareto.cutPct.toFixed(1)}%)</text>` +
         `<text x="${cx.toFixed(1)}" y="${(boxY + 33).toFixed(1)}" text-anchor="middle" fill="#7f1d1d" font-size="10.5">僅佔 ${pareto.cutSalesPct.toFixed(1)}% 銷售</text>` +
@@ -929,6 +1077,7 @@
     const salesPts = pts.map((p) => `${sx(p.skuPct).toFixed(1)},${sy(p.salesPct).toFixed(1)}`).join(' ');
     const stockPts = pts.map((p) => `${sx(p.skuPct).toFixed(1)},${sy(p.stockPct).toFixed(1)}`).join(' ');
 
+    svg += '<g class="exec-line-reveal">';
     svg += `<polyline fill="none" stroke="#0f5c9c" stroke-width="2.6" points="${salesPts}" />`;
     svg += `<polyline fill="none" stroke="#d97706" stroke-width="2.4" stroke-dasharray="6,3" points="${stockPts}" />`;
 
@@ -940,12 +1089,33 @@
       svg += `<circle cx="${x.toFixed(1)}" cy="${sy(p.stockPct).toFixed(1)}" r="3.8" fill="#fff" stroke="#d97706" stroke-width="2" />`;
       svg += '</g>';
     });
+    svg += '</g>';
+    svg += `<line class="exec-guide" x1="0" x2="0" y1="${padT}" y2="${H - padB}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" opacity="0" />`;
     svg += cutCalloutSvg;
 
     svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#475569" font-size="11">累計活躍 SKU 佔比（共 ${fmtInt(pareto.activeSku)} 個，按 12M 銷售額由高至低排序）</text>`;
     svg += '</svg>';
 
     wrap.innerHTML = svg;
+    const parSvg = wrap.querySelector('svg');
+    clearAnimLater(parSvg);
+    const parGuide = parSvg?.querySelector('.exec-guide');
+    bindGroupFocus(
+      parSvg,
+      '[data-par-idx]',
+      (el) => {
+        const p = pts[Number(el.dataset.parIdx)];
+        if (parGuide && p) {
+          const gx = sx(p.skuPct).toFixed(1);
+          parGuide.setAttribute('x1', gx);
+          parGuide.setAttribute('x2', gx);
+          parGuide.setAttribute('opacity', '0.9');
+        }
+      },
+      () => {
+        if (parGuide) parGuide.setAttribute('opacity', '0');
+      },
+    );
     legend.innerHTML =
       '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>累計年化銷售 %</span>' +
       '<span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>累計全線存貨 %（虛線）</span>' +
@@ -1013,7 +1183,7 @@
       { key: 'other', label: '其他／休眠', color: '#94a3b8' },
     ];
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
 
     rows.forEach((r, i) => {
       const y = padT + i * rowH + 5;
@@ -1022,16 +1192,18 @@
       let x = padL;
       svg += `<g class="hover-hit" data-hl-idx="${i}">`;
       svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(r.label, 14))}</text>`;
+      svg += `<g class="exec-bar-track" style="animation-delay:${i * 22}ms">`;
       segDefs.forEach((seg) => {
         const val = r[seg.key] || 0;
         if (val <= 0) return;
         const w = (val / denom) * plotW;
-        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="${barH}" fill="${seg.color}" fill-opacity="0.86" />`;
+        svg += `<rect class="exec-seg" data-seg="${seg.key}" x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="${barH}" fill="${seg.color}" fill-opacity="0.86" />`;
         x += w;
       });
+      svg += '</g>';
       const warnPct = r.total > 0 ? (((r.sick + r.cut) / r.total) * 100).toFixed(0) : '0';
       const endLbl = isPct ? `異常 ${warnPct}%` : fmtM(r.total);
-      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && Number(warnPct) >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
+      svg += `<text class="exec-fade-in" x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && Number(warnPct) >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
       svg += '</g>';
     });
 
@@ -1039,8 +1211,13 @@
     wrap.innerHTML = svg;
     legend.innerHTML = segDefs
       .slice(0, 4)
-      .map((s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</span>`)
+      .map((s) => `<button type="button" class="legend-item legend-btn" data-seg="${s.key}"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</button>`)
       .join('');
+
+    const hlSvg = wrap.querySelector('svg');
+    clearAnimLater(hlSvg);
+    bindGroupFocus(hlSvg, '[data-hl-idx]');
+    bindLegendFilter(legend, hlSvg, 'data-seg', '.exec-seg', { focusClass: 'has-seg-focus', itemClass: 'is-seg-focused' });
 
     wrap.querySelectorAll('[data-hl-idx]').forEach((el) => {
       const r = rows[Number(el.dataset.hlIdx)];
@@ -2256,10 +2433,14 @@
           ratioPct: g.soh > 0 ? (g.excess0 / g.soh) * 100 : 0,
           turnday: g.dailyCogs > 0 ? g.soh / g.dailyCogs : 0,
         }))
-        .map((g) => ({
-          ...g,
-          color: (g.turnday >= benchTurnday && g.ratioPct >= benchRatioPct) ? '#b42318' : (g.turnday < benchTurnday && g.ratioPct < benchRatioPct) ? '#1e8449' : '#0f5c9c',
-        }))
+        .map((g) => {
+          const group = (g.turnday >= benchTurnday && g.ratioPct >= benchRatioPct) ? 'high' : (g.turnday < benchTurnday && g.ratioPct < benchRatioPct) ? 'good' : 'mid';
+          return {
+            ...g,
+            group,
+            color: group === 'high' ? '#b42318' : group === 'good' ? '#1e8449' : '#0f5c9c',
+          };
+        })
         .sort((a, b) => b.soh - a.soh);
     } else if (isTopBest) {
       const comp = benchPool.filter((d) => !d.isNew);
@@ -2268,11 +2449,11 @@
       const worstSet = new Set(worst.map((d) => d.site));
       const best = src.filter((d) => !worstSet.has(d.site)).sort((a, b) => a.ratioPct - b.ratioPct).slice(0, 10);
       items = [
-        ...worst.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'worst', color: '#b42318' })),
-        ...best.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'best', color: '#1e8449' })),
+        ...worst.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'worst', group: 'worst', color: '#b42318' })),
+        ...best.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, tier: 'best', group: 'best', color: '#1e8449' })),
       ].sort((a, b) => b.soh - a.soh);
     } else {
-      items = benchPool.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, color: natureColors[d.natureKey] || '#64748b' })).sort((a, b) => b.soh - a.soh);
+      items = benchPool.map((d) => ({ ...d, kind: 'store', id: d.site, label: d.site, group: d.natureKey || 'other', color: natureColors[d.natureKey] || '#64748b' })).sort((a, b) => b.soh - a.soh);
     }
 
     const sortedTd = items.map((d) => d.turnday).sort((a, b) => a - b);
@@ -2303,7 +2484,7 @@
     const bx = sx(benchTurnday);
     const by = sy(benchRatioPct);
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
     svg += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(0, W - padR - bx).toFixed(1)}" height="${Math.max(0, by - padT).toFixed(1)}" fill="#fef2f2" opacity="0.65" />`;
     svg += `<rect x="${padL}" y="${by.toFixed(1)}" width="${Math.max(0, bx - padL).toFixed(1)}" height="${Math.max(0, H - padB - by).toFixed(1)}" fill="#f0fdf4" opacity="0.65" />`;
 
@@ -2342,8 +2523,8 @@
       const cx = sx(d.turnday);
       const cy = sy(d.ratioPct);
       const r = sr(d.soh);
-      svg += `<g class="hover-hit" data-exec-stk-bubble="${idx}">`;
-      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" fill-opacity="0.24" stroke="${d.color}" stroke-width="1.8" />`;
+      svg += `<g class="hover-hit" data-exec-stk-bubble="${idx}" data-bubble-id="${esc(d.id)}" data-group="${esc(d.group || '')}">`;
+      svg += `<circle class="exec-bubble-dot" style="animation-delay:${Math.min(idx * 12, 200)}ms" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" fill-opacity="0.24" stroke="${d.color}" stroke-width="1.8" />`;
       svg += '</g>';
     });
 
@@ -2359,7 +2540,7 @@
         let ly = aboveY;
         if (collides(p.cx, aboveY) && !collides(p.cx, belowY)) ly = belowY;
         placed.push({ x: p.cx, y: ly });
-        svg += `<text x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
+        svg += `<text class="exec-bubble-lbl exec-fade-in" data-bubble-id="${esc(p.d.id)}" data-group="${esc(p.d.group || '')}" x="${p.cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${isOmMode ? '10.5' : '9.5'}" font-weight="700" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round" style="pointer-events:none">${esc(p.d.label)}</text>`;
       });
 
     svg += `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#475569" font-size="11">Shop Turnday (90D COGS，週轉日數 · 愈左愈快)</text>`;
@@ -2369,10 +2550,42 @@
     wrap.innerHTML = svg;
     if (legend) {
       legend.innerHTML = isOmMode
-        ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>高風險</span><span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>單邊偏高</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>健康模範</span>'
+        ? '<button type="button" class="legend-item legend-btn" data-group="high"><span class="legend-swatch" style="background:#b42318"></span>高風險</button><button type="button" class="legend-item legend-btn" data-group="mid"><span class="legend-swatch" style="background:#0f5c9c"></span>單邊偏高</button><button type="button" class="legend-item legend-btn" data-group="good"><span class="legend-swatch" style="background:#1e8449"></span>健康模範</button>'
         : isTopBest
-          ? '<span class="legend-item"><span class="legend-swatch" style="background:#b42318"></span>最差 Top 10</span><span class="legend-item"><span class="legend-swatch" style="background:#1e8449"></span>最佳 Best 10</span>'
-          : '<span class="legend-item"><span class="legend-swatch" style="background:#0f5c9c"></span>民生區</span><span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>混合區</span><span class="legend-item"><span class="legend-swatch" style="background:#0f766e"></span>遊客區</span>';
+          ? '<button type="button" class="legend-item legend-btn" data-group="worst"><span class="legend-swatch" style="background:#b42318"></span>最差 Top 10</button><button type="button" class="legend-item legend-btn" data-group="best"><span class="legend-swatch" style="background:#1e8449"></span>最佳 Best 10</button>'
+          : '<button type="button" class="legend-item legend-btn" data-group="local"><span class="legend-swatch" style="background:#0f5c9c"></span>民生區</button><button type="button" class="legend-item legend-btn" data-group="mix"><span class="legend-swatch" style="background:#d97706"></span>混合區</button><button type="button" class="legend-item legend-btn" data-group="tourist"><span class="legend-swatch" style="background:#0f766e"></span>遊客區</button>';
+    }
+    const stkBubbleSvg = wrap.querySelector('svg');
+    clearAnimLater(stkBubbleSvg);
+    bindGroupFocus(
+      stkBubbleSvg,
+      '[data-exec-stk-bubble]',
+      (el) => {
+        const bid = el.dataset.bubbleId;
+        stkBubbleSvg?.querySelectorAll('.exec-bubble-lbl').forEach((lbl) => {
+          lbl.classList.toggle('is-focused', lbl.dataset.bubbleId === bid);
+        });
+      },
+      () => {
+        stkBubbleSvg?.querySelectorAll('.exec-bubble-lbl').forEach((lbl) => lbl.classList.remove('is-focused'));
+      },
+    );
+    if (legend && stkBubbleSvg) {
+      legend.querySelectorAll('.legend-btn[data-group]').forEach((btn) => {
+        const grp = btn.dataset.group;
+        btn.addEventListener('mouseenter', () => {
+          stkBubbleSvg.classList.add('has-focus');
+          stkBubbleSvg.querySelectorAll('[data-exec-stk-bubble], .exec-bubble-lbl').forEach((node) => {
+            node.classList.toggle('is-focused', node.dataset.group === grp);
+          });
+          btn.classList.add('is-active-hover');
+        });
+        btn.addEventListener('mouseleave', () => {
+          stkBubbleSvg.classList.remove('has-focus');
+          stkBubbleSvg.querySelectorAll('[data-exec-stk-bubble], .exec-bubble-lbl').forEach((node) => node.classList.remove('is-focused'));
+          btn.classList.remove('is-active-hover');
+        });
+      });
     }
     if (noteEl) {
       noteEl.innerHTML = isOmMode
@@ -2480,30 +2693,36 @@
       { key: 'zero', label: '90日0銷售死貨', color: '#b42318' },
     ];
 
-    let svg = `<svg class="diag-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+    let svg = `<svg class="diag-svg exec-anim" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
     entries.forEach((r, i) => {
       const y = padT + i * rowH + 5;
       const denom = isPct ? r.total : maxTot;
       let x = padL;
       svg += `<g class="hover-hit" data-exec-stk-hl="${i}">`;
       svg += `<text x="${padL - 8}" y="${y + 13}" text-anchor="end" fill="#1e293b" font-size="11.5" font-weight="600">${esc(shortLabel(r.label, 14))}</text>`;
+      svg += `<g class="exec-bar-track" style="animation-delay:${i * 22}ms">`;
       segDefs.forEach((seg) => {
         const val = r[seg.key] || 0;
         if (val <= 0) return;
         const w = (val / denom) * plotW;
-        svg += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="18" fill="${seg.color}" fill-opacity="0.86" />`;
+        svg += `<rect class="exec-seg" data-seg="${seg.key}" x="${x.toFixed(1)}" y="${y}" width="${Math.max(1.2, w).toFixed(1)}" height="18" fill="${seg.color}" fill-opacity="0.86" />`;
         x += w;
       });
+      svg += '</g>';
       const warnPct = r.total > 0 ? ((r.over2 + r.zero) / r.total) * 100 : 0;
       const endLbl = isPct ? `異常 ${warnPct.toFixed(1)}%` : fmtM(r.total);
-      svg += `<text x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
+      svg += `<text class="exec-fade-in" x="${(x + 7).toFixed(1)}" y="${y + 13}" fill="${isPct && warnPct >= 30 ? '#b42318' : '#475569'}" font-size="11" font-weight="600">${esc(endLbl)}</text>`;
       svg += '</g>';
     });
     svg += '</svg>';
     wrap.innerHTML = svg;
     if (legend) {
-      legend.innerHTML = segDefs.map((s) => `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</span>`).join('');
+      legend.innerHTML = segDefs.map((s) => `<button type="button" class="legend-item legend-btn" data-seg="${s.key}"><span class="legend-swatch" style="background:${s.color};height:9px;width:9px;border-radius:2px"></span>${s.label}</button>`).join('');
     }
+    const stkHlSvg = wrap.querySelector('svg');
+    clearAnimLater(stkHlSvg);
+    bindGroupFocus(stkHlSvg, '[data-exec-stk-hl]');
+    bindLegendFilter(legend, stkHlSvg, 'data-seg', '.exec-seg', { focusClass: 'has-seg-focus', itemClass: 'is-seg-focused' });
     wrap.querySelectorAll('[data-exec-stk-hl]').forEach((el) => {
       const r = entries[Number(el.dataset.execStkHl)];
       const pct = (v) => (r.total > 0 ? `${((v / r.total) * 100).toFixed(1)}%` : '0%');

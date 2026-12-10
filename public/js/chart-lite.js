@@ -331,6 +331,7 @@
         v: Number.isFinite(v) ? v : null,
         // 逐點開關：false = 唔畫數值標籤，但圓點、tooltip 照舊
         showLabel: p.showLabel !== false,
+        tip: p.tip != null ? String(p.tip) : '',
       };
     }).filter((p) => p && Number.isFinite(p.t))
       .sort((a, b) => a.t - b.t);
@@ -884,7 +885,7 @@
             seriesIndex: entry.seriesIndex,
             label: entry.series.label,
             color: entry.series.color,
-            text: tipFmt(p.v),
+            text: tipFmt(p.v) + (p.tip ? `（${p.tip}）` : ''),
           });
         } else {
           c.setAttribute('opacity', 0);

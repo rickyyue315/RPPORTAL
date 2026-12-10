@@ -1,5 +1,15 @@
 import ExcelJS from 'exceljs';
+import { toHKString } from './time.js';
 import type { S27SkuRow } from '../services/s27Dashboard.js';
+
+/** 匯出追溯資料：誰、何時、從哪個 IP 匯出。用於頁首水印及檔案屬性。 */
+export interface S27ExportTrace {
+  actor: string;
+  displayName?: string;
+  role: 'exec' | 'admin';
+  ip?: string;
+  exportedAt?: Date;
+}
 
 const HEADERS = [
   '報表日期', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Private Label',
@@ -34,26 +44,138 @@ const FONTS = {
   success: { bold: true, color: { argb: 'FF1E8449' } },
 };
 
+/* ==================== 頁首水印 ==================== */
+// 水印佔最頂兩行（1 = 匯出人／時間／IP，2 = 禁止外傳警示），表頭固定在第 3 行。
+// 三行一併凍結，令任何人拉動表格時水印仍然貼在頂部——截圖、轉發都會連住匯出人。
+const HEADER_ROW = 3;
+
+const WATERMARK_FILLS = {
+  trace: { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFB42318' } },
+  warn: { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFEF3CD' } },
+};
+
+const WATERMARK_FONTS = {
+  trace: { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 },
+  warn: { bold: true, color: { argb: 'FF92600A' }, size: 9 },
+};
+
+function actorLabelOf(trace: S27ExportTrace | undefined): string {
+  if (!trace) return '未記錄';
+  const name = trace.displayName?.trim();
+  if (!name) return trace.actor;
+  // Admin 預覽的 displayName 本身已含帳號（如「admin（Admin 預覽）」），避免重複括號。
+  return name.includes(trace.actor) ? name : `${name}（${trace.actor}）`;
+}
+
+function buildTraceLines(
+  trace: S27ExportTrace | undefined,
+  reportDate: string | null,
+  stamp: string,
+): { traceLine: string; warnLine: string } {
+  const roleLabel = trace ? (trace.role === 'admin' ? 'Admin' : '管理層') : '未記錄';
+  const ipLabel = trace?.ip || '未記錄';
+
+  const traceLine = [
+    '機密｜僅限內部使用，禁止轉發',
+    `匯出人：${actorLabelOf(trace)}`,
+    `角色：${roleLabel}`,
+    `匯出時間：${stamp} HKT`,
+    `IP：${ipLabel}`,
+    reportDate ? `報表日期：${reportDate}` : '',
+  ]
+    .filter(Boolean)
+    .join('　·　');
+
+  const warnLine =
+    '本檔含成本、毛利及 GMROI 機密數據。匯出人、時間及 IP 已寫入稽核日誌，外流可追溯至匯出帳戶。';
+
+  return { traceLine, warnLine };
+}
+
+function writeWatermark(
+  ws: ExcelJS.Worksheet,
+  trace: S27ExportTrace | undefined,
+  reportDate: string | null,
+  stamp: string,
+): void {
+  const { traceLine, warnLine } = buildTraceLines(trace, reportDate, stamp);
+
+  ws.mergeCells(1, 1, 1, HEADERS.length);
+  ws.mergeCells(2, 1, 2, HEADERS.length);
+
+  for (let col = 1; col <= HEADERS.length; col += 1) {
+    const traceCell = ws.getCell(1, col);
+    traceCell.fill = WATERMARK_FILLS.trace;
+    traceCell.font = WATERMARK_FONTS.trace;
+    const warnCell = ws.getCell(2, col);
+    warnCell.fill = WATERMARK_FILLS.warn;
+    warnCell.font = WATERMARK_FONTS.warn;
+  }
+
+  const traceCell = ws.getCell(1, 1);
+  traceCell.value = traceLine;
+  traceCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+  const warnCell = ws.getCell(2, 1);
+  warnCell.value = warnLine;
+  warnCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+  ws.getRow(1).height = 22;
+  ws.getRow(2).height = 18;
+
+  // 列印／轉 PDF 時，頁首頁尾一樣帶匯出人，杜絕「只印一頁就無水印」。
+  const actorLabel = actorLabelOf(trace);
+  ws.headerFooter = {
+    oddHeader: `&L&"Microsoft JhengHei,Bold"&9RP Connect｜S27 機密 — 禁止轉發&R&9匯出人：${actorLabel}　${stamp} HKT`,
+    oddFooter: `&L&9只限內部使用&C&9第 &P / &N 頁&R&9IP：${trace?.ip || '未記錄'}`,
+  };
+  ws.pageSetup = {
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    printTitlesRow: `${HEADER_ROW}:${HEADER_ROW}`,
+  };
+}
+
 export async function buildS27SkuExcelBuffer(
   reportDate: string | null,
   rows: S27SkuRow[],
+  trace?: S27ExportTrace,
 ): Promise<Buffer> {
+  const exportedAt = trace?.exportedAt ?? new Date();
+  const stamp = toHKString(exportedAt);
+  const actorLabel = actorLabelOf(trace);
+
   const wb = new ExcelJS.Workbook();
   wb.creator = 'RP Connect - S27 Executive Portal';
-  wb.created = new Date();
+  wb.lastModifiedBy = actorLabel;
+  wb.created = exportedAt;
+  wb.modified = exportedAt;
+  wb.title = reportDate ? `S27 SKU 保留建議明細 ${reportDate}` : 'S27 SKU 保留建議明細';
+  wb.subject = '機密 — 只限管理層內部使用，禁止轉發';
+  wb.description = `匯出人：${actorLabel}；匯出時間：${stamp} HKT；IP：${trace?.ip || '未記錄'}`;
+  wb.keywords = `S27;機密;匯出人:${actorLabel};匯出時間:${stamp}`;
+  wb.category = '機密';
+  wb.company = 'RP Connect';
 
   const ws = wb.addWorksheet('SKU 保留建議明細', {
-    views: [{ state: 'frozen', ySplit: 1 }],
+    // 水印（2 行）＋ 表頭一併凍結，拉動表格時水印長期貼頂。
+    views: [{ state: 'frozen', ySplit: HEADER_ROW }],
   });
 
-  ws.columns = HEADERS.map((h, i) => ({
-    header: h,
+  ws.columns = HEADERS.map((_h, i) => ({
     key: `c${i}`,
     width: COL_WIDTHS[i] ?? 15,
   }));
 
-  const headerRow = ws.getRow(1);
+  writeWatermark(ws, trace, reportDate, stamp);
+
+  const headerRow = ws.getRow(HEADER_ROW);
   headerRow.height = 24;
+  HEADERS.forEach((label, i) => {
+    headerRow.getCell(i + 1).value = label;
+  });
   headerRow.eachCell((cell) => {
     cell.fill = FILLS.header;
     cell.font = FONTS.header;
@@ -61,8 +183,8 @@ export async function buildS27SkuExcelBuffer(
   });
 
   ws.autoFilter = {
-    from: { row: 1, column: 1 },
-    to: { row: 1, column: HEADERS.length },
+    from: { row: HEADER_ROW, column: 1 },
+    to: { row: HEADER_ROW, column: HEADERS.length },
   };
 
   rows.forEach((r, idx) => {

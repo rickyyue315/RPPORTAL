@@ -14,6 +14,7 @@ import { writeAuditEvent } from '../lib/audit.js';
 import { getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
 import { parseS27WorkbookFile, S27ParseError } from '../lib/s27Xlsx.js';
 import { deleteS27Batch, importS27Batch, listS27Batches } from '../services/s27Dashboard.js';
+import { toHKString } from '../lib/time.js';
 import {
   generateInitialPassword,
   hashPassword,
@@ -152,8 +153,8 @@ adminS27Router.get(
       display_name: string;
       initial_password: string | null;
       active: boolean;
-      created_at: string;
-      last_login_at: string | null;
+      created_at: Date | string;
+      last_login_at: Date | string | null;
     }>(
       `SELECT u.id,
               u.username,
@@ -168,7 +169,14 @@ adminS27Router.get(
         WHERE u.role = 'exec'
         ORDER BY u.created_at ASC`,
     );
-    res.json({ accounts: resDb.rows });
+    // timestamptz 直接回傳會被 JSON 序列化成 UTC（Z 尾），前端只做字串切割就會顯示 UTC。
+    // 統一在後端轉香港時間字串，與其他 admin 端點（toHKString）一致。
+    const accounts = resDb.rows.map((row) => ({
+      ...row,
+      created_at: toHKString(row.created_at),
+      last_login_at: row.last_login_at ? toHKString(row.last_login_at) : null,
+    }));
+    res.json({ accounts });
   }),
 );
 

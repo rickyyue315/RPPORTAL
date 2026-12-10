@@ -41,6 +41,30 @@
     String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtInt = (v) => (v == null ? '—' : Math.round(Number(v)).toLocaleString('en-US'));
   const fmtGmroi = (v) => (v == null ? '—' : `${Number(v).toFixed(2)}×`);
+  /**
+   * 後端已統一回傳香港時間 "YYYY-MM-DD HH:MM:SS"。
+   * 舊資料／其他來源若仍是 ISO（帶 T 或 Z）就在此轉成 HKT（UTC+8），避免顯示 UTC。
+   */
+  const fmtHKTime = (value) => {
+    if (!value) return '';
+    const raw = String(value);
+    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(raw);
+    if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) return `${m[1]} ${m[2]}`;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return m ? `${m[1]} ${m[2]}` : raw;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Hong_Kong',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+      .format(d)
+      .replace(/,/g, '');
+    return parts.trim();
+  };
 
   function showMsg(elId, type, text) {
     const el = $(elId);
@@ -77,7 +101,7 @@
           <td class="text-end">${fmtInt(b.total_sku)} / ${fmtInt(b.active_sku)}</td>
           <td class="text-end fw-bold">${fmtGmroi(b.gmroi)}</td>
           <td>${b.has_details ? '<span class="badge bg-green-lt">彙總 + 完整明細</span>' : '<span class="badge bg-secondary-lt">僅彙總</span>'}</td>
-          <td class="text-secondary small">${esc(String(b.updated_at || '').slice(0, 16).replace('T', ' '))}</td>
+          <td class="text-secondary small">${esc(fmtHKTime(b.updated_at))}</td>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="/portal/exec.html?date=${encodeURIComponent(b.report_date)}" target="_blank" rel="noopener">預覽</a>
             <button type="button" class="btn btn-sm btn-outline-danger ms-1" data-s27-del="${esc(b.id)}" data-s27-date="${esc(b.report_date)}">刪除</button>
@@ -108,7 +132,7 @@
           <td class="fw-bold">${esc(u.username)}</td>
           <td>${esc(u.display_name)}</td>
           <td><code class="user-select-all">${esc(u.initial_password || '—')}</code></td>
-          <td class="text-secondary small">${u.last_login_at ? esc(String(u.last_login_at).slice(0, 16).replace('T', ' ')) : '尚未登入'}</td>
+          <td class="text-secondary small">${u.last_login_at ? esc(fmtHKTime(u.last_login_at)) : '<span title="登入紀錄只保留 90 日；期間內無成功登入紀錄">尚未登入</span>'}</td>
           <td>${u.active ? '<span class="badge bg-green-lt">啟用</span>' : '<span class="badge bg-red-lt">停用</span>'}</td>
           <td class="text-end text-nowrap">
             <button type="button" class="btn btn-sm btn-outline-primary" data-exec-copy="${esc(u.username)}" data-exec-pass="${esc(u.initial_password || '')}">複製登入資料</button>

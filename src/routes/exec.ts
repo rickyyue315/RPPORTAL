@@ -211,15 +211,30 @@ execRouter.get(
     });
 
     const actor = req.execActor!;
+    const actorRole = actor.kind === 'admin' ? 'admin' : 'exec';
+    const ip = getClientIp(req);
+    const exportedAt = new Date();
     await writeAuditEvent({
       eventType: 's27_exec_export',
-      actorRole: actor.kind === 'admin' ? 'admin' : 'exec',
+      actorRole,
       actor: actor.username,
-      ip: getClientIp(req),
-      metadata: { reportDate: actualDate, rowCount: rows.length, format: 'xlsx' },
+      ip,
+      metadata: {
+        reportDate: actualDate,
+        rowCount: rows.length,
+        format: 'xlsx',
+        displayName: actor.displayName,
+      },
     });
 
-    const buffer = await buildS27SkuExcelBuffer(actualDate, rows);
+    // 水印直接印上匯出人／時間／IP，令外流的檔案可追溯到具體帳戶。
+    const buffer = await buildS27SkuExcelBuffer(actualDate, rows, {
+      actor: actor.username,
+      displayName: actor.displayName,
+      role: actorRole,
+      ip,
+      exportedAt,
+    });
     const fname = `S27_SKU_Export_${actualDate ?? 'latest'}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);

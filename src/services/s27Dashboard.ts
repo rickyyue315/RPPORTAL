@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../db/pool.js';
 import { config } from '../config.js';
+import { toHKString } from '../lib/time.js';
 import {
   buildAdjSstSummary,
   type S27BuyerRow,
@@ -148,8 +149,9 @@ function mapBatchRow(r: Record<string, unknown>): S27BatchMeta {
     po_alert_qty: Number(r.po_alert_qty ?? 0),
     has_details: Boolean(r.has_details),
     uploaded_by: String(r.uploaded_by ?? 'admin'),
-    created_at: String(r.created_at ?? ''),
-    updated_at: String(r.updated_at ?? ''),
+    // timestamptz → 香港時間字串（"YYYY-MM-DD HH:MM:SS"），避免前端直接切割 ISO/UTC 字串
+    created_at: r.created_at ? toHKString(r.created_at as Date | string) : '',
+    updated_at: r.updated_at ? toHKString(r.updated_at as Date | string) : '',
   };
 }
 

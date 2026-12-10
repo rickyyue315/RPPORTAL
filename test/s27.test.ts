@@ -172,6 +172,17 @@ describe('S27 Executive Dashboard (Plan B)', () => {
     const forbiddenAdmin = await execAgent.get('/api/admin/s27/batches');
     expect(forbiddenAdmin.status).toBe(401);
 
+    // 5b. Admin 見到的「最後登入」必須是香港時間（HKT），不可回傳 UTC
+    const accList = await adminAgent.get('/api/admin/s27/exec-accounts');
+    expect(accList.status).toBe(200);
+    const execRow = (accList.body.accounts as { username: string; last_login_at: string | null }[]).find(
+      (a) => a.username === 'EXEC01',
+    );
+    expect(execRow?.last_login_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const shownMs = Date.parse(`${execRow!.last_login_at!.replace(' ', 'T')}+08:00`);
+    // 剛登入不久：換算回 UTC 後應與現在相差數分鐘內（若誤用 UTC 會差足 8 小時）
+    expect(Math.abs(Date.now() - shownMs)).toBeLessThan(5 * 60_000);
+
     // 6. Exec fetches latest overview & verifies 2-week trend + WoW previous
     const ov = await execAgent.get('/api/portal/exec/s27/overview');
     expect(ov.status).toBe(200);
@@ -203,9 +214,16 @@ describe('S27 Executive Dashboard (Plan B)', () => {
     await outWb.xlsx.load(xlsxRes.body as Buffer);
     const outWs = outWb.getWorksheet('SKU 保留建議明細');
     expect(outWs).toBeTruthy();
-    expect(outWs!.rowCount).toBe(3); // 1 header + 2 SKUs
-    expect(outWs!.getRow(2).getCell(2).value).toBe('110087702002');
-    expect(outWs!.getRow(2).getCell(10).value).toBe('P1 嚴重');
+    expect(outWs!.rowCount).toBe(5); // 2 行頁首水印 + 1 表頭 + 2 SKUs
+    // 頁首水印要帶匯出人／時間／IP，外流檔案可追溯
+    const traceBand = String(outWs!.getCell(1, 1).value ?? '');
+    expect(traceBand).toContain('禁止轉發');
+    expect(traceBand.toLowerCase()).toContain('exec01');
+    expect(traceBand).toContain('2026-12-06');
+    expect(String(outWs!.getCell(2, 1).value ?? '')).toContain('稽核日誌');
+    expect(outWs!.getRow(3).getCell(1).value).toBe('報表日期');
+    expect(outWs!.getRow(4).getCell(2).value).toBe('110087702002');
+    expect(outWs!.getRow(4).getCell(10).value).toBe('P1 嚴重');
 
     // 9. Exec fetches GMROI period-over-period SKU attribution
     // Adjust 2026-12-06 SKU stock & GP slightly to test positive/negative decomposition

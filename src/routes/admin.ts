@@ -4218,6 +4218,7 @@ adminRouter.delete(
 const stockRangeSchema = z.object({
   from: z.string().trim().refine(isValidIsoDate, '起始日期格式應為 YYYY-MM-DD').optional(),
   to: z.string().trim().refine(isValidIsoDate, '結束日期格式應為 YYYY-MM-DD').optional(),
+  same_store: z.enum(['1', 'true', '0', 'false']).optional(),
 });
 
 /** 匯出窗口（月）：與圖表上的 3 / 6 / 12 / 24 對齊；上限跟圖表一樣 24 */
@@ -4228,6 +4229,7 @@ const stockExportSchema = z.object({
     .min(1, '顯示期間至少 1 個月')
     .max(24, '顯示期間最多 24 個月')
     .default(12),
+  same_store: z.enum(['1', 'true', '0', 'false']).optional(),
 });
 
 /** GET /api/admin/stock/summary — 全公司趨勢（加權比率）＋ 最新一期 KPI */
@@ -4241,7 +4243,12 @@ adminRouter.get(
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? '日期範圍無效' });
       return;
     }
-    const summary = await getShopStockSummary({ from: parsed.data.from, to: parsed.data.to });
+    const sameStore = parsed.data.same_store === '1' || parsed.data.same_store === 'true';
+    const summary = await getShopStockSummary({
+      from: parsed.data.from,
+      to: parsed.data.to,
+      sameStore,
+    });
     res.json({ ok: true, ...summary });
   }),
 );
@@ -4274,11 +4281,19 @@ adminRouter.get(
       return;
     }
     const months = parsed.data.months;
-    const summary = await getShopStockSummary();
-    const latest = summary.series[summary.series.length - 1];
+    const sameStore = parsed.data.same_store === '1' || parsed.data.same_store === 'true';
+    const baseSummary = await getShopStockSummary();
+    const latest = baseSummary.series[baseSummary.series.length - 1];
     // 與前端圖表同一個窗口：以最新一期回推 N 個月
     const cutoff = latest ? monthsBeforeDateOnly(latest.report_date, months) : '';
-    const rows = cutoff
+    const summary = sameStore
+      ? await getShopStockSummary({
+        from: cutoff || undefined,
+        to: latest?.report_date,
+        sameStore: true,
+      })
+      : baseSummary;
+    const rows = cutoff && !sameStore
       ? summary.series.filter((point) => point.report_date >= cutoff)
       : summary.series;
 
@@ -4291,7 +4306,7 @@ adminRouter.get(
     });
 
     const stamp = hkTodayForDateColumn().replace(/-/g, '');
-    const filename = `Shop_Stock_Ratio_${months}M_${stamp}.xlsx`;
+    const filename = `Shop_Stock_Ratio_${sameStore ? 'AppleToApple_' : ''}${months}M_${stamp}.xlsx`;
     await writeAuditEvent({
       eventType: 'shop_stock_trend_export',
       actorRole: 'admin',

@@ -1545,5 +1545,95 @@ describe.skipIf(!config.adminPassword)('shopStock admin routes (logged in)', () 
     // (610000/4000000 - 650000/4000000) * 100 = -1.00pt
     expect(novPt.d_item_wow_delta_pt).toBeCloseTo(-1, 4);
   });
+
+  it('supports Apple to Apple (same_store=1) summary and export excluding newly added stores', async () => {
+    const p1 = await buildNonStandardXlsx([
+      makeRow({
+        Shop: 'HA02 - 駱克',
+        'Site Code': 'HA02',
+        'Shop Stock Value (CM)': 1000000,
+        'Excess Stock Value (P90D 0 Sales)': 100000, // 10%
+        'No. of SKU Carry': 1000,
+        'No. of Overstock SKU (P90D 0 Sales)': 100, // 10%
+        'No. of RF SKU': 500,
+      }),
+      makeRow({
+        Shop: 'HD09 - 新威尼斯人',
+        'Site Code': 'HD09',
+        'Shop Stock Value (CM)': 1000000,
+        'Excess Stock Value (P90D 0 Sales)': 200000, // 20%
+        'No. of SKU Carry': 1000,
+        'No. of Overstock SKU (P90D 0 Sales)': 200, // 20%
+        'No. of RF SKU': 600,
+      }),
+      totalRow(2000000, 300000),
+    ]);
+    const p2 = await buildNonStandardXlsx([
+      makeRow({
+        Shop: 'HA02 - 駱克',
+        'Site Code': 'HA02',
+        'Shop Stock Value (CM)': 1000000,
+        'Excess Stock Value (P90D 0 Sales)': 100000,
+        'No. of SKU Carry': 1000,
+        'No. of Overstock SKU (P90D 0 Sales)': 100,
+        'No. of RF SKU': 500,
+      }),
+      makeRow({
+        Shop: 'HD09 - 新威尼斯人',
+        'Site Code': 'HD09',
+        'Shop Stock Value (CM)': 1000000,
+        'Excess Stock Value (P90D 0 Sales)': 200000,
+        'No. of SKU Carry': 1000,
+        'No. of Overstock SKU (P90D 0 Sales)': 200,
+        'No. of RF SKU': 600,
+      }),
+      makeRow({
+        Shop: 'HC63 - 新店',
+        'Site Code': 'HC63',
+        'Shop Stock Value (CM)': 2000000,
+        'Excess Stock Value (P90D 0 Sales)': 1000000, // 50% — skews full company if included
+        'No. of SKU Carry': 1000,
+        'No. of Overstock SKU (P90D 0 Sales)': 500,
+        'No. of RF SKU': 900,
+      }),
+      totalRow(4000000, 1300000),
+    ]);
+
+    for (const [date, buf] of [['2026-09-01', p1], ['2026-10-01', p2]] as const) {
+      const res = await request(app)
+        .post('/api/admin/stock/batches')
+        .set('Cookie', session.cookie)
+        .set('x-csrf-token', session.csrf)
+        .field('report_date', date)
+        .field('report_kind', 'weekly')
+        .field('data_category', 'p90d_0sales')
+        .attach('file', buf, {
+          filename: `By Shop_${date}.xlsx`,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+      expect(res.status).toBe(201);
+    }
+
+    const fullRes = await request(app)
+      .get('/api/admin/stock/summary?from=2026-09-01&to=2026-10-01')
+      .set('Cookie', session.cookie);
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.body.series.map((p: { store_count: number }) => p.store_count)).toEqual([2, 3]);
+    expect(fullRes.body.series[1].ratio).toBeCloseTo(1300000 / 4000000, 6);
+
+    const sameRes = await request(app)
+      .get('/api/admin/stock/summary?same_store=1&from=2026-09-01&to=2026-10-01')
+      .set('Cookie', session.cookie);
+    expect(sameRes.status).toBe(200);
+    expect(sameRes.body.series.map((p: { store_count: number }) => p.store_count)).toEqual([2, 2]);
+    expect(sameRes.body.series[0].ratio).toBeCloseTo(0.15, 6);
+    expect(sameRes.body.series[1].ratio).toBeCloseTo(0.15, 6);
+    expect(sameRes.body.series[1].ovs_carry_ratio).toBeCloseTo(0.15, 6);
+    expect(sameRes.body.series[1].total_rf_sku).toBe(1100);
+
+    const exportRes = await getBinary('/api/admin/stock/summary/export?months=12&same_store=1');
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers['content-disposition']).toContain('AppleToApple');
+  });
 });
 

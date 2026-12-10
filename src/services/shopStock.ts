@@ -797,16 +797,39 @@ function sumSkuCount(values: Array<number | null>): { total: number | null; stor
   return { total: storeCount > 0 ? total : null, storeCount };
 }
 
-async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockSeriesPoint[]> {
+async function loadCompanySeries(
+  from?: string,
+  to?: string,
+  sameStore = false,
+): Promise<ShopStockSeriesPoint[]> {
   const params = [from ?? null, to ?? null];
   const dateFilter = `b.data_category = 'p90d_0sales'
         AND ($1::date IS NULL OR b.report_date >= $1::date)
         AND ($2::date IS NULL OR b.report_date <= $2::date)`;
+  const sameStoreCte = sameStore
+    ? `WITH period_count AS (
+         SELECT count(DISTINCT b.report_date)::int AS cnt
+           FROM shop_stock_batches b
+          WHERE ${dateFilter}
+       ),
+       same_stores AS (
+         SELECT s.site_code
+           FROM shop_stock_batches b
+           JOIN shop_stock_snapshots s ON s.batch_id = b.id
+          WHERE ${dateFilter}
+          GROUP BY s.site_code
+         HAVING count(DISTINCT b.report_date) = (SELECT cnt FROM period_count)
+       )
+       `
+    : '';
+  const sameStoreJoin = sameStore
+    ? '\n         JOIN same_stores ss ON ss.site_code = s.site_code'
+    : '';
   // RF / SKU Carry 原始值可能是數字或含千分位的文字。先在 TS 安全解析再合計，
   // 避免對缺欄／非法文字做 SQL numeric cast 而令整個 summary API 失敗。
   const [r, skuRows, dItemRows] = await Promise.all([
     query<RawCompanyAgg>(
-      `SELECT b.report_date::text AS report_date,
+      `${sameStoreCte}SELECT b.report_date::text AS report_date,
               b.report_kind,
               count(*)::int AS store_count,
               count(*) FILTER (WHERE s.shop_stock_value_cm > 0)::int AS ratio_store_count,
@@ -819,7 +842,7 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
               sum(COALESCE(ds.shop_stock_qty_cm, 0)) FILTER (WHERE s.shop_stock_value_cm > 0 AND db.id IS NOT NULL) AS d_item_qty,
               sum(COALESCE(ds.shop_stock_value_cm, 0)) FILTER (WHERE s.shop_stock_value_cm > 0 AND db.id IS NOT NULL) AS d_item_value
          FROM shop_stock_batches b
-         JOIN shop_stock_snapshots s ON s.batch_id = b.id
+         JOIN shop_stock_snapshots s ON s.batch_id = b.id${sameStoreJoin}
          LEFT JOIN shop_stock_batches db
            ON db.report_date = b.report_date AND db.data_category = 'd_item'
          LEFT JOIN shop_stock_snapshots ds
@@ -830,22 +853,22 @@ async function loadCompanySeries(from?: string, to?: string): Promise<ShopStockS
       params,
     ),
     query<RawSkuCountRow>(
-      `SELECT b.report_date::text AS report_date,
+      `${sameStoreCte}SELECT b.report_date::text AS report_date,
               s.payload->>'No. of RF SKU' AS rf_sku_count_text,
               s.payload->>'No. of SKU Carry' AS sku_carry_count_text
          FROM shop_stock_batches b
-         JOIN shop_stock_snapshots s ON s.batch_id = b.id
+         JOIN shop_stock_snapshots s ON s.batch_id = b.id${sameStoreJoin}
         WHERE ${dateFilter}
         ORDER BY b.report_date, s.site_code`,
       params,
     ),
     query<RawDItemTurndayRow>(
-      `SELECT b.report_date::text AS report_date,
+      `${sameStoreCte}SELECT b.report_date::text AS report_date,
               ds.shop_stock_value_cm AS d_item_value,
               ds.payload->>'Shop Turnday (90D COGS)' AS turnday_text,
               ds.payload->>'P90D Daily COGS' AS daily_cogs_text
          FROM shop_stock_batches b
-         JOIN shop_stock_snapshots s ON s.batch_id = b.id
+         JOIN shop_stock_snapshots s ON s.batch_id = b.id${sameStoreJoin}
          JOIN shop_stock_batches db
            ON db.report_date = b.report_date AND db.data_category = 'd_item'
          JOIN shop_stock_snapshots ds
@@ -1256,11 +1279,18 @@ async function loadGroupTrend(from?: string, to?: string): Promise<ShopStockGrou
 }
 
 export async function getShopStockSummary(
-  opts: { from?: string; to?: string } = {},
+  opts: { from?: string; to?: string; sameStore?: boolean } = {},
 ): Promise<ShopStockSummary> {
+  const sameStore = Boolean(opts.sameStore);
   const [series, groupTrend] = await Promise.all([
-    loadCompanySeries(opts.from, opts.to),
-    loadGroupTrend(opts.from, opts.to),
+    loadCompanySeries(opts.from, opts.to, sameStore),
+    sameStore
+      ? Promise.resolve<ShopStockGroupTrend>({
+        total: { key: 'total', label: '全公司', points: [] },
+        nature: [],
+        om: [],
+      })
+      : loadGroupTrend(opts.from, opts.to),
   ]);
   const latest = series[series.length - 1];
   const previous = series[series.length - 2];

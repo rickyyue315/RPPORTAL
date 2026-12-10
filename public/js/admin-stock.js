@@ -33,7 +33,8 @@
   let weekGraceDays = 90;
   /** 趨勢圖顯示期間（月）：3 / 6 / 12 / 24，預設 12；資料永久保留，只影響畫幾多 */
   let chartMonths = 12;
-  /** 佔比趨勢卡的自選店舖：空字串 = 全公司；view = 該店 series + company_series */
+  /** 佔比趨勢卡的自選店舖：空字串 = 全公司；__same_store__ = Apple to Apple 同店可比；其餘 = 單店 site_code */
+  const SAME_STORE_VALUE = '__same_store__';
   let chartStoreSite = '';
   /** 佔比趨勢圖指標：ratio = 不良存貨佔比；ovs_carry = 不良 SKU ÷ Carry；d_item = D item 佔比；rf_count = RF SKU 數 */
   let trendMetric = 'ratio';
@@ -1799,10 +1800,17 @@
     return option ? option.textContent : site;
   }
 
+  function isSameStoreMode() {
+    return chartStoreSite === SAME_STORE_VALUE;
+  }
+
   function updateChartExportState() {
     const btn = $('btn_stk_export');
     if (!btn) return;
-    if (chartStoreSite) {
+    if (isSameStoreMode()) {
+      btn.textContent = '匯出同店 Excel';
+      btn.title = '匯出目前顯示期間的 Apple to Apple（同店可比）趨勢（Excel）';
+    } else if (chartStoreSite) {
       btn.textContent = '匯出全公司 Excel';
       btn.title = '店舖走勢暫未支援匯出；此按鈕仍然匯出全公司趨勢';
     } else {
@@ -1862,8 +1870,15 @@
     cx.mount('stk_trend_export', {
       target: () => $('stk_chart'),
       title: () => currentTrendDef().title,
-      subtitle: () => `${chartStoreSite ? chartStoreLabel(chartStoreSite) : '全公司（加權）'} · 最近 ${chartMonths} 個月`,
-      filename: () => `NDRF_${currentTrendDef().fileTag}_${chartStoreSite || '全公司'}`,
+      subtitle: () => {
+        if (isSameStoreMode()) {
+          const sameSeries = Array.isArray(chartStoreView?.series) ? chartStoreView.series : [];
+          const cnt = sameSeries[0]?.store_count;
+          return `Apple to Apple 同店可比${cnt ? `（${cnt} 間）` : ''} · 最近 ${chartMonths} 個月`;
+        }
+        return `${chartStoreSite ? chartStoreLabel(chartStoreSite) : '全公司（加權）'} · 最近 ${chartMonths} 個月`;
+      },
+      filename: () => `NDRF_${currentTrendDef().fileTag}_${isSameStoreMode() ? 'AppleToApple' : (chartStoreSite || '全公司')}`,
       dataTable: true,
     });
 
@@ -1900,11 +1915,13 @@
         .slice()
         .sort((a, b) => String(a.site_code).localeCompare(String(b.site_code)));
       const current = sel.value;
-      sel.innerHTML = '<option value="">全公司（加權）</option>' + stores.map((store) => {
-        const label = `${store.site_code}${store.shop ? ` — ${store.shop}` : ''}`;
-        return `<option value="${escAttr(store.site_code)}">${esc(label)}</option>`;
-      }).join('');
-      sel.value = stores.some((store) => store.site_code === current) ? current : '';
+      sel.innerHTML = '<option value="">全公司（加權）</option>'
+        + `<option value="${SAME_STORE_VALUE}">Apple to Apple（同店可比）</option>`
+        + stores.map((store) => {
+          const label = `${store.site_code}${store.shop ? ` — ${store.shop}` : ''}`;
+          return `<option value="${escAttr(store.site_code)}">${esc(label)}</option>`;
+        }).join('');
+      sel.value = current === SAME_STORE_VALUE || stores.some((store) => store.site_code === current) ? current : '';
     } catch {
       chartStoreOptionsLoaded = false;
     }
@@ -1918,6 +1935,30 @@
     const note = $('stk_chart_note');
     if (!next) {
       renderChart(summaryCache, normalizedSeries(summaryCache));
+      return;
+    }
+    if (next === SAME_STORE_VALUE) {
+      if (note) note.textContent = '載入同店可比（Apple to Apple）走勢…';
+      try {
+        const baseSeries = normalizedSeries(summaryCache);
+        const allDates = baseSeries
+          .map((row) => String(row.report_date || '').slice(0, 10))
+          .filter(Boolean)
+          .sort();
+        const latestDate = allDates.length ? allDates[allDates.length - 1] : '';
+        const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
+        const qs = new URLSearchParams({ same_store: '1' });
+        if (cutoff) qs.set('from', cutoff);
+        if (latestDate) qs.set('to', latestDate);
+        const data = (await aFetch(`/api/admin/stock/summary?${qs.toString()}`)) || {};
+        if (seq !== chartStoreRequestSeq || chartStoreSite !== next) return;
+        chartStoreView = data;
+        renderChart(summaryCache, normalizedSeries(summaryCache));
+      } catch (err) {
+        if (seq !== chartStoreRequestSeq || chartStoreSite !== next) return;
+        renderChart(summaryCache, normalizedSeries(summaryCache));
+        setResult('stk_chart_error', 'error', `未能載入同店可比走勢：${err.message}`);
+      }
       return;
     }
     if (note) note.textContent = '載入店舖走勢…';
@@ -1934,11 +1975,171 @@
   }
 
   function renderChart(data, series) {
+    if (isSameStoreMode()) {
+      renderSameStoreChart(data, series);
+      return;
+    }
     if (chartStoreSite) {
       renderStoreChart(data, series);
       return;
     }
     renderCompanyChart(data, series);
+  }
+
+  function renderSameStoreChart(data, series) {
+    const el = $('stk_chart');
+    const legend = $('stk_legend');
+    const chartNote = $('stk_chart_note');
+    const titleEl = $('stk_trend_title');
+    if (!el) return;
+    setResult('stk_chart_error', 'info', '');
+    if (chartNote) chartNote.textContent = '';
+
+    const def = currentTrendDef();
+    const isRatio = def.isRatio;
+    const formatVal = isRatio ? fmtRatio : fmtInt;
+    if (titleEl) titleEl.textContent = def.title;
+    const zoomBtn = $('btn_stk_zoom_y');
+    if (zoomBtn) zoomBtn.hidden = !isRatio;
+
+    const sameSeries = chartStoreView && Array.isArray(chartStoreView.series)
+      ? chartStoreView.series
+      : [];
+    const sameStoreCount = sameSeries.length ? (num(sameSeries[0].store_count) ?? 0) : 0;
+
+    const companyAll = Array.isArray(series) ? series : [];
+    const companyDates = companyAll
+      .map((row) => String(row.report_date || '').slice(0, 10))
+      .filter(Boolean)
+      .sort();
+    const latestDate = companyDates.length
+      ? companyDates[companyDates.length - 1]
+      : (sameSeries.length ? String(sameSeries[sameSeries.length - 1].report_date || '').slice(0, 10) : '');
+    const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
+    const visibleCompany = cutoff
+      ? companyAll.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
+      : companyAll;
+    const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
+
+    const chartApi = globalThis.ChartLite;
+    const showLabel = chartApi?.weeklyLabelVisibility?.(sameSeries) || (() => true);
+    const filteredSame = sameSeries.filter(def.filterRow);
+    const points = filteredSame.map((row) => ({
+      date: row.report_date,
+      value: def.companyPick(row),
+      ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+    }));
+    const hasYearPart = !!yearCutoff
+      && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
+    const usable = points.filter((p) => p.value !== null);
+
+    if (!usable.length) {
+      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
+      if (legend) legend.innerHTML = '';
+      el.innerHTML = `<div class="ct-empty">${sameStoreCount === 0
+        ? `最近 ${chartMonths} 個月內沒有在每一期均出現的固定店舖，無法建立 Apple to Apple 同店走勢。`
+        : def.emptyText}</div>`;
+      updateChartExportState();
+      return;
+    }
+
+    if (usable.length === 1) {
+      if (chartApi) chartApi.clear(el); else el.innerHTML = '';
+      const sameLabel = `Apple to Apple 同店（${sameStoreCount} 間）`;
+      if (legend) legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${esc(sameLabel)}</span>`;
+      el.innerHTML = `<div class="ct-empty">目前只有 1 期 ${esc(sameLabel)} ${def.name} 資料（${esc(String(usable[0].date).slice(0, 10))} ${formatVal(usable[0].value)}），上載下一期後會顯示走勢。</div>`;
+      updateChartExportState();
+      return;
+    }
+
+    const companyPoints = isRatio
+      ? visibleCompany.filter(def.filterRow).map((row) => ({
+        date: row.report_date,
+        value: def.companyPick(row),
+      }))
+      : [];
+    const companyUsable = companyPoints.filter((p) => p.value !== null);
+    const yRange = isRatio
+      ? trendYRange([...usable, ...companyUsable].map((p) => p.value))
+      : {};
+
+    const sameLabel = hasYearPart
+      ? `最近 12 個月（同店 ${sameStoreCount} 間）`
+      : `Apple to Apple 同店（${sameStoreCount} 間）`;
+
+    if (legend) {
+      legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${esc(sameLabel)}</span>`
+        + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>` : '')
+        + (isRatio && companyUsable.length ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司（加權）</span>` : '')
+        + (def.showShopTop ? '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>' : '');
+    }
+
+    if (!chartApi) {
+      el.innerHTML = '<div class="ct-empty">圖表元件未載入（/js/chart-lite.js），請重新整理頁面。</div>';
+      updateChartExportState();
+      return;
+    }
+
+    const chartSeries = [{
+      key: `${def.key}_same`,
+      label: sameLabel,
+      color: def.color,
+      splitDate: hasYearPart ? yearCutoff : '',
+      colorBefore: def.beforeColor,
+      points,
+    }];
+    if (isRatio && companyUsable.length) {
+      chartSeries.push({
+        key: 'company_ref',
+        label: '全公司（加權）',
+        color: COLOR_REF,
+        dashed: true,
+        points: companyPoints,
+      });
+    }
+
+    const lastVal = usable[usable.length - 1].value;
+    chartApi.renderLine(el, {
+      series: chartSeries,
+      height: def.showShopTop ? 250 : 230,
+      emptyText: `暫無${def.name}數據`,
+      yFormat: (v) => (isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
+      tipFormat: (v) => formatVal(v),
+      ...(def.showShopTop ? {
+        valueLabels: true,
+        labelSeries: [0],
+        labelSpacing: isRatio ? 44 : 52,
+        labelFormat: (v) => formatVal(v),
+        topLabels: {
+          label: '店舖數',
+          color: '#1f2937',
+          fontSize: 10,
+          spacing: 30,
+          format: (v) => fmtInt(v),
+          points: trendShopTopPoints(filteredSame),
+        },
+      } : {}),
+      ariaLabel: `Apple to Apple 同店（${sameStoreCount} 間）${def.name}趨勢，共 ${usable.length} 期，最新 ${formatVal(lastVal)}`,
+      ...yRange,
+    });
+
+    const gaps = points.length - usable.length;
+    if (chartNote) {
+      const parts = [
+        `Apple to Apple（同店可比）：只計最近 ${chartMonths} 個月內每一期均有資料的固定 ${sameStoreCount} 間店舖，排除新開店或個別期數缺報的影響。`,
+      ];
+      if (yRange.yMin > 0) parts.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
+      if (gaps) parts.push(`有 ${gaps} 期缺值（或存貨值為 0），該期斷線，不會當成 0。`);
+      else if (isRatio && companyUsable.length) parts.push('虛線為全公司（加權）作對照；點或懸停圖表可看該期數值。');
+      else parts.push('點或懸停圖表可看該期數值。');
+      if (def.key === 'ovs_carry') {
+        parts.push('分子 = No. of Overstock SKU (P90D 0 Sales)，分母 = No. of SKU Carry（RF + ND with Stock）；RF 轉 ND 而貨未清走時比率不變。');
+      } else if (def.key === 'rf_count') {
+        parts.push('RF = 自動補貨 SKU 數（參考指標，本身不代表好壞）。');
+      }
+      chartNote.textContent = parts.join(' ');
+    }
+    updateChartExportState();
   }
 
   function renderStoreChart(data, series) {
@@ -2741,12 +2942,15 @@
 
   /** 佔比趨勢（圖表右上角）：走勢 + PPT 圖表用兩張表 */
   function downloadTrendExport() {
+    const sameStore = isSameStoreMode();
+    const qs = new URLSearchParams({ months: String(chartMonths) });
+    if (sameStore) qs.set('same_store', '1');
     return downloadExcel(
-      `/api/admin/stock/summary/export?months=${encodeURIComponent(String(chartMonths))}`,
-      'Shop_Stock_Ratio.xlsx',
+      `/api/admin/stock/summary/export?${qs.toString()}`,
+      sameStore ? 'Shop_Stock_Ratio_AppleToApple.xlsx' : 'Shop_Stock_Ratio.xlsx',
       'btn_stk_export',
       'stk_export_result',
-      `已匯出最近 ${chartMonths} 個月的佔比與 RF SKU 趨勢（明細＋PPT 圖表用兩張表）。`,
+      `已匯出最近 ${chartMonths} 個月的${sameStore ? ' Apple to Apple（同店可比）' : ''}佔比與 RF SKU 趨勢（明細＋PPT 圖表用兩張表）。`,
     );
   }
 
@@ -3461,6 +3665,10 @@
               b.setAttribute('aria-pressed', String(Number(b.dataset.stkMonths) === months));
             });
           });
+          if (isSameStoreMode()) {
+            void loadChartStoreView(SAME_STORE_VALUE);
+            return;
+          }
           const series = normalizedSeries(summaryCache);
           if (series.length) {
             renderChart(summaryCache, series);

@@ -2192,6 +2192,18 @@
       });
     });
 
+    document.addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-open-guide]');
+      if (!jump) return;
+      e.preventDefault();
+      const targetGuide = jump.dataset.openGuide || 'all';
+      switchTab('methodology');
+      const pill = document.querySelector(`#guide_nav .guide-pill[data-guide-filter="${targetGuide}"]`)
+        || document.querySelector('#guide_nav .guide-pill[data-guide-filter="all"]');
+      if (pill) pill.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
     document.querySelectorAll('[data-lightbox="true"]').forEach((fig) => {
       fig.addEventListener('click', () => {
         const img = fig.querySelector('img');
@@ -2595,7 +2607,7 @@
           : '目前顯示<strong>全部店舖</strong>（顏色區分民生／混合／遊客區），可點選右上角下拉選單篩選單一 OM。';
       noteEl.innerHTML = '💡 <strong>怎麼看這張圖：</strong><strong>愈靠左下愈健康</strong>（愈左＝賣得愈快、愈低＝死貨愈少）；<strong>虛線</strong>＝平均基準；<strong>氣泡愈大</strong>＝壓住的存貨金額愈多。'
         + '🔴 <strong>右上角</strong>（慢週轉＋高死貨）最急清貨；🟠 <strong>左上角</strong>宜清尾貨；🟠 <strong>右下角</strong>入貨過多；🟢 <strong>左下角</strong>最健康。<br>'
-        + `${modeTip} <a href="#exec_stk_bubble_guide" class="chart-note-jump">📖 查看頁底圖解說明 ↓</a>`;
+        + `${modeTip} <a href="#exec_stk_bubble_guide" class="chart-note-jump" data-open-guide="stock_bubble">📖 前往「口徑與規則說明」看圖解 →</a>`;
     }
 
     wrap.querySelectorAll('[data-exec-stk-bubble]').forEach((el) => {

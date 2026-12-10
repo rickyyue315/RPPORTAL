@@ -2588,11 +2588,14 @@
       });
     }
     if (noteEl) {
-      noteEl.innerHTML = isOmMode
-        ? '💡 <strong>按 OM 加權</strong>顯示，按一下任何 OM 氣泡可深入查看該 OM 轄下店舖 Top 10 / Best 10 分佈。'
+      const modeTip = isOmMode
+        ? '目前以<strong>按 OM 加權</strong>顯示，點一下任何 OM 氣泡可深入查看該區最差 Top 10 / 最佳 Best 10 店舖。'
         : isTopBest
-          ? '💡 僅顯示<strong>不良存貨佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠），方便首尾對比。'
-          : '💡 右上角為「慢週轉＋高死貨」優先清貨區；左下角為健康模範區。';
+          ? '目前僅顯示<strong>不良佔比最差 Top 10</strong>（紅）與<strong>最佳 Best 10</strong>（綠），方便首尾對比。'
+          : '目前顯示<strong>全部店舖</strong>（顏色區分民生／混合／遊客區），可點選右上角下拉選單篩選單一 OM。';
+      noteEl.innerHTML = '💡 <strong>怎麼看這張圖：</strong><strong>愈靠左下愈健康</strong>（愈左＝賣得愈快、愈低＝死貨愈少）；<strong>虛線</strong>＝平均基準；<strong>氣泡愈大</strong>＝壓住的存貨金額愈多。'
+        + '🔴 <strong>右上角</strong>（慢週轉＋高死貨）最急清貨；🟠 <strong>左上角</strong>宜清尾貨；🟠 <strong>右下角</strong>入貨過多；🟢 <strong>左下角</strong>最健康。<br>'
+        + `${modeTip} <a href="#exec_stk_bubble_guide" class="chart-note-jump">📖 查看頁底圖解說明 ↓</a>`;
     }
 
     wrap.querySelectorAll('[data-exec-stk-bubble]').forEach((el) => {

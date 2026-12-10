@@ -678,6 +678,129 @@ tbody tr.clickable:hover { background: #eef6ff; }
   line-height: 1.55;
 }
 .chart-note strong { color: var(--ink); }
+.chart-note-jump {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--brand);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.chart-note-jump:hover {
+  text-decoration: underline;
+}
+
+/* Store 4-Quadrant Bubble Chart Plain-Language Infographic Guide */
+.stk-bubble-guide {
+  margin-top: 16px;
+  scroll-margin-top: 112px;
+}
+.stk-guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+.stk-guide-diagram {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stk-guide-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 560px;
+}
+.stk-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: center;
+}
+.stk-step-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.stk-step-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.stk-step-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+.stk-step-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.stk-step-desc strong {
+  color: var(--ink);
+}
+.stk-quad-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.stk-quad-card {
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--brand);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.stk-quad-title {
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
+.stk-quad-meaning {
+  color: var(--body);
+  margin-bottom: 5px;
+}
+.stk-quad-act {
+  color: var(--ink);
+}
+.stk-guide-tip {
+  margin-top: 12px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  background: var(--surface-brand);
+  border: 1px solid var(--border-accent);
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.55;
+}
+@media (max-width: 1080px) {
+  .stk-guide-layout { grid-template-columns: 1fr; }
+  .stk-quad-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .stk-quad-grid { grid-template-columns: 1fr; }
+}
 .exec-chart-tip {
   position: fixed;
   z-index: 150;

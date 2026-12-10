@@ -510,10 +510,10 @@
           : latest.turnday < benchTd && latest.ratioPct < benchRatioPct
             ? '目前位於<b>左下角（健康模範區）</b>，週轉與死貨控制均優於全公司基準。'
             : latest.turnday >= benchTd
-              ? '目前週轉較全公司慢，宜留意庫存量及補貨節奏。'
-              : '目前週轉較快但死貨佔比偏高，宜集中清理尾貨。')
-        : '點或懸停氣泡可查看各期週轉日數及佔比。';
-      noteEl.innerHTML = posDesc;
+              ? '目前位於<b>右下角（慢週轉＋低死貨）</b>，貨賣得出但庫存較厚，宜留意補貨節奏。'
+              : '目前位於<b>左上角（快週轉＋高死貨）</b>，整體流轉快但尾貨偏多，宜集中清理零銷售 SKU。')
+        : '點或懸停圓點可查看各期週轉日數及佔比。';
+      noteEl.innerHTML = `💡 <b>怎麼看：</b><b>愈靠左下愈健康</b>（愈左＝賣得愈快、愈低＝死貨愈少）；虛線＝全公司平均，最大圓點＝最新一期。${posDesc} <a href="#dash_bubble_guide" class="dash-note-jump">📖 查看頁底圖解說明 ↓</a>`;
     }
 
     wrap.querySelectorAll('[data-dash-bubble-idx]').forEach((el) => {

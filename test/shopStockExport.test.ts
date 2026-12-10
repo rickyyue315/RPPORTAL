@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import {
+  buildShopStockMonthlyZeroSkuBuffer,
   buildShopStockMtdRankingBuffer,
   buildShopStockRfBuffer,
   buildShopStockStoreBuffer,
   buildShopStockTrendBuffer,
   buildShopStockWeekBuffer,
   filterAndSortWeekRows,
+  filterMonthlyPeriodRows,
   filterMtdRankingRows,
+  normalizeMonthlyExportFilters,
   normalizeMtdRankingExportFilters,
   normalizeWeekExportFilters,
   shopStockKindLabel,
 } from '../src/services/shopStockExport.js';
+import { pickMonthEndBatches } from '../src/services/shopStock.js';
 import { monthsBeforeDateOnly } from '../src/lib/time.js';
 import type {
+  ShopStockMonthlyPeriod,
   ShopStockSeriesPoint,
   ShopStockStoreView,
   ShopStockWeek,
@@ -639,5 +644,274 @@ describe('buildShopStockStoreBuffer', () => {
     const labels: string[] = [];
     info.eachRow((row, n) => { if (n > 1) labels.push(String(row.getCell(1).value ?? '')); });
     expect(labels).toContain('不包含的資料');
+  });
+});
+
+// ===========================================================================
+// 月結（Month End）$0 SKU 佔比匯出（By Month / By OM / By Shop）
+// ===========================================================================
+
+describe('pickMonthEndBatches', () => {
+  it('prefers month_end within each month and falls back to latest date otherwise', () => {
+    const picked = pickMonthEndBatches([
+      { report_date: '2026-10-04', report_kind: 'weekly' },
+      { report_date: '2026-10-25', report_kind: 'weekly' },
+      { report_date: '2026-10-31', report_kind: 'month_end' },
+      { report_date: '2026-09-20', report_kind: 'weekly' },
+      { report_date: '2026-09-27', report_kind: 'weekly' },
+      { report_date: '2026-11-08', report_kind: 'weekly' },
+      { report_date: '2026-11-30', report_kind: 'month_end' },
+    ]);
+    expect(picked.map((p) => ({
+      month: p.month,
+      report_date: p.report_date,
+      is_month_end: p.is_month_end,
+    }))).toEqual([
+      { month: '2026-09', report_date: '2026-09-27', is_month_end: false },
+      { month: '2026-10', report_date: '2026-10-31', is_month_end: true },
+      { month: '2026-11', report_date: '2026-11-30', is_month_end: true },
+    ]);
+  });
+});
+
+describe('normalizeMonthlyExportFilters & filterMonthlyPeriodRows', () => {
+  it('normalizes months, month_end_only, om, and sites safely', () => {
+    expect(
+      normalizeMonthlyExportFilters({
+        months: '2026-10, 2026-09, bad, 2026-10',
+        month_end_only: '1',
+        om: ' CANDY ',
+        sites: 'ha01, hb02 , HA01',
+      }),
+    ).toEqual({
+      months: ['2026-09', '2026-10'],
+      monthEndOnly: true,
+      om: 'CANDY',
+      sites: ['HA01', 'HB02'],
+    });
+  });
+
+  it('filters rows by OM and sites', () => {
+    const rows = [
+      { site_code: 'HA01', om: 'CANDY' },
+      { site_code: 'HB02', om: 'CANDY' },
+      { site_code: 'HC03', om: 'EVA' },
+    ] as ShopStockWeekRow[];
+
+    expect(
+      filterMonthlyPeriodRows(rows, { months: [], monthEndOnly: false, om: 'CANDY', sites: [] }).map((r) => r.site_code),
+    ).toEqual(['HA01', 'HB02']);
+
+    expect(
+      filterMonthlyPeriodRows(rows, { months: [], monthEndOnly: false, om: '', sites: ['HB02', 'HC03'] }).map((r) => r.site_code),
+    ).toEqual(['HB02', 'HC03']);
+  });
+});
+
+function makeWeekRow(over: Partial<ShopStockWeekRow> & { site_code: string }): ShopStockWeekRow {
+  return {
+    shop: `${over.site_code} - 店舖`,
+    om: 'CANDY',
+    shop_nature: 'Tourist',
+    shop_type: 'EXISTING',
+    source_row: 1,
+    sku_count_0sale: 100,
+    excess_qty_0sale: 100,
+    excess_value_0sale: 10000,
+    sku_count_over2: 0,
+    excess_qty_over2: 0,
+    excess_value_over2: 0,
+    excess_value_total: 10000,
+    shop_stock_qty_cm: 1000,
+    shop_stock_value_cm: 100000,
+    sold_qty_p90d: 0,
+    net_sales_p90d: 0,
+    rf_sku_count: 800,
+    sku_carry_count: 1000,
+    ovs_carry_ratio: 0.1,
+    d_item_qty: null,
+    d_item_value: null,
+    d_item_turnday: null,
+    d_item_ratio: null,
+    shop_turnday: null,
+    p90d_daily_cogs: null,
+    ratio: 0.1,
+    ratio_over2: 0,
+    ratio_total: 0.1,
+    rank: 1,
+    prev_ratio: null,
+    prev_ovs_carry_ratio: null,
+    prev_d_item_ratio: null,
+    prev_rf_sku_count: null,
+    rf_sku_delta: null,
+    delta_pt: null,
+    ovs_carry_delta_pt: null,
+    d_item_delta_pt: null,
+    is_new: false,
+    is_new_store: false,
+    new_reason: null,
+    first_seen: '2026-01-01',
+    deadstock_value: 10000,
+    shop_stock_value: 100000,
+    wow_delta_pt: null,
+    ...over,
+  };
+}
+
+function makeMonthlyPeriod(month: string, reportDate: string, rows: ShopStockWeekRow[]): ShopStockMonthlyPeriod {
+  const week: ShopStockWeek = {
+    report_date: reportDate,
+    report_kind: 'month_end',
+    prev_report_date: null,
+    store_count: rows.length,
+    new_store_grace_days: 90,
+    has_d_item: false,
+    totals: {
+      total_excess: 0,
+      total_soh: 0,
+      ratio: null,
+      total_rf_sku: null,
+      rf_store_count: 0,
+      sku_count_0sale: 0,
+      sku_carry_count: null,
+      ovs_carry_ratio: null,
+      total_d_item_qty: null,
+      total_d_item_value: null,
+      d_item_ratio: null,
+      d_item_turnday: null,
+    },
+    rows,
+  };
+  return {
+    month,
+    report_date: reportDate,
+    report_kind: 'month_end',
+    is_month_end: true,
+    week,
+  };
+}
+
+describe('buildShopStockMonthlyZeroSkuBuffer', () => {
+  it('builds By OM (weighted + total) and By Shop sheets for a single month', async () => {
+    const period = makeMonthlyPeriod('2026-10', '2026-10-31', [
+      makeWeekRow({
+        site_code: 'HC01',
+        shop: 'HC01 - 元朗廣場2',
+        om: 'EVA',
+        shop_nature: 'Local',
+        deadstock_value: 30000,
+        shop_stock_value: 200000,
+        ratio: 0.15,
+        sku_count_0sale: 200,
+        sku_carry_count: 1000,
+        ovs_carry_ratio: 0.2,
+      }),
+      makeWeekRow({
+        site_code: 'HA01',
+        shop: 'HA01 - 上水',
+        om: 'CANDY',
+        shop_nature: 'Tourist',
+        deadstock_value: 10000,
+        shop_stock_value: 100000,
+        ratio: 0.1,
+        sku_count_0sale: 50,
+        sku_carry_count: 500,
+        ovs_carry_ratio: 0.1,
+      }),
+      makeWeekRow({
+        site_code: 'HA02',
+        shop: 'HA02 - 奧海城',
+        om: 'CANDY',
+        shop_nature: 'Non Tourist',
+        deadstock_value: 20000,
+        shop_stock_value: 300000,
+        ratio: 20000 / 300000,
+        sku_count_0sale: 150,
+        sku_carry_count: 1500,
+        ovs_carry_ratio: 0.1,
+      }),
+    ]);
+
+    const buffer = await buildShopStockMonthlyZeroSkuBuffer({
+      periods: [period],
+      filters: { months: ['2026-10'], monthEndOnly: false, om: '', sites: [] },
+      generatedAt: '2026-10-31 20:00:00',
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as never);
+    expect(wb.worksheets.map((w) => w.name)).toEqual([
+      'By OM ($0 SKU佔比)',
+      'By Shop ($0 SKU佔比)',
+      '匯出說明',
+    ]);
+
+    const omSheet = wb.getWorksheet('By OM ($0 SKU佔比)')!;
+    // CANDY 排先過 EVA（A→Z）
+    expect(omSheet.getRow(2).getCell(3).value).toBe('CANDY');
+    expect(omSheet.getRow(2).getCell(4).value).toBe(2);
+    // CANDY 加權 VALUE佔比 = (10000 + 20000) / (100000 + 300000) = 0.075
+    expect(omSheet.getRow(2).getCell(5).value).toBeCloseTo(0.075, 10);
+    // CANDY 加權 NO佔比 = (50 + 150) / (500 + 1500) = 0.1
+    expect(omSheet.getRow(2).getCell(6).value).toBeCloseTo(0.1, 10);
+
+    expect(omSheet.getRow(3).getCell(3).value).toBe('EVA');
+    expect(omSheet.getRow(3).getCell(5).value).toBeCloseTo(0.15, 10);
+    expect(omSheet.getRow(3).getCell(6).value).toBeCloseTo(0.2, 10);
+
+    // 合計列 = (30000 + 30000) / (400000 + 200000) = 0.1；SKU = (200 + 200) / (2000 + 1000)
+    expect(omSheet.getRow(4).getCell(3).value).toBe('合計');
+    expect(omSheet.getRow(4).getCell(4).value).toBe(3);
+    expect(omSheet.getRow(4).getCell(5).value).toBeCloseTo(0.1, 10);
+    expect(omSheet.getRow(4).getCell(6).value).toBeCloseTo(400 / 3000, 10);
+
+    const shopSheet = wb.getWorksheet('By Shop ($0 SKU佔比)')!;
+    expect(shopSheet.getRow(2).getCell(3).value).toBe('CANDY');
+    expect(shopSheet.getRow(2).getCell(4).value).toBe('HA01');
+    expect(shopSheet.getRow(2).getCell(5).value).toBe('上水');
+    expect(shopSheet.getRow(2).getCell(6).value).toBe('遊客區');
+    expect(shopSheet.getRow(2).getCell(7).value).toBeCloseTo(0.1, 10);
+    expect(shopSheet.getRow(2).getCell(8).value).toBeCloseTo(0.1, 10);
+  });
+
+  it('adds By Shop 跨月對比 sheet when multiple months are exported', async () => {
+    const p1 = makeMonthlyPeriod('2026-09', '2026-09-30', [
+      makeWeekRow({ site_code: 'HA01', shop: 'HA01 - 上水', om: 'CANDY', ratio: 0.08, ovs_carry_ratio: 0.12 }),
+    ]);
+    const p2 = makeMonthlyPeriod('2026-10', '2026-10-31', [
+      makeWeekRow({ site_code: 'HA01', shop: 'HA01 - 上水', om: 'CANDY', ratio: 0.09, ovs_carry_ratio: 0.11 }),
+    ]);
+
+    const buffer = await buildShopStockMonthlyZeroSkuBuffer({
+      periods: [p2, p1], // 故意倒序，確認自動按月升序
+      filters: { months: ['2026-09', '2026-10'], monthEndOnly: false, om: '', sites: ['HA01'] },
+      generatedAt: '2026-10-31 20:00:00',
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as never);
+    expect(wb.worksheets.map((w) => w.name)).toEqual([
+      'By OM ($0 SKU佔比)',
+      'By Shop ($0 SKU佔比)',
+      'By Shop 跨月對比',
+      '匯出說明',
+    ]);
+
+    const pivot = wb.getWorksheet('By Shop 跨月對比')!;
+    expect(pivot.getRow(1).values).toEqual([
+      undefined,
+      'OM',
+      'Site',
+      'Shop',
+      'Shop Nature',
+      '2026-09 VALUE佔比',
+      '2026-09 NO佔比',
+      '2026-10 VALUE佔比',
+      '2026-10 NO佔比',
+    ]);
+    expect(pivot.getRow(2).getCell(5).value).toBeCloseTo(0.08, 10);
+    expect(pivot.getRow(2).getCell(6).value).toBeCloseTo(0.12, 10);
+    expect(pivot.getRow(2).getCell(7).value).toBeCloseTo(0.09, 10);
+    expect(pivot.getRow(2).getCell(8).value).toBeCloseTo(0.11, 10);
   });
 });

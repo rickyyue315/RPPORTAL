@@ -1635,5 +1635,39 @@ describe.skipIf(!config.adminPassword)('shopStock admin routes (logged in)', () 
     expect(exportRes.status).toBe(200);
     expect(exportRes.headers['content-disposition']).toContain('AppleToApple');
   });
+
+  it('lists month-end options and exports By Month / By Shop $0 SKU ratio workbook', async () => {
+    // 2027-06 有週更亦有月結；驗證自動採用 2027-06-30（month_end）
+    const w1 = await uploadVia('exceljs', '2027-06-18', [ROW_HA02, ROW_HD09], 'weekly');
+    expect(w1.status).toBe(201);
+    const m1 = await uploadVia('exceljs', '2027-06-30', [ROW_HA02, ROW_HD09], 'month_end');
+    expect(m1.status).toBe(201);
+
+    const optRes = await request(app)
+      .get('/api/admin/stock/monthly/options')
+      .set('Cookie', session.cookie);
+    expect(optRes.status).toBe(200);
+    expect(optRes.body.ok).toBe(true);
+    const jun = (optRes.body.months as Array<{ month: string; report_date: string; is_month_end: boolean }>)
+      .find((m) => m.month === '2027-06');
+    expect(jun).toMatchObject({ month: '2027-06', report_date: '2027-06-30', is_month_end: true });
+
+    const expRes = await getBinary('/api/admin/stock/monthly/export?months=2027-06&sites=HA02');
+    expect(expRes.status).toBe(200);
+    expect(expRes.headers['content-disposition']).toContain('Zero_SKU_Ratio_MonthEnd_2027-06');
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(expRes.body as never);
+    expect(wb.worksheets.map((w) => w.name)).toEqual([
+      'By OM ($0 SKU佔比)',
+      'By Shop ($0 SKU佔比)',
+      '匯出說明',
+    ]);
+    const shopSheet = wb.getWorksheet('By Shop ($0 SKU佔比)')!;
+    expect(shopSheet.rowCount).toBe(2); // 表頭 + HA02 一間店
+    expect(shopSheet.getRow(2).getCell(1).value).toBe('2027-06');
+    expect(shopSheet.getRow(2).getCell(2).value).toBe('2027-06-30');
+    expect(shopSheet.getRow(2).getCell(4).value).toBe('HA02');
+  });
 });
 

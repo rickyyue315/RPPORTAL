@@ -334,7 +334,7 @@
 
   /* ==================== 彈出視窗（自行管理，不碰現有 #export_confirm_overlay） ==================== */
 
-  function applyModalFallback(overlay) {
+  function applyModalFallback(overlay, maxWidth) {
     overlay.style.position = 'fixed';
     overlay.style.inset = '0';
     overlay.style.background = 'rgba(0,0,0,.45)';
@@ -348,7 +348,7 @@
       box.style.background = '#fff';
       box.style.borderRadius = '12px';
       box.style.padding = '26px';
-      box.style.maxWidth = '460px';
+      box.style.maxWidth = maxWidth || '460px';
       box.style.width = '100%';
       box.style.boxShadow = '0 10px 30px rgba(0,0,0,.25)';
       box.style.maxHeight = 'calc(100vh - 48px)';
@@ -361,7 +361,7 @@
    * 通用彈出視窗。onOk 回傳 false 表示「留在彈出視窗」（例如日期衝突），其餘值代表完成。
    * 沒有 onOk = 純確認（true / null）。
    */
-  function openDialog({ title, bodyHtml, okLabel = '確認', cancelLabel = '取消', danger = false, onOk }) {
+  function openDialog({ title, bodyHtml, okLabel = '確認', cancelLabel = '取消', danger = false, maxWidth, onMount, onOk }) {
     return new Promise((resolve) => {
       let settled = false;
       const overlay = document.createElement('div');
@@ -375,8 +375,9 @@
           <button class="btn" type="button" data-cancel>${esc(cancelLabel)}</button>
         </div></div>`;
       document.body.appendChild(overlay);
-      applyModalFallback(overlay);
+      applyModalFallback(overlay, maxWidth);
       document.body.classList.add('stk-modal-open');
+      if (typeof onMount === 'function') onMount(overlay);
 
       const okBtn = overlay.querySelector('[data-ok]');
       const cancelBtn = overlay.querySelector('[data-cancel]');
@@ -3064,6 +3065,294 @@
     );
   }
 
+  /** 月結（Month End）$0 SKU 佔比匯出：可選月份（By Month）及 OM／店舖（By Shop） */
+  async function openMonthlyExportDialog() {
+    const resultBox = $('stk_monthly_export_result');
+    if (resultBox) resultBox.innerHTML = '';
+
+    let monthOptions = [];
+    try {
+      const data = (await aFetch('/api/admin/stock/monthly/options')) || {};
+      monthOptions = Array.isArray(data.months) ? data.months : [];
+    } catch (err) {
+      if (resultBox) {
+        resultBox.innerHTML = `<div class="alert alert-danger mt-2 mb-0">未能讀取月份清單：${esc(err.message)}</div>`;
+      }
+      return;
+    }
+
+    if (!monthOptions.length) {
+      if (resultBox) {
+        resultBox.innerHTML = '<div class="alert alert-warning mt-2 mb-0">未有可匯出的存貨報表批次，請先上載報表。</div>';
+      }
+      return;
+    }
+
+    // 準備店舖與 OM 清單：優先用已快取的 mtdWeekRows / weekRows，否則載入最新一期
+    let shopRows = (Array.isArray(mtdWeekRows) && mtdWeekRows.length)
+      ? mtdWeekRows
+      : (Array.isArray(weekRows) && weekRows.length ? weekRows : []);
+    if (!shopRows.length && monthOptions[0] && monthOptions[0].report_date) {
+      try {
+        const w = (await aFetch(`/api/admin/stock/weeks/${encodeURIComponent(monthOptions[0].report_date)}`)) || {};
+        shopRows = Array.isArray(w.rows) ? w.rows : [];
+      } catch {
+        shopRows = [];
+      }
+    }
+
+    const omList = [...new Set(shopRows.map((r) => String(r.om || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+
+    const sortedShops = shopRows
+      .map((r) => ({
+        site: String(r.site_code || '').trim().toUpperCase(),
+        name: shopLabel(r) || String(r.shop || '').trim(),
+        om: String(r.om || '').trim(),
+      }))
+      .filter((s) => s.site)
+      .sort((a, b) => (
+        a.om.localeCompare(b.om, 'en', { sensitivity: 'base' })
+        || a.name.localeCompare(b.name, 'zh-Hant')
+        || a.site.localeCompare(b.site)
+      ));
+
+    // 預設勾選最新一個有月結標記的月份；若全庫未有標記月結則勾選最新月份
+    const defaultMonth = (monthOptions.find((m) => m.is_month_end) || monthOptions[0]).month;
+    const selectedMonths = new Set([defaultMonth]);
+    const selectedSites = new Set();
+
+    const monthListHtml = monthOptions.map((m) => {
+      const checked = selectedMonths.has(m.month) ? ' checked' : '';
+      const badge = m.is_month_end
+        ? '<span class="badge bg-blue-lt text-blue ms-1">月結</span>'
+        : '<span class="badge bg-secondary-lt text-secondary ms-1">該月最新</span>';
+      return `<label class="d-flex align-items-center gap-2 py-1 px-2 border-bottom" style="cursor:pointer;font-size:13px">
+        <input type="checkbox" class="form-check-input m-0" data-me-month="${escAttr(m.month)}"${checked}>
+        <span class="fw-medium">${esc(m.month)}</span>
+        <span class="text-secondary small">(${esc(m.report_date)})</span>
+        ${badge}
+      </label>`;
+    }).join('');
+
+    const omOptionsHtml = `<option value="">全部 OM</option>${omList
+      .map((om) => `<option value="${escAttr(om)}">${esc(om)}</option>`)
+      .join('')}`;
+
+    const bodyHtml = `
+      <div class="mb-3">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-1 mb-1">
+          <label class="form-label mb-0 fw-semibold">1. 選擇月份（By Month · Month End）</label>
+          <div class="d-flex gap-1 flex-wrap">
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-preset="latest">最新月結</button>
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-preset="3m">近 3 個月</button>
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-preset="6m">近 6 個月</button>
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-preset="all">全選</button>
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-preset="none">清除</button>
+          </div>
+        </div>
+        <div class="border rounded" id="stk_me_months" style="max-height:160px;overflow-y:auto">${monthListHtml}</div>
+        <div class="text-secondary small mt-1" id="stk_me_month_hint"></div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label mb-1 fw-semibold" for="stk_me_om">2. 篩選 OM（可選）</label>
+        <select id="stk_me_om" class="form-select form-select-sm">${omOptionsHtml}</select>
+      </div>
+
+      <div class="mb-2">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-1 mb-1">
+          <label class="form-label mb-0 fw-semibold" for="stk_me_shop_q">3. 選擇店舖（By Shop · 不勾選 = 全部店舖）</label>
+          <div class="d-flex gap-1">
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-shop-action="select_visible">全選目前列表</button>
+            <button type="button" class="btn btn-sm py-0 px-2" data-me-shop-action="clear">重設為全部</button>
+          </div>
+        </div>
+        <input type="text" id="stk_me_shop_q" class="form-control form-control-sm mb-1" placeholder="搜尋 Site 或店舖名（例如 上水、HA01）" autocomplete="off">
+        <div class="border rounded" id="stk_me_shops" style="max-height:175px;overflow-y:auto"></div>
+        <div class="text-secondary small mt-1" id="stk_me_shop_hint"></div>
+      </div>
+
+      <p class="text-secondary small mt-2 mb-0">
+        匯出檔包含 <b>By OM ($0 SKU佔比)</b> 及 <b>By Shop ($0 SKU佔比)</b>（多於 1 個月會自動附 <b>By Shop 跨月對比</b>），並列 <b>$0 SKU VALUE佔比</b> 與 <b>$0 SKU NO佔比</b>，方便直接填表。
+      </p>`;
+
+    await openDialog({
+      title: '匯出月結 $0 SKU 佔比（By Month / By Shop）',
+      bodyHtml,
+      okLabel: '匯出 Excel',
+      cancelLabel: '取消',
+      maxWidth: '580px',
+      onMount: (overlay) => {
+        const monthsWrap = overlay.querySelector('#stk_me_months');
+        const monthHint = overlay.querySelector('#stk_me_month_hint');
+        const omSelect = overlay.querySelector('#stk_me_om');
+        const shopInput = overlay.querySelector('#stk_me_shop_q');
+        const shopsWrap = overlay.querySelector('#stk_me_shops');
+        const shopHint = overlay.querySelector('#stk_me_shop_hint');
+
+        const syncMonthHint = () => {
+          if (!monthHint) return;
+          const count = selectedMonths.size;
+          monthHint.textContent = count
+            ? `已選 ${count} 個月（每個月份自動採用該月月結報表；若未標記月結則用該月最新一期）。`
+            : '請至少選擇 1 個月份。';
+        };
+
+        const syncMonthCheckboxes = () => {
+          if (!monthsWrap) return;
+          monthsWrap.querySelectorAll('input[data-me-month]').forEach((cb) => {
+            cb.checked = selectedMonths.has(cb.dataset.meMonth);
+          });
+          syncMonthHint();
+        };
+
+        const visibleShops = () => {
+          const omVal = omSelect ? omSelect.value : '';
+          const q = shopInput ? shopInput.value.trim().toLowerCase() : '';
+          return sortedShops.filter((s) => {
+            if (omVal && s.om !== omVal) return false;
+            if (q && !s.site.toLowerCase().includes(q) && !s.name.toLowerCase().includes(q) && !s.om.toLowerCase().includes(q)) {
+              return false;
+            }
+            return true;
+          });
+        };
+
+        const syncShopHint = () => {
+          if (!shopHint) return;
+          const omVal = omSelect ? omSelect.value : '';
+          if (selectedSites.size > 0) {
+            shopHint.textContent = `目前範圍：已指定 ${selectedSites.size} 間店舖${omVal ? `（OM：${omVal}）` : ''}。`;
+          } else {
+            shopHint.textContent = omVal
+              ? `目前範圍：OM ${omVal} 轄下全部店舖。`
+              : `目前範圍：全部店舖（共 ${sortedShops.length} 間）。`;
+          }
+        };
+
+        const renderShops = () => {
+          if (!shopsWrap) return;
+          const list = visibleShops();
+          if (!list.length) {
+            shopsWrap.innerHTML = '<div class="text-secondary small p-2">找不到符合的店舖</div>';
+          } else {
+            shopsWrap.innerHTML = list.map((s) => {
+              const checked = selectedSites.has(s.site) ? ' checked' : '';
+              return `<label class="d-flex align-items-center gap-2 py-1 px-2 border-bottom" style="cursor:pointer;font-size:13px">
+                <input type="checkbox" class="form-check-input m-0" data-me-site="${escAttr(s.site)}"${checked}>
+                <span class="text-secondary" style="min-width:48px">${esc(s.site)}</span>
+                <span class="flex-fill">${esc(s.name)}</span>
+                <span class="text-secondary small">${esc(s.om || '—')}</span>
+              </label>`;
+            }).join('');
+          }
+          syncShopHint();
+        };
+
+        if (monthsWrap) {
+          monthsWrap.addEventListener('change', (e) => {
+            const cb = e.target instanceof HTMLInputElement ? e.target : null;
+            if (!cb || !cb.dataset.meMonth) return;
+            if (cb.checked) selectedMonths.add(cb.dataset.meMonth);
+            else selectedMonths.delete(cb.dataset.meMonth);
+            syncMonthHint();
+          });
+        }
+
+        overlay.querySelectorAll('[data-me-preset]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const preset = btn.dataset.mePreset;
+            selectedMonths.clear();
+            if (preset === 'latest') {
+              selectedMonths.add(defaultMonth);
+            } else if (preset === '3m') {
+              monthOptions.slice(0, 3).forEach((m) => selectedMonths.add(m.month));
+            } else if (preset === '6m') {
+              monthOptions.slice(0, 6).forEach((m) => selectedMonths.add(m.month));
+            } else if (preset === 'all') {
+              monthOptions.forEach((m) => selectedMonths.add(m.month));
+            }
+            syncMonthCheckboxes();
+          });
+        });
+
+        if (omSelect) {
+          omSelect.addEventListener('change', () => {
+            // 切換 OM 時清掉唔屬於該 OM 的已選店舖
+            const omVal = omSelect.value;
+            if (omVal) {
+              const allowed = new Set(sortedShops.filter((s) => s.om === omVal).map((s) => s.site));
+              for (const site of [...selectedSites]) {
+                if (!allowed.has(site)) selectedSites.delete(site);
+              }
+            }
+            renderShops();
+          });
+        }
+
+        if (shopInput) {
+          shopInput.addEventListener('input', renderShops);
+        }
+
+        if (shopsWrap) {
+          shopsWrap.addEventListener('change', (e) => {
+            const cb = e.target instanceof HTMLInputElement ? e.target : null;
+            if (!cb || !cb.dataset.meSite) return;
+            if (cb.checked) selectedSites.add(cb.dataset.meSite);
+            else selectedSites.delete(cb.dataset.meSite);
+            syncShopHint();
+          });
+        }
+
+        overlay.querySelectorAll('[data-me-shop-action]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const action = btn.dataset.meShopAction;
+            if (action === 'select_visible') {
+              visibleShops().forEach((s) => selectedSites.add(s.site));
+            } else if (action === 'clear') {
+              selectedSites.clear();
+            }
+            renderShops();
+          });
+        });
+
+        syncMonthHint();
+        renderShops();
+      },
+      onOk: async (overlay, setError) => {
+        if (!selectedMonths.size) {
+          setError('請至少選擇 1 個月份');
+          return false;
+        }
+        const monthsParam = [...selectedMonths].sort((a, b) => a.localeCompare(b));
+        const omSelect = overlay.querySelector('#stk_me_om');
+        const omVal = omSelect ? omSelect.value.trim() : '';
+        const sitesParam = [...selectedSites].sort();
+
+        const params = new URLSearchParams();
+        params.set('months', monthsParam.join(','));
+        if (omVal) params.set('om', omVal);
+        if (sitesParam.length > 0) params.set('sites', sitesParam.join(','));
+
+        const scopeParts = [
+          `${monthsParam.length} 個月（${monthsParam.join('、')}）`,
+          omVal ? `OM ${omVal}` : '',
+          sitesParam.length > 0 ? `指定 ${sitesParam.length} 間店` : '全部店舖',
+        ].filter(Boolean).join(' · ');
+
+        await downloadExcel(
+          `/api/admin/stock/monthly/export?${params.toString()}`,
+          `Zero_SKU_Ratio_MonthEnd_${monthsParam[monthsParam.length - 1]}.xlsx`,
+          'btn_stk_monthly_export',
+          'stk_monthly_export_result',
+          `已匯出月結 $0 SKU 佔比：${scopeParts}（含 By OM 及 By Shop 工作表）。`,
+        );
+        return true;
+      },
+    });
+  }
+
   /** RF SKU Dashboard：走勢 + 兩張店舖排名（排名期別跟畫面揀選嗰期） */
   function downloadRfExport() {
     const params = new URLSearchParams();
@@ -3627,6 +3916,10 @@
     // MTD 排行榜匯出（全部符合篩選店舖，兩個口徑）
     const mtdExportBtn = $('btn_stk_mtd_export');
     if (mtdExportBtn) mtdExportBtn.addEventListener('click', downloadMtdExport);
+
+    // 月結 $0 SKU 佔比匯出（可選月份 By Month 及店舖 By Shop）
+    const monthlyExportBtn = $('btn_stk_monthly_export');
+    if (monthlyExportBtn) monthlyExportBtn.addEventListener('click', openMonthlyExportDialog);
 
     // RF SKU Dashboard 匯出（走勢 + 兩張排名）
     const rfExportBtn = $('btn_stk_rf_export');

@@ -177,9 +177,11 @@ import {
 import {
   deleteShopStockBatch,
   getShopStockForStore,
+  getShopStockMonthlySnapshots,
   getShopStockSummary,
   getShopStockWeek,
   listShopStockBatches,
+  listShopStockMonthEndBatches,
   updateShopStockBatch,
   upsertShopStockBatch,
   SHOP_STOCK_DATA_CATEGORIES,
@@ -190,12 +192,14 @@ import {
 } from '../services/shopStock.js';
 import { getEffectiveOmBySite } from '../services/effectiveOm.js';
 import {
+  buildShopStockMonthlyZeroSkuBuffer,
   buildShopStockMtdRankingBuffer,
   buildShopStockRfBuffer,
   buildShopStockTrendBuffer,
   buildShopStockWeekBuffer,
   filterAndSortWeekRows,
   filterMtdRankingRows,
+  normalizeMonthlyExportFilters,
   normalizeMtdRankingExportFilters,
   normalizeWeekExportFilters,
 } from '../services/shopStockExport.js';
@@ -4438,6 +4442,77 @@ adminRouter.get(
         rows: rows.length,
         total_rows: week.rows.length,
         filters,
+      },
+    });
+    res.setHeader('Content-Type', EXPORT_CONTENT_TYPE);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }),
+);
+
+/**
+ * GET /api/admin/stock/monthly/options — 可匯出的月結月份清單（每月取 month_end，未有標記則取該月最新一期）
+ */
+adminRouter.get(
+  '/stock/monthly/options',
+  requireAdmin,
+  adminActionLimiter,
+  asyncHandler(async (_req: Request, res: Response) => {
+    const months = await listShopStockMonthEndBatches();
+    // 新到舊，方便前端下拉／勾選預設選最新月結
+    res.json({ ok: true, months: [...months].reverse() });
+  }),
+);
+
+/**
+ * GET /api/admin/stock/monthly/export — 月結 $0 SKU 佔比匯出（By Month × By OM / By Shop）
+ * 參數：
+ *   - months: 逗號分隔 YYYY-MM（空 = 預設最新月結）
+ *   - month_end_only: '1' 只限標記 month_end 的月份
+ *   - om: 指定 OM（空 = 全部 OM）
+ *   - sites: 逗號分隔 site_code（空 = 全部店舖）
+ */
+adminRouter.get(
+  '/stock/monthly/export',
+  requireAdmin,
+  adminActionLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const filters = normalizeMonthlyExportFilters({
+      months: String(req.query.months ?? ''),
+      month_end_only: String(req.query.month_end_only ?? ''),
+      om: String(req.query.om ?? ''),
+      sites: String(req.query.sites ?? ''),
+    });
+    const periods = await getShopStockMonthlySnapshots({
+      months: filters.months.length > 0 ? filters.months : undefined,
+      monthEndOnly: filters.monthEndOnly,
+    });
+    if (!periods.length) {
+      res.status(404).json({ error: '找不到符合條件的月份報表批次，請確認已上載該月存貨報表' });
+      return;
+    }
+    const buffer = await buildShopStockMonthlyZeroSkuBuffer({
+      periods,
+      filters,
+      generatedAt: toHKString(new Date()),
+    });
+    const stamp = hkTodayForDateColumn().replace(/-/g, '');
+    const monthTag = periods.length === 1
+      ? periods[0]!.month
+      : `${periods[0]!.month}_to_${periods[periods.length - 1]!.month}`;
+    const filename = `Zero_SKU_Ratio_MonthEnd_${monthTag}_${stamp}.xlsx`;
+    await writeAuditEvent({
+      eventType: 'shop_stock_monthly_export',
+      actorRole: 'admin',
+      actor: req.adminUsername,
+      ip: getClientIp(req),
+      metadata: {
+        filename,
+        months: periods.map((p) => p.month),
+        report_dates: periods.map((p) => p.report_date),
+        month_end_only: filters.monthEndOnly,
+        om: filters.om || null,
+        sites_count: filters.sites.length,
       },
     });
     res.setHeader('Content-Type', EXPORT_CONTENT_TYPE);

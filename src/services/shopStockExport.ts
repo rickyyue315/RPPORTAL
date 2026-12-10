@@ -3,6 +3,7 @@ import {
   deriveWeekLabel,
   normalizeShopNature,
   type ShopStockKpi,
+  type ShopStockMonthlyPeriod,
   type ShopStockSeriesPoint,
   type ShopStockStoreView,
   type ShopStockWeek,
@@ -1004,6 +1005,441 @@ export async function buildShopStockStoreBuffer(input: ShopStockStoreExportInput
   info.getCell(rowOf('本店較上期（pp）'), 2).numFmt = '+0.00;-0.00;0.00';
   info.getCell(rowOf('全公司加權佔比'), 2).numFmt = '0.0%';
   info.getCell(rowOf('本店與全公司差距（pp）'), 2).numFmt = '+0.00;-0.00;0.00';
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buffer);
+}
+
+// ===========================================================================
+// 月結（Month End）$0 SKU 佔比匯出（By Month × By OM / By Shop）
+// 方便直接填寫「OM 產品推動執行力」的 $0 SKU VALUE 佔比 及 $0 SKU NO 佔比
+// ===========================================================================
+
+export interface ShopStockMonthlyExportFilters {
+  /** 指定的 YYYY-MM 列表（升序去重）；空陣列代表預設最新月結 */
+  months: string[];
+  /** 只限有標記 month_end 的月份 */
+  monthEndOnly: boolean;
+  /** OM 篩選（空字串 = 全部 OM） */
+  om: string;
+  /** 指定店舖 site_code 列表（大寫去重）；空陣列 = 全部店舖 */
+  sites: string[];
+}
+
+export interface ShopStockMonthlyExportInput {
+  periods: ShopStockMonthlyPeriod[];
+  filters: ShopStockMonthlyExportFilters;
+  generatedAt: string;
+}
+
+/** 收窄前端傳來的月結匯出參數；非法值忽略，不會令匯出失敗 */
+export function normalizeMonthlyExportFilters(input: {
+  months?: string;
+  month_end_only?: string;
+  om?: string;
+  sites?: string;
+}): ShopStockMonthlyExportFilters {
+  const months = [
+    ...new Set(
+      String(input.months ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => /^\d{4}-\d{2}$/.test(s)),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  const monthEndOnly = input.month_end_only === '1' || input.month_end_only === 'true';
+  const om = String(input.om ?? '').trim();
+  const sites = [
+    ...new Set(
+      String(input.sites ?? '')
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  return { months, monthEndOnly, om, sites };
+}
+
+/** 套用 OM／店舖篩選 */
+export function filterMonthlyPeriodRows(
+  rows: ShopStockWeekRow[],
+  filters: ShopStockMonthlyExportFilters,
+): ShopStockWeekRow[] {
+  const siteSet = filters.sites.length > 0 ? new Set(filters.sites) : null;
+  return rows.filter((row) => {
+    if (filters.om && String(row.om ?? '').trim() !== filters.om) return false;
+    if (siteSet && !siteSet.has(String(row.site_code ?? '').trim().toUpperCase())) return false;
+    return true;
+  });
+}
+
+/** 把 Shop 欄開頭的「HA01 - 」去掉，保留乾淨店名；若去掉後為空則保留原文 */
+function cleanShopName(siteCode: string, shopName: string): string {
+  const code = String(siteCode || '').trim();
+  const name = String(shopName || '').trim();
+  if (!code || !name) return name;
+  const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stripped = name.replace(new RegExp(`^${escaped}(?=[\\s\\-–—:：|/]|$)[\\s\\-–—:：|/]*`, 'i'), '').trim();
+  return stripped || name;
+}
+
+interface MonthlyOmBucket {
+  om: string;
+  isUnassigned: boolean;
+  storeCount: number;
+  valueNum: number;
+  valueDen: number;
+  hasValueDen: boolean;
+  skuNum: number;
+  skuDen: number;
+  hasSkuDen: boolean;
+}
+
+function aggregateByOm(rows: ShopStockWeekRow[]): {
+  omRows: MonthlyOmBucket[];
+  total: MonthlyOmBucket;
+} {
+  const map = new Map<string, MonthlyOmBucket>();
+  const total: MonthlyOmBucket = {
+    om: '合計',
+    isUnassigned: false,
+    storeCount: 0,
+    valueNum: 0,
+    valueDen: 0,
+    hasValueDen: false,
+    skuNum: 0,
+    skuDen: 0,
+    hasSkuDen: false,
+  };
+
+  const accumulate = (bucket: MonthlyOmBucket, row: ShopStockWeekRow): void => {
+    bucket.storeCount += 1;
+    if (row.shop_stock_value !== null && row.shop_stock_value > 0) {
+      bucket.valueDen += row.shop_stock_value;
+      bucket.hasValueDen = true;
+      if (row.deadstock_value !== null) bucket.valueNum += row.deadstock_value;
+    }
+    if (row.sku_carry_count !== null && row.sku_carry_count > 0) {
+      bucket.skuDen += row.sku_carry_count;
+      bucket.hasSkuDen = true;
+      if (row.sku_count_0sale !== null) bucket.skuNum += row.sku_count_0sale;
+    }
+  };
+
+  for (const row of rows) {
+    const om = String(row.om ?? '').trim();
+    const key = om || '\u0000unassigned';
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = {
+        om: om || '未填 OM',
+        isUnassigned: !om,
+        storeCount: 0,
+        valueNum: 0,
+        valueDen: 0,
+        hasValueDen: false,
+        skuNum: 0,
+        skuDen: 0,
+        hasSkuDen: false,
+      };
+      map.set(key, bucket);
+    }
+    accumulate(bucket, row);
+    accumulate(total, row);
+  }
+
+  const omRows = [...map.values()].sort((a, b) => {
+    if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+    return a.om.localeCompare(b.om, 'en', { sensitivity: 'base' });
+  });
+
+  return { omRows, total };
+}
+
+const TOTAL_ROW_STYLE: Partial<ExcelJS.Style> = {
+  font: { bold: true, color: { argb: 'FF000000' } },
+  fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F4F8' } },
+  border: {
+    top: { style: 'thin' },
+    bottom: { style: 'double' },
+  },
+};
+
+const MONTHLY_OM_HEADERS = [
+  '月份',
+  '報表日期',
+  'OM',
+  '店數',
+  '$0 SKU VALUE佔比',
+  '$0 SKU NO佔比',
+  '不良存貨值 (0 Sale)',
+  '店舖存貨值 (CM)',
+  '0 Sale SKU 數',
+  'SKU Carry',
+] as const;
+
+const MONTHLY_OM_WIDTHS = [11, 13, 14, 8, 18, 16, 20, 18, 15, 13];
+
+const MONTHLY_OM_FORMATS: Record<number, string> = {
+  4: '#,##0',
+  5: '0.00%',
+  6: '0.00%',
+  7: '#,##0',
+  8: '#,##0',
+  9: '#,##0',
+  10: '#,##0',
+};
+
+const MONTHLY_SHOP_HEADERS = [
+  '月份',
+  '報表日期',
+  'OM',
+  'Site',
+  'Shop',
+  'Shop Nature',
+  '$0 SKU VALUE佔比',
+  '$0 SKU NO佔比',
+  '不良存貨值 (0 Sale)',
+  '店舖存貨值 (CM)',
+  '0 Sale SKU 數',
+  'SKU Carry',
+  '狀態',
+] as const;
+
+const MONTHLY_SHOP_WIDTHS = [11, 13, 12, 10, 22, 12, 18, 16, 20, 18, 15, 13, 14];
+
+const MONTHLY_SHOP_FORMATS: Record<number, string> = {
+  7: '0.00%',
+  8: '0.00%',
+  9: '#,##0',
+  10: '#,##0',
+  11: '#,##0',
+  12: '#,##0',
+};
+
+function compareShopRowsForExport(a: ShopStockWeekRow, b: ShopStockWeekRow): number {
+  const omA = String(a.om ?? '').trim();
+  const omB = String(b.om ?? '').trim();
+  if (!omA && omB) return 1;
+  if (omA && !omB) return -1;
+  const omCmp = omA.localeCompare(omB, 'en', { sensitivity: 'base' });
+  if (omCmp !== 0) return omCmp;
+  const shopCmp = cleanShopName(a.site_code, a.shop).localeCompare(
+    cleanShopName(b.site_code, b.shop),
+    'zh-Hant',
+  );
+  if (shopCmp !== 0) return shopCmp;
+  return String(a.site_code ?? '').localeCompare(String(b.site_code ?? ''));
+}
+
+/**
+ * 月結（Month End）$0 SKU 佔比匯出：
+ *   1. By OM ($0 SKU佔比)   — 每月每位 OM 加權佔比（$0 SKU VALUE佔比、$0 SKU NO佔比）＋合計列
+ *   2. By Shop ($0 SKU佔比) — 每月每間店佔比（按 OM → 店名排序，可直接對照填表）
+ *   3. By Shop 跨月對比      — 多於 1 個月時自動附上，每店一列並排各月 VALUE / NO 佔比
+ *   4. 匯出說明             — 期別、篩選、計算口徑、產生時間
+ */
+export async function buildShopStockMonthlyZeroSkuBuffer(
+  input: ShopStockMonthlyExportInput,
+): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'RP Connect';
+  workbook.created = new Date();
+
+  const periods = [...input.periods].sort((a, b) => a.month.localeCompare(b.month));
+  const filteredPeriods = periods.map((period) => ({
+    period,
+    rows: filterMonthlyPeriodRows(period.week.rows, input.filters).sort(compareShopRowsForExport),
+  }));
+
+  /* ---------- 1. By OM ($0 SKU佔比) ---------- */
+  const omSheet = workbook.addWorksheet('By OM ($0 SKU佔比)');
+  omSheet.addRow([...MONTHLY_OM_HEADERS]);
+  styleHeaderRow(omSheet, MONTHLY_OM_HEADERS.length);
+
+  for (const { period, rows } of filteredPeriods) {
+    const { omRows, total } = aggregateByOm(rows);
+    for (const bucket of omRows) {
+      omSheet.addRow([
+        period.month,
+        period.report_date,
+        bucket.om,
+        bucket.storeCount,
+        bucket.hasValueDen ? bucket.valueNum / bucket.valueDen : null,
+        bucket.hasSkuDen ? bucket.skuNum / bucket.skuDen : null,
+        bucket.hasValueDen ? bucket.valueNum : null,
+        bucket.hasValueDen ? bucket.valueDen : null,
+        bucket.hasSkuDen ? bucket.skuNum : null,
+        bucket.hasSkuDen ? bucket.skuDen : null,
+      ]);
+    }
+    if (rows.length > 0) {
+      const totalRow = omSheet.addRow([
+        period.month,
+        period.report_date,
+        '合計',
+        total.storeCount,
+        total.hasValueDen ? total.valueNum / total.valueDen : null,
+        total.hasSkuDen ? total.skuNum / total.skuDen : null,
+        total.hasValueDen ? total.valueNum : null,
+        total.hasValueDen ? total.valueDen : null,
+        total.hasSkuDen ? total.skuNum : null,
+        total.hasSkuDen ? total.skuDen : null,
+      ]);
+      for (let c = 1; c <= MONTHLY_OM_HEADERS.length; c += 1) {
+        totalRow.getCell(c).style = { ...TOTAL_ROW_STYLE };
+      }
+    }
+  }
+
+  MONTHLY_OM_WIDTHS.forEach((width, index) => {
+    omSheet.getColumn(index + 1).width = width;
+  });
+  omSheet.getColumn(1).numFmt = '@';
+  omSheet.getColumn(2).numFmt = '@';
+  for (const [col, fmt] of Object.entries(MONTHLY_OM_FORMATS)) {
+    omSheet.getColumn(Number(col)).numFmt = fmt;
+  }
+  omSheet.views = [{ state: 'frozen', xSplit: 3, ySplit: 1 }];
+  if (omSheet.rowCount > 1) {
+    omSheet.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: omSheet.rowCount, column: MONTHLY_OM_HEADERS.length },
+    };
+  }
+
+  /* ---------- 2. By Shop ($0 SKU佔比) ---------- */
+  const shopSheet = workbook.addWorksheet('By Shop ($0 SKU佔比)');
+  shopSheet.addRow([...MONTHLY_SHOP_HEADERS]);
+  styleHeaderRow(shopSheet, MONTHLY_SHOP_HEADERS.length);
+
+  for (const { period, rows } of filteredPeriods) {
+    for (const row of rows) {
+      const status = row.is_new
+        ? (row.new_reason === 'new_store' ? '新店' : '上期無數據')
+        : '';
+      shopSheet.addRow([
+        period.month,
+        period.report_date,
+        String(row.om ?? '').trim(),
+        row.site_code,
+        cleanShopName(row.site_code, row.shop),
+        normalizeShopNature(row.shop_nature).label,
+        row.ratio,
+        row.ovs_carry_ratio,
+        row.deadstock_value,
+        row.shop_stock_value,
+        row.sku_count_0sale,
+        row.sku_carry_count,
+        status,
+      ]);
+    }
+  }
+
+  MONTHLY_SHOP_WIDTHS.forEach((width, index) => {
+    shopSheet.getColumn(index + 1).width = width;
+  });
+  shopSheet.getColumn(1).numFmt = '@';
+  shopSheet.getColumn(2).numFmt = '@';
+  shopSheet.getColumn(4).numFmt = '@';
+  for (const [col, fmt] of Object.entries(MONTHLY_SHOP_FORMATS)) {
+    shopSheet.getColumn(Number(col)).numFmt = fmt;
+  }
+  shopSheet.views = [{ state: 'frozen', xSplit: 5, ySplit: 1 }];
+  if (shopSheet.rowCount > 1) {
+    shopSheet.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: shopSheet.rowCount, column: MONTHLY_SHOP_HEADERS.length },
+    };
+  }
+
+  /* ---------- 3. By Shop 跨月對比（多於 1 個月時提供） ---------- */
+  if (filteredPeriods.length > 1) {
+    const pivotSheet = workbook.addWorksheet('By Shop 跨月對比');
+    const pivotHeaders: string[] = ['OM', 'Site', 'Shop', 'Shop Nature'];
+    for (const { period } of filteredPeriods) {
+      pivotHeaders.push(`${period.month} VALUE佔比`, `${period.month} NO佔比`);
+    }
+    pivotSheet.addRow(pivotHeaders);
+    styleHeaderRow(pivotSheet, pivotHeaders.length);
+
+    // 收集所有出現過的店舖（以最新一期資料作為 OM / Shop / Shop Nature 顯示）
+    const shopMeta = new Map<string, ShopStockWeekRow>();
+    const bySiteAndMonth = new Map<string, Map<string, ShopStockWeekRow>>();
+    for (const { period, rows } of filteredPeriods) {
+      for (const row of rows) {
+        const code = String(row.site_code ?? '').trim().toUpperCase();
+        shopMeta.set(code, row);
+        let monthMap = bySiteAndMonth.get(code);
+        if (!monthMap) {
+          monthMap = new Map();
+          bySiteAndMonth.set(code, monthMap);
+        }
+        monthMap.set(period.month, row);
+      }
+    }
+
+    const sortedShops = [...shopMeta.entries()]
+      .sort(([, a], [, b]) => compareShopRowsForExport(a, b));
+
+    for (const [code, meta] of sortedShops) {
+      const monthMap = bySiteAndMonth.get(code)!;
+      const values: Array<string | number | null> = [
+        String(meta.om ?? '').trim(),
+        meta.site_code,
+        cleanShopName(meta.site_code, meta.shop),
+        normalizeShopNature(meta.shop_nature).label,
+      ];
+      for (const { period } of filteredPeriods) {
+        const row = monthMap.get(period.month);
+        values.push(row ? row.ratio : null, row ? row.ovs_carry_ratio : null);
+      }
+      pivotSheet.addRow(values);
+    }
+
+    pivotSheet.getColumn(1).width = 12;
+    pivotSheet.getColumn(2).width = 10;
+    pivotSheet.getColumn(2).numFmt = '@';
+    pivotSheet.getColumn(3).width = 22;
+    pivotSheet.getColumn(4).width = 12;
+    for (let i = 0; i < filteredPeriods.length * 2; i += 1) {
+      const col = pivotSheet.getColumn(5 + i);
+      col.width = 16;
+      col.numFmt = '0.00%';
+    }
+    pivotSheet.views = [{ state: 'frozen', xSplit: 4, ySplit: 1 }];
+    if (pivotSheet.rowCount > 1) {
+      pivotSheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: pivotSheet.rowCount, column: pivotHeaders.length },
+      };
+    }
+  }
+
+  /* ---------- 4. 匯出說明 ---------- */
+  const info = workbook.addWorksheet('匯出說明');
+  info.addRow(['項目', '內容']);
+  styleHeaderRow(info, 2);
+  const periodSummary = filteredPeriods
+    .map(({ period }) => `${period.month}（${period.report_date}，${period.is_month_end ? '月結' : '該月最新'}）`)
+    .join('、');
+  const totalShopRows = filteredPeriods.reduce((sum, item) => sum + item.rows.length, 0);
+  const infoRows: Array<[string, string | number | null]> = [
+    ['報表用途', '月結 $0 SKU 佔比匯出（By Month / By OM / By Shop，方便填寫 OM 產品推動執行力）'],
+    ['匯出月份及報表日期', periodSummary || '—'],
+    ['只限月結標記', input.filters.monthEndOnly ? '是（只包含 report_kind = month_end）' : '否（優先月結，該月未有月結標記時自動用該月最後一期）'],
+    ['OM 篩選', input.filters.om || '全部 OM'],
+    ['店舖篩選', input.filters.sites.length > 0 ? `${input.filters.sites.length} 間（${input.filters.sites.join(', ')}）` : '全部店舖'],
+    ['匯出筆數（By Shop）', totalShopRows],
+    ['$0 SKU VALUE佔比', '不良存貨值 (Excess Stock Value P90D 0 Sales) ÷ 店舖存貨值 (Shop Stock Value CM)；By OM 為加權合計（Σ不良存貨值 ÷ Σ店舖存貨值）'],
+    ['$0 SKU NO佔比', '0 Sale SKU 數 (No. of Overstock SKU P90D 0 Sales) ÷ SKU Carry (No. of SKU Carry)；By OM 為加權合計（Σ0 Sale SKU ÷ ΣSKU Carry）'],
+    ['空白值說明', '分母為 0 或缺值時比率留空（不是 0%）'],
+    ['產生時間（HK）', input.generatedAt],
+  ];
+  for (const [label, value] of infoRows) info.addRow([label, value]);
+  info.getColumn(1).width = 24;
+  info.getColumn(2).width = 96;
+  info.getColumn(2).alignment = { wrapText: true, vertical: 'top' };
 
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);

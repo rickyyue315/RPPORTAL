@@ -1879,3 +1879,131 @@ export async function getShopStockForStore(siteCode: string): Promise<ShopStockS
     company_avg_ratio: companySeries[companySeries.length - 1]?.ratio ?? null,
   };
 }
+
+// ===========================================================================
+// 月結（Month End）$0 SKU 佔比匯出用的期別解析與資料載入
+// ===========================================================================
+
+export interface ShopStockMonthEndBatch {
+  /** YYYY-MM */
+  month: string;
+  /** 該月採用的實際報表日期（YYYY-MM-DD） */
+  report_date: string;
+  report_kind: ShopStockReportKind;
+  /** true = 該月有標記 month_end；false = 未有月結標記，改用該月最後一期 */
+  is_month_end: boolean;
+  store_count: number;
+}
+
+export interface ShopStockMonthlyPeriod {
+  month: string;
+  report_date: string;
+  report_kind: ShopStockReportKind;
+  is_month_end: boolean;
+  week: ShopStockWeek;
+}
+
+/**
+ * 由所有批次中按月份挑選「月結」代表期（純函式，方便單元測試）。
+ * 規則：同一個 YYYY-MM 內，優先取 report_kind = 'month_end' 的最新一日；
+ * 若該月未有標記 month_end，則退回該月最新一期（is_month_end = false）。
+ * 回傳依 month 升序排列。
+ */
+export function pickMonthEndBatches<T extends { report_date: string; report_kind: string }>(
+  batches: T[],
+): Array<T & { month: string; is_month_end: boolean }> {
+  const byMonth = new Map<string, T[]>();
+  for (const batch of batches) {
+    const date = toDateOnly(batch.report_date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const month = date.slice(0, 7);
+    const list = byMonth.get(month);
+    if (list) list.push({ ...batch, report_date: date });
+    else byMonth.set(month, [{ ...batch, report_date: date }]);
+  }
+
+  const months = [...byMonth.keys()].sort((a, b) => a.localeCompare(b));
+  const picked: Array<T & { month: string; is_month_end: boolean }> = [];
+  for (const month of months) {
+    const list = byMonth.get(month)!;
+    const monthEnds = list.filter((b) => normalizeReportKind(b.report_kind) === 'month_end');
+    const pool = monthEnds.length > 0 ? monthEnds : list;
+    pool.sort((a, b) => a.report_date.localeCompare(b.report_date));
+    const chosen = pool[pool.length - 1]!;
+    picked.push({
+      ...chosen,
+      month,
+      is_month_end: monthEnds.length > 0,
+    });
+  }
+  return picked;
+}
+
+/** 列出所有有 90日0銷售 報表的月份及其月結代表期（依月份升序） */
+export async function listShopStockMonthEndBatches(): Promise<ShopStockMonthEndBatch[]> {
+  const result = await query<{
+    report_date: string;
+    report_kind: string;
+    store_count: number;
+  }>(
+    `SELECT report_date::text AS report_date, report_kind, store_count
+       FROM shop_stock_batches
+      WHERE data_category = 'p90d_0sales'
+      ORDER BY report_date ASC`,
+  );
+  return pickMonthEndBatches(
+    result.rows.map((row) => ({
+      report_date: toDateOnly(row.report_date),
+      report_kind: normalizeReportKind(row.report_kind),
+      store_count: Number(row.store_count ?? 0),
+    })),
+  );
+}
+
+/**
+ * 載入指定月份的月結（Month End）每店資料。
+ * - months 未傳或為空時，預設取最新一個月（優先最新月結；全庫都沒有月結標記則取最新月份）。
+ * - monthEndOnly = true 時，只包含有標記 month_end 的月份。
+ */
+export async function getShopStockMonthlySnapshots(options?: {
+  months?: string[];
+  monthEndOnly?: boolean;
+}): Promise<ShopStockMonthlyPeriod[]> {
+  let available = await listShopStockMonthEndBatches();
+  if (options?.monthEndOnly) {
+    available = available.filter((b) => b.is_month_end);
+  }
+  if (!available.length) return [];
+
+  const requested = Array.isArray(options?.months)
+    ? [...new Set(options.months.map((m) => String(m ?? '').trim()).filter((m) => /^\d{4}-\d{2}$/.test(m)))]
+    : [];
+
+  let target: ShopStockMonthEndBatch[];
+  if (requested.length > 0) {
+    const requestedSet = new Set(requested);
+    target = available.filter((b) => requestedSet.has(b.month));
+  } else {
+    const monthEnds = available.filter((b) => b.is_month_end);
+    const latest = monthEnds.length > 0 ? monthEnds[monthEnds.length - 1]! : available[available.length - 1]!;
+    target = [latest];
+  }
+
+  if (!target.length) return [];
+
+  const loaded = await Promise.all(
+    target.map(async (batch) => {
+      const week = await getShopStockWeek(batch.report_date);
+      if (!week) return null;
+      return {
+        month: batch.month,
+        report_date: batch.report_date,
+        report_kind: batch.report_kind,
+        is_month_end: batch.is_month_end,
+        week,
+      };
+    }),
+  );
+
+  return loaded.filter((item): item is ShopStockMonthlyPeriod => item !== null);
+}

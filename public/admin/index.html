@@ -719,9 +719,11 @@
                     <button class="seg-switch-btn is-active" type="button" role="tab" aria-selected="true" data-stk-mtd-view="share">店舖佔比</button>
                     <button class="seg-switch-btn" type="button" role="tab" aria-selected="false" data-stk-mtd-view="om">OM 綜合排名</button>
                   </div>
+                  <button class="btn btn-sm btn-outline-primary" id="btn_stk_monthly_export" type="button" title="按月份（Month End）及店舖匯出 $0 SKU VALUE 佔比與 $0 SKU NO 佔比（By OM + By Shop）">匯出月結 $0 SKU 佔比</button>
                 </div>
               </div>
               <p class="text-secondary small mt-1 mb-2" id="stk_mtd_desc">以本月最新一期快照計（MTD）；按報表 Shop Nature（Local／Mix／Tourist）分成民生區／混合區／遊客區，另可用 OM 下拉只看某位 OM 管轄的店舖。「全部」時上方顯示三組的店數／加權／最高摘要，下面用一條連續棒圖列出全部店舖（按比率由高至低、共用同一比例尺），可用分區按鈕只看其中一組。柱頂為百分比，整張圖可橫向滑動；斜紋柱為新店／上期無數據，仍列出但不宜直接比較。</p>
+              <div id="stk_monthly_export_result"></div>
               <div id="stk_mtd_error"></div>
               <div id="stk_mtd_rank" hidden>
                 <div class="stk-mtd-filter">

@@ -66,6 +66,7 @@ export type AuditEventType =
   | 'shop_stock_trend_export'
   | 'shop_stock_detail_export'
   | 'shop_stock_mtd_export'
+  | 'shop_stock_monthly_export'
   | 'shop_stock_rf_export'
   | 'shop_stock_store_export'
   | 'shop_stock_import_error'

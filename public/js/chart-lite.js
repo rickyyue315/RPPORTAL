@@ -331,6 +331,7 @@
         v: Number.isFinite(v) ? v : null,
         // 逐點開關：false = 唔畫數值標籤，但圓點、tooltip 照舊
         showLabel: p.showLabel !== false,
+        subLabel: p.subLabel != null ? String(p.subLabel) : '',
         tip: p.tip != null ? String(p.tip) : '',
       };
     }).filter((p) => p && Number.isFinite(p.t))
@@ -441,6 +442,151 @@
     };
   }
 
+  function estTextWidth(text, fontSize) {
+    const str = String(text == null ? '' : text);
+    const size = Number(fontSize) || 10;
+    let w = 0;
+    for (let i = 0; i < str.length; i += 1) {
+      w += str.charCodeAt(i) > 127 ? size : size * 0.62;
+    }
+    return w;
+  }
+
+  /**
+   * 智慧無重疊數值標籤排版（pure function，可單元測試）：
+   *   支援單行或雙行（text + subLabel，例如「8.57%」配「$15.2M」）。
+   *   按「最新點 → 首點 → 其餘點」優先順序，依序嘗試點上方、下方與多層錯開位置，
+   *   盡量把所有點在適合位置顯示出來而絕不疊字；離點較遠的層會附帶 leader 參考線。
+   */
+  function placeValueLabels(items, bounds) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return [];
+    const b = bounds || {};
+    const minX = Number.isFinite(b.minX) ? b.minX : 0;
+    const maxX = Number.isFinite(b.maxX) ? b.maxX : 640;
+    const minY = Number.isFinite(b.minY) ? b.minY : 4;
+    const maxY = Number.isFinite(b.maxY) ? b.maxY : 240;
+    const allDots = Array.isArray(b.dots) ? b.dots : [];
+
+    const order = [];
+    if (list.length === 1) {
+      order.push(0);
+    } else {
+      order.push(list.length - 1, 0);
+      for (let i = 1; i < list.length - 1; i += 1) order.push(i);
+    }
+
+    const placed = [];
+    const overlaps = (a, c) => (
+      a.x0 - 3 < c.x1 && a.x1 + 3 > c.x0 && a.y0 - 2 < c.y1 && a.y1 + 2 > c.y0
+    );
+    const hitsOtherDot = (box, selfX, selfY) => allDots.some((d) => {
+      if (Math.abs(d.x - selfX) < 1 && Math.abs(d.y - selfY) < 1) return false;
+      return d.x >= box.x0 - 3 && d.x <= box.x1 + 3 && d.y >= box.y0 - 3 && d.y <= box.y1 + 3;
+    });
+
+    for (let oi = 0; oi < order.length; oi += 1) {
+      const item = list[order[oi]];
+      if (!item || !Number.isFinite(item.x) || !Number.isFinite(item.y)) continue;
+      const text = String(item.text == null ? '' : item.text);
+      const sub = item.subLabel ? String(item.subLabel) : '';
+      if (!text && !sub) continue;
+
+      const w = Math.max(estTextWidth(text, 10), sub ? estTextWidth(sub, 9) : 0) + 4;
+      const h = sub ? 22 : 12;
+      let anchor = 'middle';
+      let tx = item.x;
+      let x0 = item.x - w / 2;
+      let x1 = item.x + w / 2;
+      if (x0 < minX) {
+        anchor = 'start';
+        tx = minX;
+        x0 = minX;
+        x1 = minX + w;
+      } else if (x1 > maxX) {
+        anchor = 'end';
+        tx = maxX;
+        x1 = maxX;
+        x0 = maxX - w;
+      }
+
+      const makeCand = (dir, tier) => {
+        const shift = tier * (h + 4);
+        if (dir === 'above') {
+          const y1 = item.y - 6 - shift;
+          const y0 = y1 - h;
+          const by1 = sub ? y1 - 13 : y1 - 1;
+          const by2 = sub ? y1 - 2 : null;
+          return {
+            dir,
+            tier,
+            x0,
+            x1,
+            y0,
+            y1,
+            tx,
+            anchor,
+            by1,
+            by2,
+            leaderY1: tier > 0 ? item.y - 4 : null,
+            leaderY2: tier > 0 ? y1 + 1 : null,
+          };
+        }
+        const y0 = item.y + 6 + shift;
+        const y1 = y0 + h;
+        const by1 = y0 + 9;
+        const by2 = sub ? y0 + 20 : null;
+        return {
+          dir,
+          tier,
+          x0,
+          x1,
+          y0,
+          y1,
+          tx,
+          anchor,
+          by1,
+          by2,
+          leaderY1: tier > 0 ? item.y + 4 : null,
+          leaderY2: tier > 0 ? y0 - 1 : null,
+        };
+      };
+
+      const dirs = item.preferBelow ? ['below', 'above'] : ['above', 'below'];
+      const candidates = [];
+      for (let tier = 0; tier <= 2; tier += 1) {
+        for (let di = 0; di < dirs.length; di += 1) {
+          candidates.push(makeCand(dirs[di], tier));
+        }
+      }
+
+      let chosen = null;
+      let fallback = null;
+      for (let ci = 0; ci < candidates.length; ci += 1) {
+        const cand = candidates[ci];
+        if (cand.y0 < minY || cand.y1 > maxY) continue;
+        if (placed.some((p) => overlaps(p, cand))) continue;
+        if (!hitsOtherDot(cand, item.x, item.y)) {
+          chosen = cand;
+          break;
+        }
+        if (!fallback) fallback = cand;
+      }
+      const best = chosen || fallback;
+      if (best) {
+        placed.push({
+          ...best,
+          idx: item.idx,
+          x: item.x,
+          y: item.y,
+          text,
+          subLabel: sub,
+        });
+      }
+    }
+    return placed.sort((a, b2) => a.idx - b2.idx);
+  }
+
   /* ==================== 主渲染 ==================== */
 
   function renderLine(el, opts, isRedraw) {
@@ -507,12 +653,13 @@
     const rightSpecs = specs.filter((s) => s.axis === 'right' && s.points.some((p) => p.v !== null));
     const hasRight = rightSpecs.length > 0;
 
+    const hasSubLabels = Boolean(o.valueLabels) && specs.some((s) => s.points.some((p) => p.subLabel));
     const padL = 46;
-    const padR = hasRight ? 54 : 12;
-    // 顯示數值標籤時頂部要留位（最高點的標籤在點上方），否則會被裁掉；
+    const padR = hasRight ? 54 : (hasSubLabels ? 16 : 12);
+    // 顯示數值標籤時頂部要留位（最高點的標籤在點上方），雙行（% + 數值）需要更多上下呼吸位；
     // 圖頂再加一行附加數字時，還要多留 16px
-    const padT = (o.valueLabels ? 28 : 12) + (hasTop ? 16 : 0);
-    const padB = 24;
+    const padT = (o.valueLabels ? (hasSubLabels ? 44 : 28) : 12) + (hasTop ? 16 : 0);
+    const padB = hasSubLabels ? 42 : 24;
     const innerW = Math.max(40, W - padL - padR);
     const innerH = Math.max(40, H - padT - padB);
 
@@ -683,6 +830,8 @@
         t: p.t,
         v: p.v,
         showLabel: p.showLabel,
+        subLabel: p.subLabel || '',
+        tip: p.tip || '',
       }));
       const hasSplit = Number.isFinite(s.splitT);
       const k = hasSplit ? splitIndex(plotted, s.splitT) : -1;
@@ -750,12 +899,14 @@
     });
     svg.appendChild(revealGroup);
 
-    /* --- 數值標籤（opt-in）：第 1 條線標在點上方、第 2 條標在下方；
-       期數太密時用 barLabelIndices 抽樣（永遠保留最新一期），避免疊字。 --- */
+    /* --- 數值標籤（opt-in）：支援單行或雙行（% + 數值）；
+       smartLabels 或含 subLabel 時用智慧無重疊排版（上下錯開、盡量全顯示）；
+       否則維持舊有 barLabelIndices 抽樣（向後相容）。 --- */
     if (o.valueLabels) {
       const labelsLayer = svgEl('g', { class: 'ct-labels-layer' });
       const globalLabel = typeof o.labelFormat === 'function' ? o.labelFormat : yFmt;
       const globalPer = Number(o.labelSpacing) || 44;
+      const allFiniteDots = dots.flatMap((entry) => entry.plotted.filter((p) => Number.isFinite(p.y)));
       dots.forEach((entry, seriesIndex) => {
         // 三線圖可只標首兩條，第三條（所選店舖）留 tooltip
         if (Array.isArray(o.labelSeries) && !o.labelSeries.includes(seriesIndex)) return;
@@ -769,39 +920,115 @@
         });
         // 雙軸時兩邊單位不同，各系列可以有自己的格式與標籤闊度
         const labelOf = entry.series.format || globalLabel;
-        const maxLabels = Math.max(2, Math.floor(innerW / (entry.series.labelSpacing || globalPer)));
-        const above = seriesIndex === 0;
-        // 只喺「有數值兼且准許標示」嘅點入面抽樣，避免 hidden 點白佔標籤位
+        const seriesHasSub = plotted.some((p) => p.subLabel);
+        const useSmart = Boolean(o.smartLabels) || seriesHasSub;
+        // 只喺「有數值兼且准許標示」嘅點入面選取，避免 hidden 點白佔標籤位
         const candidates = [];
         plotted.forEach((p, i) => {
           if (Number.isFinite(p.y) && p.showLabel !== false) candidates.push(i);
         });
         if (!candidates.length) return;
-        const keep = new Set(barLabelIndices(candidates.length, maxLabels).map((pos) => candidates[pos]));
-        const firstVisible = candidates[0];
-        const lastVisible = candidates[candidates.length - 1];
-        plotted.forEach((p, i) => {
-          if (!keep.has(i) || !Number.isFinite(p.y)) return;
-          // 首尾「有標籤」嘅點改用 start／end 對齊，免得文字半截跑出繪圖區
-          const anchor = i === firstVisible ? 'start' : (i === lastVisible ? 'end' : 'middle');
-          const offsetX = i === firstVisible ? -2 : (i === lastVisible ? 2 : 0);
-          const label = svgEl('text', {
-            class: 'ct-val-label',
-            x: round(p.x + offsetX, 2),
-            y: round(p.y + (above ? -7 : 14), 2),
-            'text-anchor': anchor,
-            fill: entry.series.color,
-            'font-size': 9.5,
-            'font-weight': 600,
-            'font-family': 'inherit',
-            'paint-order': 'stroke',
-            stroke: '#fff',
-            'stroke-width': 2.5,
-            'stroke-linejoin': 'round',
+
+        if (useSmart) {
+          const items = candidates.map((i, ci) => {
+            const p = plotted[i];
+            const prevY = ci > 0 ? plotted[candidates[ci - 1]].y : p.y;
+            const nextY = ci < candidates.length - 1 ? plotted[candidates[ci + 1]].y : p.y;
+            // 局部低谷（y 較大＝畫面較低）優先放下方，避免字壓住折線
+            const isLocalValley = p.y > prevY + 3 && p.y > nextY + 3;
+            return {
+              idx: i,
+              x: p.x,
+              y: p.y,
+              text: labelOf(p.v),
+              subLabel: p.subLabel || '',
+              preferBelow: seriesIndex > 0 || isLocalValley,
+            };
           });
-          label.textContent = labelOf(p.v);
-          labelGroup.appendChild(label);
-        });
+          const placed = placeValueLabels(items, {
+            minX: padL - 2,
+            maxX: padL + innerW + 2,
+            minY: hasTop ? 20 : 4,
+            maxY: H - 18,
+            dots: allFiniteDots,
+          });
+          placed.forEach((lb) => {
+            if (lb.leaderY1 != null && lb.leaderY2 != null) {
+              labelGroup.appendChild(svgEl('line', {
+                class: 'ct-val-leader',
+                x1: round(lb.x, 2),
+                x2: round(lb.x, 2),
+                y1: round(lb.leaderY1, 2),
+                y2: round(lb.leaderY2, 2),
+                stroke: '#cbd5e1',
+                'stroke-width': 1,
+                'stroke-dasharray': '2 2',
+              }));
+            }
+            const mainEl = svgEl('text', {
+              class: 'ct-val-label',
+              x: round(lb.tx, 2),
+              y: round(lb.by1, 2),
+              'text-anchor': lb.anchor,
+              fill: entry.series.color,
+              'font-size': 10,
+              'font-weight': 700,
+              'font-family': 'inherit',
+              'paint-order': 'stroke',
+              stroke: '#fff',
+              'stroke-width': 3,
+              'stroke-linejoin': 'round',
+            });
+            mainEl.textContent = lb.text;
+            labelGroup.appendChild(mainEl);
+            if (lb.subLabel && lb.by2 != null) {
+              const subEl = svgEl('text', {
+                class: 'ct-val-label ct-val-sublabel',
+                x: round(lb.tx, 2),
+                y: round(lb.by2, 2),
+                'text-anchor': lb.anchor,
+                fill: '#475569',
+                'font-size': 9,
+                'font-weight': 600,
+                'font-family': 'inherit',
+                'paint-order': 'stroke',
+                stroke: '#fff',
+                'stroke-width': 2.5,
+                'stroke-linejoin': 'round',
+              });
+              subEl.textContent = lb.subLabel;
+              labelGroup.appendChild(subEl);
+            }
+          });
+        } else {
+          const maxLabels = Math.max(2, Math.floor(innerW / (entry.series.labelSpacing || globalPer)));
+          const above = seriesIndex === 0;
+          const keep = new Set(barLabelIndices(candidates.length, maxLabels).map((pos) => candidates[pos]));
+          const firstVisible = candidates[0];
+          const lastVisible = candidates[candidates.length - 1];
+          plotted.forEach((p, i) => {
+            if (!keep.has(i) || !Number.isFinite(p.y)) return;
+            // 首尾「有標籤」嘅點改用 start／end 對齊，免得文字半截跑出繪圖區
+            const anchor = i === firstVisible ? 'start' : (i === lastVisible ? 'end' : 'middle');
+            const offsetX = i === firstVisible ? -2 : (i === lastVisible ? 2 : 0);
+            const label = svgEl('text', {
+              class: 'ct-val-label',
+              x: round(p.x + offsetX, 2),
+              y: round(p.y + (above ? -7 : 14), 2),
+              'text-anchor': anchor,
+              fill: entry.series.color,
+              'font-size': 9.5,
+              'font-weight': 600,
+              'font-family': 'inherit',
+              'paint-order': 'stroke',
+              stroke: '#fff',
+              'stroke-width': 2.5,
+              'stroke-linejoin': 'round',
+            });
+            label.textContent = labelOf(p.v);
+            labelGroup.appendChild(label);
+          });
+        }
         labelsLayer.appendChild(labelGroup);
       });
       svg.appendChild(labelsLayer);
@@ -1269,6 +1496,7 @@
     bindLegend,
     barLabelIndices,
     weeklyLabelVisibility,
+    placeValueLabels,
     dateTicks,
     niceMax,
     niceRange,

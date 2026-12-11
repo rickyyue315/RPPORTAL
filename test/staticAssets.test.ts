@@ -286,6 +286,17 @@ describe('static asset freshness', () => {
     expect(adminScript).toContain('不是 0 起點');
   });
 
+  it('核心指標趨勢把 % 與數值合併同圖顯示（不拆開切換），並啟用智慧全顯示標籤', () => {
+    const adminHtml = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
+    const adminScript = readFileSync(path.join(root, 'public', 'js', 'admin-stock.js'), 'utf8');
+    const chartLite = readFileSync(path.join(root, 'public', 'js', 'chart-lite.js'), 'utf8');
+
+    expect(adminHtml).not.toContain('id="stk_trend_unit"');
+    expect(adminScript).toContain('companySubLabel');
+    expect(adminScript).toContain('smartLabels: true');
+    expect(chartLite).toContain('function placeValueLabels');
+  });
+
   it('存貨 Dashboard 加「90日0銷售」分頁（手動入數，不可用 I14 推算）', () => {
     const html = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
     const script = readFileSync(path.join(root, 'public', 'js', 'admin-zero90.js'), 'utf8');

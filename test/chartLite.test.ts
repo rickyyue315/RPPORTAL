@@ -18,6 +18,10 @@ interface ChartLiteApi {
   weeklyLabelVisibility: (
     rows: { report_date: string; report_kind: string }[]
   ) => (row: { report_date: string; report_kind: string }) => boolean;
+  placeValueLabels: (
+    items: { idx: number; x: number; y: number; text: string; subLabel?: string; preferBelow?: boolean }[],
+    bounds?: { minX?: number; maxX?: number; minY?: number; maxY?: number; dots?: { x: number; y: number }[] }
+  ) => { idx: number; x0: number; x1: number; y0: number; y1: number; dir: string; tier: number; text: string; subLabel: string }[];
   shouldAnimate: (opts?: { animate?: boolean }, isRedraw?: boolean) => boolean;
   focusSeries: (el: unknown, keyOrIndex?: unknown) => void;
   toggleSeries: (el: unknown, key?: unknown) => boolean;
@@ -328,5 +332,61 @@ describe('ChartLite.splitIndex（把線分成「12 個月前」與「最近 12 �
     expect(ChartLite.splitIndex(pts, Number.NaN)).toBe(-1);
     expect(ChartLite.splitIndex([], d('2026-01-01'))).toBe(-1);
     expect(ChartLite.splitIndex(undefined as unknown as { t: number }[], d('2026-01-01'))).toBe(-1);
+  });
+});
+
+describe('ChartLite.placeValueLabels（雙行 % + 數值智慧無重疊排版）', () => {
+  it('寬鬆月結點全部顯示，互不重疊且在邊界內', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      idx: i,
+      x: 50 + i * 95,
+      y: 130 + (i % 2 === 0 ? -10 : 10),
+      text: `${(9.5 - i * 0.1).toFixed(2)}%`,
+      subLabel: `$${(15.2 - i * 0.2).toFixed(1)}M`,
+    }));
+    const bounds = { minX: 44, maxX: 980, minY: 4, maxY: 260, dots: items };
+    const placed = ChartLite.placeValueLabels(items, bounds);
+    expect(placed).toHaveLength(10);
+    for (let i = 0; i < placed.length; i += 1) {
+      const a = placed[i]!;
+      expect(a.y0).toBeGreaterThanOrEqual(bounds.minY);
+      expect(a.y1).toBeLessThanOrEqual(bounds.maxY);
+      expect(a.subLabel).toMatch(/^\$\d+\.\dM$/);
+      for (let j = i + 1; j < placed.length; j += 1) {
+        const b = placed[j]!;
+        const overlap = a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+
+  it('密集週更點自動上下錯開多層顯示，互不重疊且永遠保留首尾點', () => {
+    const items = [
+      { idx: 0, x: 50, y: 120, text: '10.12%', subLabel: '$18.4M' },
+      { idx: 1, x: 250, y: 125, text: '9.40%', subLabel: '$17.1M' },
+      { idx: 2, x: 500, y: 130, text: '8.90%', subLabel: '$16.0M' },
+      // 右端密集週更點（僅相隔 20px）
+      { idx: 3, x: 820, y: 135, text: '8.75%', subLabel: '$15.8M' },
+      { idx: 4, x: 840, y: 138, text: '8.50%', subLabel: '$15.3M' },
+      { idx: 5, x: 860, y: 136, text: '8.62%', subLabel: '$15.5M' },
+      { idx: 6, x: 880, y: 134, text: '8.57%', subLabel: '$15.2M' },
+    ];
+    const bounds = { minX: 44, maxX: 900, minY: 4, maxY: 265, dots: items };
+    const placed = ChartLite.placeValueLabels(items, bounds);
+    const idxs = placed.map((p) => p.idx);
+    expect(idxs).toContain(0);
+    expect(idxs).toContain(6);
+    expect(placed.length).toBeGreaterThanOrEqual(6);
+    // 密集點中至少有上、下兩邊錯開
+    const denseDirs = new Set(placed.filter((p) => p.idx >= 3).map((p) => p.dir));
+    expect(denseDirs.size).toBe(2);
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length; j += 1) {
+        const a = placed[i]!;
+        const b = placed[j]!;
+        const overlap = a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+        expect(overlap).toBe(false);
+      }
+    }
   });
 });

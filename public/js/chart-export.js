@@ -136,7 +136,8 @@
           const t = pointTime(dateValue);
           const rawValue = p.value != null ? p.value : (p.ratio != null ? p.ratio : p.y);
           const n = rawValue == null || rawValue === '' ? NaN : Number(rawValue);
-          return { t, v: Number.isFinite(n) ? n : null };
+          const sub = p.subLabel != null ? plainText(p.subLabel) : '';
+          return { t, v: Number.isFinite(n) ? n : null, sub };
         }).filter((p) => p && Number.isFinite(p.t));
         return { label: plainText(spec.label), points };
       })
@@ -151,7 +152,8 @@
       date: fmtPointDate(t),
       values: columns.map((spec) => {
         const hit = spec.points.find((p) => p.t === t && p.v !== null) || spec.points.find((p) => p.t === t);
-        return hit ? hit.v : null;
+        if (!hit || hit.v == null) return null;
+        return hit.sub ? { v: hit.v, sub: hit.sub } : hit.v;
       }),
     }));
 
@@ -161,13 +163,18 @@
     return {
       columns: columns.map((spec) => spec.label),
       rows,
-      format: (v) => {
+      format: (cell) => {
+        if (cell == null) return '—';
+        const isObj = typeof cell === 'object';
+        const v = isObj ? cell.v : cell;
+        const sub = isObj ? cell.sub : '';
         if (v == null) return '—';
         try {
           const text = plainText(formatter(v));
-          return text || '—';
+          if (!text) return '—';
+          return sub ? `${text}（${sub}）` : text;
         } catch {
-          return fmt(v);
+          return sub ? `${fmt(v)}（${sub}）` : fmt(v);
         }
       },
     };

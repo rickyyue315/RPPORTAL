@@ -38,8 +38,6 @@
   let chartStoreSite = '';
   /** 佔比趨勢圖指標：ratio = 不良存貨佔比；ovs_carry = 不良 SKU ÷ Carry；d_item = D item 佔比；rf_count = RF SKU 數 */
   let trendMetric = 'ratio';
-  /** 趨勢圖顯示單位：pct = 佔比 %；val = 實際數值（金額 / SKU 數） */
-  let trendUnit = 'pct';
   /**
    * 佔比趨勢「放大波動」：預設開，Y 軸下限貼近數據最低點（非 0 起點），
    * 令 8%–11% 這種窄幅上落在圖上睇得出大起大跌。圖表會標明「Y 軸由 x 起」，不會靜靜誤導。
@@ -1592,11 +1590,14 @@
       : `${fmtInt(numVal)} / ${fmtInt(denVal)}`;
   }
 
-  function fmtValueTip(ratioVal, denVal, isMoney) {
-    const parts = [];
-    if (ratioVal !== null) parts.push(fmtRatio(ratioVal));
-    if (denVal !== null) parts.push(isMoney ? `全店 ${fmtCompactMoney(denVal)}` : `Carry ${fmtInt(denVal)}`);
-    return parts.join(' · ');
+  function fmtSubMoney(value) {
+    const n = num(value);
+    return n === null ? '' : fmtCompactMoney(n);
+  }
+
+  function fmtSubInt(value) {
+    const n = num(value);
+    return n === null ? '' : fmtInt(n);
   }
 
   const TREND_METRIC_DEFS = {
@@ -1610,26 +1611,15 @@
       beforeColor: COLOR_BEFORE,
       companyPick: (row) => num(row.ratio),
       storePick: (row) => num(row.ratio),
+      companySubLabel: (row) => fmtSubMoney(row.total_excess),
+      storeSubLabel: (row) => fmtSubMoney(row.excess_value_0sale),
+      subLabelNote: '下排＝不良存貨值',
       companyTip: (row) => fmtRatioTip(num(row.total_excess), num(row.total_soh), true),
       storeTip: (row) => fmtRatioTip(num(row.excess_value_0sale), num(row.shop_stock_value_cm), true),
       filterRow: () => true,
       showAvg: true,
       showShopTop: false,
       emptyText: '已有報表，但全部期數的店舖存貨值為 0（除零），暫時畫不出佔比走勢。',
-      valueDef: {
-        title: '核心指標趨勢（不良存貨值 $）',
-        name: '不良存貨值',
-        fileTag: '不良存貨值趨勢',
-        isRatio: false,
-        isMoney: true,
-        companyPick: (row) => num(row.total_excess),
-        storePick: (row) => num(row.excess_value_0sale),
-        companyTip: (row) => fmtValueTip(num(row.ratio), num(row.total_soh), true),
-        storeTip: (row) => fmtValueTip(num(row.ratio), num(row.shop_stock_value_cm), true),
-        showAvg: false,
-        showShopTop: true,
-        emptyText: '所選期間沒有有效不良存貨值數據。',
-      },
     },
     ovs_carry: {
       key: 'ovs_carry',
@@ -1641,26 +1631,15 @@
       beforeColor: COLOR_RF_BEFORE,
       companyPick: (row) => num(row.ovs_carry_ratio),
       storePick: (row) => num(row.ovs_carry_ratio),
+      companySubLabel: (row) => fmtSubInt(row.sku_count_0sale),
+      storeSubLabel: (row) => fmtSubInt(row.sku_count_0sale),
+      subLabelNote: '下排＝不良存貨 SKU',
       companyTip: (row) => fmtRatioTip(num(row.sku_count_0sale), num(row.total_sku_carry), false),
       storeTip: () => '',
       filterRow: () => true,
       showAvg: false,
       showShopTop: true,
       emptyText: '所選期間沒有有效比率數據（需要同時有不良存貨 SKU 數與有效 No. of SKU Carry）。',
-      valueDef: {
-        title: '核心指標趨勢（不良存貨 SKU 數）',
-        name: '不良存貨 SKU',
-        fileTag: '不良SKU數趨勢',
-        isRatio: false,
-        isMoney: false,
-        companyPick: (row) => num(row.sku_count_0sale),
-        storePick: (row) => num(row.sku_count_0sale),
-        companyTip: (row) => fmtValueTip(num(row.ovs_carry_ratio), num(row.total_sku_carry), false),
-        storeTip: () => '',
-        showAvg: false,
-        showShopTop: true,
-        emptyText: '所選期間沒有有效不良存貨 SKU 數（單店走勢暫只提供比率）。',
-      },
     },
     d_item: {
       key: 'd_item',
@@ -1672,26 +1651,15 @@
       beforeColor: COLOR_D_ITEM_BEFORE,
       companyPick: (row) => num(row.d_item_ratio),
       storePick: (row) => num(row.d_item_ratio),
+      companySubLabel: (row) => fmtSubMoney(row.total_d_item_value),
+      storeSubLabel: (row) => fmtSubMoney(row.d_item_value),
+      subLabelNote: '下排＝D item 存貨值',
       companyTip: (row) => fmtRatioTip(num(row.total_d_item_value), num(row.total_soh), true),
       storeTip: (row) => fmtRatioTip(num(row.d_item_value), num(row.shop_stock_value_cm), true),
       filterRow: (row) => Boolean(row.has_d_item) || num(row.d_item_ratio) !== null,
       showAvg: false,
       showShopTop: false,
       emptyText: '所選期間尚未上載 D item Value 報表，請於上方展開「上載報表」並選擇「D item Value」類別上載。',
-      valueDef: {
-        title: '核心指標趨勢（D item 存貨值 $）',
-        name: 'D item 存貨值',
-        fileTag: 'D_item存貨值趨勢',
-        isRatio: false,
-        isMoney: true,
-        companyPick: (row) => num(row.total_d_item_value),
-        storePick: (row) => num(row.d_item_value),
-        companyTip: (row) => fmtValueTip(num(row.d_item_ratio), num(row.total_soh), true),
-        storeTip: (row) => fmtValueTip(num(row.d_item_ratio), num(row.shop_stock_value_cm), true),
-        showAvg: false,
-        showShopTop: false,
-        emptyText: '所選期間尚未上載 D item Value 報表，請於上方展開「上載報表」並選擇「D item Value」類別上載。',
-      },
     },
     rf_count: {
       key: 'rf_count',
@@ -1703,6 +1671,9 @@
       beforeColor: COLOR_RF_BEFORE,
       companyPick: (row) => num(row.total_rf_sku),
       storePick: (row) => num(row.rf_sku_count),
+      companySubLabel: () => '',
+      storeSubLabel: () => '',
+      subLabelNote: '',
       companyTip: () => '',
       storeTip: () => '',
       filterRow: () => true,
@@ -1713,17 +1684,13 @@
   };
 
   function currentTrendDef() {
-    const base = TREND_METRIC_DEFS[trendMetric] || TREND_METRIC_DEFS.ratio;
-    const unitEl = $('stk_trend_unit');
-    if (unitEl) unitEl.hidden = !base.valueDef;
-    const active = (trendUnit === 'val' && base.valueDef) ? { ...base, ...base.valueDef } : base;
+    const active = TREND_METRIC_DEFS[trendMetric] || TREND_METRIC_DEFS.ratio;
     const isRatio = Boolean(active.isRatio);
-    const isMoney = Boolean(active.isMoney);
     return {
       ...active,
-      yFormat: (v) => (isRatio ? `${(Number(v) * 100).toFixed(1)}%` : (isMoney ? fmtCompactMoney(v) : fmtInt(v))),
-      tipFormat: (v) => (isRatio ? fmtRatio(v) : (isMoney ? fmtMoney(v) : fmtInt(v))),
-      labelFormat: (v) => (isRatio ? fmtRatio(v) : (isMoney ? fmtCompactMoney(v) : fmtInt(v))),
+      yFormat: (v) => (isRatio ? `${(Number(v) * 100).toFixed(1)}%` : fmtInt(v)),
+      tipFormat: (v) => (isRatio ? fmtRatio(v) : fmtInt(v)),
+      labelFormat: (v) => (isRatio ? fmtRatio(v) : fmtInt(v)),
     };
   }
 
@@ -1774,8 +1741,9 @@
     const points = filtered.map((row) => ({
       date: row.report_date,
       value: def.companyPick(row),
+      subLabel: def.companySubLabel ? def.companySubLabel(row) : '',
       tip: def.companyTip ? def.companyTip(row) : '',
-      ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+      showLabel: showLabel(row),
     }));
     const hasYearPart = !!yearCutoff
       && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
@@ -1805,6 +1773,7 @@
       legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${mainLabel}</span>`
         + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>` : '')
         + (showAvg ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司平均（加權）${fmtRatio(avg)}</span>` : '')
+        + (def.subLabelNote ? `<span class="stk-legend-item stk-legend-note">點上標示：上排佔比 % · ${def.subLabelNote}</span>` : '')
         + (def.showShopTop ? '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>' : '');
     }
 
@@ -1833,14 +1802,15 @@
 
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: def.showShopTop ? 250 : 230,
+      height: def.showShopTop ? 300 : 285,
       emptyText: `暫無${def.name}數據`,
       yFormat: def.yFormat,
       tipFormat: def.tipFormat,
+      valueLabels: true,
+      smartLabels: true,
+      labelSeries: [0],
+      labelFormat: def.labelFormat,
       ...(def.showShopTop ? {
-        valueLabels: true,
-        labelSpacing: isRatio ? 44 : 52,
-        labelFormat: def.labelFormat,
         topLabels: {
           label: '店舖數',
           color: '#1f2937',
@@ -2106,8 +2076,9 @@
     const points = filteredSame.map((row) => ({
       date: row.report_date,
       value: def.companyPick(row),
+      subLabel: def.companySubLabel ? def.companySubLabel(row) : '',
       tip: def.companyTip ? def.companyTip(row) : '',
-      ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+      showLabel: showLabel(row),
     }));
     const hasYearPart = !!yearCutoff
       && points.some((row) => String(row.date || '').slice(0, 10) < yearCutoff);
@@ -2152,6 +2123,7 @@
       legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${esc(sameLabel)}</span>`
         + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>` : '')
         + (isRatio && companyUsable.length ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司（加權）</span>` : '')
+        + (def.subLabelNote ? `<span class="stk-legend-item stk-legend-note">點上標示：上排佔比 % · ${def.subLabelNote}</span>` : '')
         + (def.showShopTop ? '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>' : '');
     }
 
@@ -2182,15 +2154,15 @@
     const lastVal = usable[usable.length - 1].value;
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: def.showShopTop ? 250 : 230,
+      height: def.showShopTop ? 300 : 285,
       emptyText: `暫無${def.name}數據`,
       yFormat: def.yFormat,
       tipFormat: def.tipFormat,
+      valueLabels: true,
+      smartLabels: true,
+      labelSeries: [0],
+      labelFormat: def.labelFormat,
       ...(def.showShopTop ? {
-        valueLabels: true,
-        labelSeries: [0],
-        labelSpacing: isRatio ? 44 : 52,
-        labelFormat: def.labelFormat,
         topLabels: {
           label: '店舖數',
           color: '#1f2937',
@@ -2264,15 +2236,17 @@
       .map((row) => ({
         date: row.report_date,
         value: def.storePick(row),
+        subLabel: def.storeSubLabel ? def.storeSubLabel(row) : '',
         tip: def.storeTip ? def.storeTip(row) : '',
-        ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+        showLabel: showLabel(row),
       }));
     const companyPoints = (def.key === 'd_item' ? visibleCompany.filter((row) => num(row.d_item_ratio) !== null) : visibleCompany)
       .map((row) => ({
         date: row.report_date,
         value: def.companyPick(row),
+        subLabel: def.companySubLabel ? def.companySubLabel(row) : '',
         tip: def.companyTip ? def.companyTip(row) : '',
-        ...(def.showShopTop ? { showLabel: showLabel(row) } : {}),
+        showLabel: showLabel(row),
       }));
     const storeUsable = storePoints.filter((point) => point.value !== null);
     const companyUsable = companyPoints.filter((point) => point.value !== null);
@@ -2303,6 +2277,9 @@
       }
       if (companyUsable.length) {
         parts.push(`<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>${esc(companyLabel)}</span>`);
+      }
+      if (def.subLabelNote) {
+        parts.push(`<span class="stk-legend-item stk-legend-note">點上標示：上排佔比 % · ${def.subLabelNote}</span>`);
       }
       legend.innerHTML = parts.join('');
     }
@@ -2337,16 +2314,14 @@
 
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: def.showShopTop ? 250 : 230,
+      height: def.showShopTop ? 300 : 285,
       emptyText: `暫無${def.name}數據`,
       yFormat: def.yFormat,
       tipFormat: def.tipFormat,
-      ...(def.showShopTop ? {
-        valueLabels: true,
-        labelSeries: [0],
-        labelSpacing: isRatio ? 44 : 52,
-        labelFormat: def.labelFormat,
-      } : {}),
+      valueLabels: true,
+      smartLabels: true,
+      labelSeries: [0],
+      labelFormat: def.labelFormat,
       ...(!isRatio ? { y2Format: def.yFormat, yColor: def.color, y2Color: COLOR_REF } : {}),
       ariaLabel: `${storeLabel} 與全公司${def.name}趨勢`,
       ...yRange,
@@ -3937,25 +3912,6 @@
         trendMetric = metric;
         trendMetricEl.querySelectorAll('[data-stk-trend-metric]').forEach((b) => {
           const active = b.dataset.stkTrendMetric === metric;
-          b.setAttribute('aria-pressed', String(active));
-          b.classList.toggle('is-active', active);
-        });
-        const series = normalizedSeries(summaryCache);
-        if (series.length) renderChart(summaryCache, series);
-      });
-    }
-
-    // 核心指標趨勢：單位切換（佔比 % / 數值）
-    const trendUnitEl = $('stk_trend_unit');
-    if (trendUnitEl) {
-      trendUnitEl.addEventListener('click', (e) => {
-        const btn = e.target instanceof Element ? e.target.closest('[data-stk-trend-unit]') : null;
-        if (!btn) return;
-        const unit = btn.dataset.stkTrendUnit === 'val' ? 'val' : 'pct';
-        if (unit === trendUnit) return;
-        trendUnit = unit;
-        trendUnitEl.querySelectorAll('[data-stk-trend-unit]').forEach((b) => {
-          const active = b.dataset.stkTrendUnit === unit;
           b.setAttribute('aria-pressed', String(active));
           b.classList.toggle('is-active', active);
         });

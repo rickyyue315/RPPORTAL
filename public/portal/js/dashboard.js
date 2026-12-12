@@ -99,8 +99,26 @@
       .sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)));
   }
 
-  function toPoints(rows, key) {
-    return rows.map((row) => ({ date: row.report_date, value: num(row[key || 'ratio']) }));
+  function fmtSubMoney(value) {
+    const n = num(value);
+    return n === null ? '' : fmtCompactMoney(n);
+  }
+
+  function fmtRatioTip(numVal, denVal) {
+    if (numVal === null || denVal === null) return '';
+    return `${fmtCompactMoney(numVal)} / ${fmtCompactMoney(denVal)}`;
+  }
+
+  function toPoints(rows, key, opts) {
+    const o = opts || {};
+    const showLabel = typeof o.showLabel === 'function' ? o.showLabel : null;
+    return rows.map((row) => ({
+      date: row.report_date,
+      value: num(row[key || 'ratio']),
+      ...(o.subKey ? { subLabel: fmtSubMoney(row[o.subKey]) } : {}),
+      ...(o.subKey && o.denKey ? { tip: fmtRatioTip(num(row[o.subKey]), num(row[o.denKey])) } : {}),
+      ...(showLabel ? { showLabel: showLabel(row) } : {}),
+    }));
   }
 
   /* ---------- 畫面 ---------- */
@@ -237,6 +255,7 @@
 
   function renderChart(points, companyPoints, companyAvg) {
     const el = $('dash_chart');
+    const legend = $('dash_legend');
     const note = $('dash_chart_note');
     const period = $('dash_chart_period');
     const titleEl = $('dash_chart_title');
@@ -245,6 +264,14 @@
     if (titleEl) titleEl.textContent = isDItem ? '每週 D item 佔比' : '每週不良存貨佔比';
     if (note) note.textContent = '';
     if (period) period.textContent = '';
+    if (legend) {
+      const mainColor = isDItem ? COLOR_D_ITEM : COLOR_SELF;
+      const mainName = isDItem ? '本店 D item 佔比' : '本店佔比';
+      const subNote = isDItem ? '下排＝D item 存貨值' : '下排＝不良存貨值';
+      legend.innerHTML = `<span class="dash-legend-item"><i class="dash-line" style="border-top-color:${mainColor}" aria-hidden="true"></i>${mainName}</span>`
+        + '<span class="dash-legend-item"><i class="dash-line dash-line--company" aria-hidden="true"></i>全公司合計（加權）</span>'
+        + `<span class="dash-legend-item hint">點上標示：上排佔比 % · ${subNote}</span>`;
+    }
 
     // 只畫最近 12 個月：資料永久保留，但店舖端一條幾年的線反而讀不到走勢
     const latest = [].concat(points, companyPoints)
@@ -316,10 +343,14 @@
 
     chartApi.renderLine(el, {
       series: chartSeries,
-      height: 240,
+      height: 285,
       emptyText: '暫無佔比數據',
       yFormat: (v) => `${(Number(v) * 100).toFixed(1)}%`,
       tipFormat: (v) => fmtRatio(v),
+      valueLabels: true,
+      smartLabels: true,
+      labelSeries: [0],
+      labelFormat: (v) => fmtRatio(v),
       ariaLabel: `本店${isDItem ? 'D item' : '不良存貨'}佔比趨勢，共 ${usable.length} 期，最新 ${fmtRatio(usable[usable.length - 1].value)}`,
     });
 
@@ -336,9 +367,13 @@
 
   function renderCurrentChart() {
     if (!lastStockState) return;
-    const key = chartMetric === 'd_item' ? 'd_item_ratio' : 'ratio';
+    const isDItem = chartMetric === 'd_item';
+    const key = isDItem ? 'd_item_ratio' : 'ratio';
+    const subKey = isDItem ? 'd_item_value' : 'excess_value_0sale';
+    const chartApi = globalThis.ChartLite;
+    const showLabel = chartApi?.weeklyLabelVisibility?.(lastStockState.rows) || (() => true);
     renderChart(
-      toPoints(lastStockState.rows, key),
+      toPoints(lastStockState.rows, key, { subKey, denKey: 'shop_stock_value_cm', showLabel }),
       toPoints(lastStockState.companyRows, key),
       lastStockState.companyAvg,
     );
@@ -643,6 +678,63 @@
 
   /* ---------- 載入 ---------- */
 
+  function renderVerdictAndTabBadge(data, lastRow) {
+    const kpi = (data && data.kpi) || {};
+    const ratio = firstNum([kpi.ratio, kpi.latest_ratio, lastRow && lastRow.ratio]);
+    const compRatio = firstNum([kpi.company_ratio, data && data.company_avg_ratio]);
+    const td = firstNum([lastRow && lastRow.shop_turnday, kpi.shop_turnday]);
+    const compTd = firstNum([kpi.company_turnday]);
+
+    const tabBadge = $('tab_badge_stock');
+    if (tabBadge && ratio !== null) {
+      tabBadge.textContent = fmtRatio(ratio);
+      if (compRatio !== null) {
+        tabBadge.className = ratio <= compRatio
+          ? 'ptab-badge ptab-badge--ok'
+          : 'ptab-badge ptab-badge--warn';
+      }
+    }
+
+    const verdict = $('dash_verdict');
+    if (!verdict) return;
+    if (ratio === null) {
+      verdict.hidden = true;
+      return;
+    }
+    let text = '';
+    let cls = 'dash-verdict';
+    if (td !== null && td > 0 && compTd !== null && compRatio !== null) {
+      const fastTurn = td < compTd;
+      const lowDead = ratio < compRatio;
+      if (fastTurn && lowDead) {
+        text = '健康模範區（週轉快・死貨少）';
+        cls += ' dash-verdict--good';
+      } else if (!fastTurn && !lowDead) {
+        text = '優先清貨區（慢週轉・高死貨）';
+        cls += ' dash-verdict--bad';
+      } else if (fastTurn) {
+        text = '快週轉＋高死貨（優先清零銷售尾貨）';
+        cls += ' dash-verdict--warn';
+      } else {
+        text = '慢週轉＋低死貨（留意庫存量與 Safety）';
+        cls += ' dash-verdict--warn';
+      }
+    } else if (compRatio !== null) {
+      if (ratio <= compRatio) {
+        text = `不良佔比 ${fmtRatio(ratio)} · 優於全公司平均（${fmtRatio(compRatio)}）`;
+        cls += ' dash-verdict--good';
+      } else {
+        text = `不良佔比 ${fmtRatio(ratio)} · 高於全公司平均（${fmtRatio(compRatio)}）`;
+        cls += ' dash-verdict--warn';
+      }
+    } else {
+      text = `最新不良存貨佔比 ${fmtRatio(ratio)}`;
+    }
+    verdict.textContent = text;
+    verdict.className = cls;
+    verdict.hidden = false;
+  }
+
   async function load(site) {
     if (loading) return;
     loading = true;
@@ -673,6 +765,7 @@
       renderCurrentChart();
       renderStoreBubble();
       renderStoreHealth();
+      renderVerdictAndTabBadge(data, lastRow);
       if (data.has_data === false) {
         showError('最新一期報表未見到你的店舖（圖表顯示的是之前期數）。', 'warning');
       }

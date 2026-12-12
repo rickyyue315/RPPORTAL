@@ -44,6 +44,9 @@
     routeInfo = data.route;
     $('site_code_display').textContent = storeInfo.site_code;
     $('store_header').textContent = `一般 NDRF 申報 — ${storeInfo.site_code} ${storeInfo.shop}`;
+    document.dispatchEvent(new CustomEvent('portal:store-info', {
+      detail: { site_code: storeInfo.site_code, shop: storeInfo.shop || '' },
+    }));
     const rpSelect = $('rp_type');
     rpSelect.innerHTML = '<option value="">—</option>'
       + globalThis.NDRF_OPTIONS.rpTypes.map((code) => `<option value="${code}">${code}</option>`).join('');

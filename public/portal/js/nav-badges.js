@@ -72,8 +72,69 @@
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', refresh, { once: true });
+    document.addEventListener('DOMContentLoaded', init, { once: true });
   } else {
+    init();
+  }
+
+  /**
+   * 頂部「舊申報紀錄（暫停）」下拉選單與店舖身分晶片：
+   * 所有店舖頁面共用此腳本，集中處理點外關閉、Esc 關閉、以及店舖晶片同步，
+   * 避免各頁重複寫事件處理器。
+   */
+  function initTopbarHelpers() {
+    const moreList = Array.from(document.querySelectorAll('nav[aria-label="主要導覽"] details.nav-more'));
+    if (moreList.length) {
+      document.addEventListener('click', (e) => {
+        moreList.forEach((d) => {
+          if (d.open && !d.contains(e.target)) d.open = false;
+        });
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          moreList.forEach((d) => { d.open = false; });
+        }
+      });
+    }
+
+    const chip = document.getElementById('store_chip');
+    const chipLabel = document.getElementById('store_chip_label');
+    const chipLogout = document.getElementById('store_chip_logout');
+    const logoutLink = document.getElementById('logout_link');
+
+    function setStoreChip(siteCode, shop) {
+      if (!chip || !chipLabel) return;
+      const code = String(siteCode || '').trim().toUpperCase();
+      if (!code) {
+        chip.hidden = true;
+        return;
+      }
+      const shopText = String(shop || '').trim();
+      chipLabel.textContent = shopText ? `${code} ${shopText}` : code;
+      chip.hidden = false;
+    }
+
+    if (chipLogout && logoutLink) {
+      chipLogout.addEventListener('click', (e) => {
+        e.preventDefault();
+        logoutLink.click();
+      });
+    }
+
+    // 初始先讀 localStorage 記住的 Site Code（登入成功後各頁會再補店名）
+    try {
+      const remembered = localStorage.getItem('ndrf_site');
+      if (remembered) setStoreChip(remembered, '');
+    } catch { /* ignore */ }
+
+    document.addEventListener('portal:store-info', (e) => {
+      const d = (e && e.detail) || {};
+      setStoreChip(d.site_code, d.shop);
+    });
+  }
+
+  function init() {
+    initTopbarHelpers();
     refresh();
   }
 })();

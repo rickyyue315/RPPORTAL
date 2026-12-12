@@ -126,6 +126,39 @@
     ].join('');
   }
 
+  function renderVerdictAndTabBadge(summary) {
+    const s = summary || {};
+    const finalized = num(s.finalized_weeks) || 0;
+    const missed = num(s.missed_weeks) || 0;
+    const tabBadge = $('tab_badge_missed');
+    if (tabBadge) {
+      if (!finalized) {
+        tabBadge.textContent = '尚無紀錄';
+        tabBadge.className = 'ptab-badge ptab-badge--neutral';
+      } else if (missed === 0) {
+        tabBadge.textContent = `近 ${finalized} 週 0 次`;
+        tabBadge.className = 'ptab-badge ptab-badge--ok';
+      } else {
+        tabBadge.textContent = `沒回覆 ${missed} 次`;
+        tabBadge.className = missed >= 2 ? 'ptab-badge ptab-badge--danger' : 'ptab-badge ptab-badge--warn';
+      }
+    }
+    const verdict = $('miss_verdict');
+    if (!verdict) return;
+    if (!finalized) {
+      verdict.hidden = true;
+      return;
+    }
+    if (missed === 0) {
+      verdict.textContent = `最近 ${finalized} 個已封存週次 100% 全部回覆`;
+      verdict.className = 'dash-verdict dash-verdict--good';
+    } else {
+      verdict.textContent = `最近 ${finalized} 個已封存週次中，有 ${missed} 週未完成回覆`;
+      verdict.className = missed >= 2 ? 'dash-verdict dash-verdict--bad' : 'dash-verdict dash-verdict--warn';
+    }
+    verdict.hidden = false;
+  }
+
   /** 由舊到新排序（圖表時間軸由左至右） */
   function chronological(list) {
     return (Array.isArray(list) ? list.slice() : [])
@@ -301,6 +334,7 @@
       const summary = data.summary || {};
       renderSiteInfo(site || data.site_code || '', summary);
       renderKpi(summary);
+      renderVerdictAndTabBadge(summary);
       renderChart(weeks);
       renderStrip(weeks);
       renderTable(weeks);

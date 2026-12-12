@@ -13,21 +13,33 @@
 <body class="zs-page dash-page">
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="topbar-brand">
-        <span class="brand-mark" aria-hidden="true">RP</span>
-        <div>
-          <h1>RP Connect<span class="brand-cn">RP 連繫網</span></h1>
-          <div class="subtitle" id="store_header">90日零銷售回覆</div>
+      <div class="topbar-head">
+        <div class="topbar-brand">
+          <span class="brand-mark" aria-hidden="true">RP</span>
+          <div>
+            <h1>RP Connect<span class="brand-cn">RP 連繫網</span></h1>
+            <div class="subtitle" id="store_header">90日零銷售回覆</div>
+          </div>
+        </div>
+        <div class="topbar-store-chip" id="store_chip" hidden>
+          <span class="topbar-store-badge" id="store_chip_label"></span>
+          <a href="#" class="topbar-store-logout" id="store_chip_logout">切換／登出</a>
         </div>
       </div>
       <nav aria-label="主要導覽">
         <a href="/portal/zero-sales.html" class="active" aria-current="page">零銷售回覆</a>
         <a href="/portal/designated-sku.html">指定SKU回覆</a>
-        <a href="/portal/store.html" class="nav-paused" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
-        <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
-        <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
-        <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
-        <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
+        <details class="nav-more">
+          <summary class="nav-more-btn">舊申報紀錄（暫停）<span class="nav-more-caret" aria-hidden="true">▾</span></summary>
+          <div class="nav-more-menu">
+            <div class="nav-more-hint">以下服務已改用公司 Portal，仍可進入查看舊紀錄</div>
+            <a href="/portal/store.html" class="nav-paused" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
+            <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
+            <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
+            <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
+            <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
+          </div>
+        </details>
         <a href="/help.html">使用說明</a>
         <a href="#" id="logout_link">登出</a>
         <a href="/">平台首頁</a>
@@ -38,63 +50,133 @@
   <main class="container portal-main">
     <div id="ds_pending_banner" hidden></div>
 
-    <div class="portal-tabs" role="tablist" aria-label="店舖專區">
+    <div class="portal-tabs portal-tabs--store" role="tablist" aria-label="店舖專區">
       <button class="portal-tab is-active" type="button" role="tab" id="tab_zs"
               aria-controls="panel_zs" aria-selected="true"
-              data-panel="panel_zs" data-tab="zs" data-hash="" data-subtitle="90日零銷售回覆">零銷售回覆</button>
-      <button class="portal-tab portal-tab--accent" type="button" role="tab" id="tab_stock"
+              data-panel="panel_zs" data-tab="zs" data-hash="" data-subtitle="90日零銷售回覆">
+        <span class="ptab-main">
+          <span class="ptab-title">90日零銷售回覆</span>
+          <span class="ptab-sub">每週 Top 10 滯銷清單 · 逐條回覆</span>
+        </span>
+        <span class="ptab-badge ptab-badge--neutral" id="tab_badge_zs">載入中</span>
+      </button>
+      <button class="portal-tab" type="button" role="tab" id="tab_stock"
               aria-controls="panel_stock" aria-selected="false" tabindex="-1"
-              data-panel="panel_stock" data-tab="stock" data-hash="stock" data-subtitle="存貨走勢">存貨走勢</button>
+              data-panel="panel_stock" data-tab="stock" data-hash="stock" data-subtitle="存貨走勢">
+        <span class="ptab-main">
+          <span class="ptab-title">存貨走勢與診斷</span>
+          <span class="ptab-sub">本店不良存貨佔比 · 四象限健康度</span>
+        </span>
+        <span class="ptab-badge ptab-badge--info" id="tab_badge_stock">查看走勢</span>
+      </button>
       <button class="portal-tab" type="button" role="tab" id="tab_missed"
               aria-controls="panel_missed" aria-selected="false" tabindex="-1"
-              data-panel="panel_missed" data-tab="missed" data-hash="missed" data-subtitle="沒回覆次數">沒回覆次數</button>
+              data-panel="panel_missed" data-tab="missed" data-hash="missed" data-subtitle="沒回覆次數">
+        <span class="ptab-main">
+          <span class="ptab-title">沒回覆次數紀錄</span>
+          <span class="ptab-sub">核對過往封存週次回覆率</span>
+        </span>
+        <span class="ptab-badge ptab-badge--neutral" id="tab_badge_missed">查看紀錄</span>
+      </button>
     </div>
 
     <section id="panel_zs" role="tabpanel" aria-labelledby="tab_zs" tabindex="0">
     <div class="card zs-head-card">
-      <h2>90日零銷售 SKU 回覆</h2>
-      <div id="site_info"><div class="loading">載入中…</div></div>
-      <div class="zs-progress" id="zs_progress" aria-hidden="true"><i id="zs_progress_bar" style="width:0%"></i></div>
-      <p class="zs-intro">RP Team 每週會從你店舖本身的存貨中，選出過去 90 日零銷售、庫存量最高的 <b>Top 10</b> SKU 派發提示。<br>請逐條選擇原因，可填補充說明。每 SKU 首次回覆後可修改 <b>1 次</b>；重複上榜（自動套用）可再修改 <b>2 次</b>，用完即鎖定（如需再改請聯絡 RP Team）。<b>只有最新一週可回覆</b>，舊週次會封存成紀錄。<br>如 RP Team 將該週設為「<b>本週無須回覆</b>」（例如銷售繁忙期），你仍會看到本店 Top 10 清單作銷售參考，但<b>不用逐條回覆</b>。<br>部分週次會在描述下方多一行<b>全公司同款貨</b>數字（幾多間舖有貨、其中幾多間 90 日零銷售、<b>其他店舖</b> <b>90 日</b>合計仍賣出幾多件），幫你判斷係貨品本身冇市場，抑或係本舖陳列／推廣問題；呢隻貨本舖 90 日零銷售，所以「其他店舖」就等於全公司合計，「幾多件」係<b>過去 90 日合計，不是每月數字</b>。這裡<b>只顯示合計數字，不會列出其他店舖的名字、逐舖數字或排名</b>。</p>
-
-      <section class="zs-solution" aria-labelledby="zs_solution_title">
-        <h3 id="zs_solution_title">解決 SKU 上榜的兩種方法</h3>
-        <ul>
-          <li><b>賣出一件</b>：除非再過 <b>90 日</b>無銷售，或客人退回，才會再次上榜。</li>
-          <li><b>或將 SKU 轉為 ND（或降低 Safety Stock）</b>，並將貨品數量退走（或轉走）至低於 <b>Top 10</b> 的存貨量。</li>
-        </ul>
-        <p class="zs-solution-note">下週更新時會落榜（被剔除）</p>
-      </section>
-
-      <div class="zs-toolbar" role="search">
-        <div class="field">
-          <label for="f_batch">週次（預設最新一週）</label>
-          <select id="f_batch"><option value="">載入中…</option></select>
+      <div class="zs-head-row">
+        <div class="zs-head-title-wrap">
+          <div class="zs-head-title-line">
+            <h2>90日零銷售 Top 10 清單</h2>
+            <span class="zs-week-state" id="zs_week_state" hidden></span>
+          </div>
+          <div id="site_info" class="zs-context-line"><div class="loading">載入中…</div></div>
         </div>
-        <div class="field" id="f_status_field">
-          <label for="f_status">狀態篩選</label>
-          <select id="f_status"><option value="">全部</option><option value="pending">未回覆</option><option value="replied">已回覆</option><option value="repeat">重複上榜（≥2次）</option></select>
+        <div class="zs-head-controls">
+          <div class="zs-batch-pick">
+            <label for="f_batch" class="sr-only">週次選擇</label>
+            <select id="f_batch" aria-label="週次（預設最新一週）"><option value="">載入中…</option></select>
+          </div>
+          <button class="zs-guide-toggle" id="btn_zs_guide" type="button" aria-expanded="false" aria-controls="zs_guide_drawer">
+            規則與落榜方法 <span class="zs-guide-arrow" aria-hidden="true">▾</span>
+          </button>
         </div>
+      </div>
+
+      <div class="zs-guide-drawer" id="zs_guide_drawer" hidden>
+        <div class="zs-guide-grid">
+          <section class="zs-solution" aria-labelledby="zs_solution_title">
+            <h3 id="zs_solution_title">令 SKU 下週落榜的兩種方法</h3>
+            <ul>
+              <li><b>賣出一件</b>：除非再過 <b>90 日</b>無銷售，或客人退回，才會再次上榜。</li>
+              <li><b>或將 SKU 轉為 ND（或降低 Safety Stock）</b>，並將貨品數量退走（或回倉／轉走）至低於 <b>Top 10</b> 的存貨量。</li>
+            </ul>
+            <p class="zs-solution-note">下週更新時會落榜（被剔除）</p>
+          </section>
+          <section class="zs-rules-box" aria-label="回覆與數據說明">
+            <h3>回覆與參考數字說明</h3>
+            <ul>
+              <li><b>每週 Top 10</b>：RP Team 每週從你店舖存貨中，選出過去 90 日零銷售、庫存量最高的 Top 10 SKU；<b>只有最新一週可回覆</b>，舊週次會封存成唯讀紀錄。</li>
+              <li><b>修改次數</b>：首次回覆後可修改 <b>1 次</b>；重複上榜會自動套用上次回覆並可再修改 <b>2 次</b>，用完鎖定（如需再改請聯絡 RP Team）。</li>
+              <li><b>本週無須回覆</b>：銷售繁忙期設為「無須回覆」時，清單仍供銷售／回倉參考，<b>不用逐條回覆</b>，不計回覆率。</li>
+              <li><b>全公司參考</b>：顯示有貨店數、零銷售店數及<b>其他店舖過去 90 日合計銷量</b>（非每月數字，不顯示其他店舖名字或排名），幫你分辨係貨品問題抑或本舖陳列／推廣問題。</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <div id="zs_state_banner"></div>
+
+      <div class="zs-stat-grid" id="zs_stat_cards" role="group" aria-label="狀態摘要與快速篩選"></div>
+
+      <div class="zs-progress-row" id="zs_progress_row">
+        <div class="zs-progress" id="zs_progress" aria-hidden="true"><i id="zs_progress_bar" style="width:0%"></i></div>
+        <span class="zs-progress-text" id="zs_progress_text"></span>
+      </div>
+
+      <div class="zs-toolbar zs-toolbar--v2" role="search">
         <div class="field field--search">
-          <label for="f_search">搜尋 SKU / Brand / 描述</label>
-          <input type="text" id="f_search" placeholder="例如 1234567、EYG…" autocomplete="off">
+          <label for="f_search">搜尋 SKU / Brand / 貨品名稱 / 貨源</label>
+          <input type="text" id="f_search" placeholder="例如 1234567、EYG、倉貨、Warehouse、RF…" autocomplete="off">
         </div>
-        <div>
-          <button class="btn btn-sm" id="btn_refresh" type="button" style="min-height:42px;padding:10px 22px;font-size:14px;border-radius:999px">重新整理</button>
-          <button class="btn btn-sm" id="btn_export" type="button" style="min-height:42px;padding:10px 22px;font-size:14px;border-radius:999px">匯出 Excel</button>
+        <div class="field zs-status-field" id="f_status_field">
+          <label for="f_status">狀態篩選</label>
+          <select id="f_status">
+            <option value="">全部</option>
+            <option value="pending">待回覆</option>
+            <option value="auto">自動套用 · 請確認</option>
+            <option value="replied">已回覆</option>
+            <option value="repeat">重複上榜（≥2次）</option>
+          </select>
+        </div>
+        <label class="zs-wh-toggle" for="f_only_wh" title="只顯示中央倉貨品（Warehouse），方便考慮回倉清貨">
+          <input type="checkbox" id="f_only_wh">
+          <span>只看倉貨（可回倉）</span>
+        </label>
+        <div class="zs-toolbar-actions">
+          <button class="btn ghost btn-sm" id="btn_reset_filters" type="button" hidden>重設篩選</button>
+          <button class="btn ghost btn-sm" id="btn_refresh" type="button">重新整理</button>
+          <button class="btn btn-sm" id="btn_export" type="button">匯出 Excel</button>
         </div>
       </div>
       <div id="list_error"></div>
       <div class="zs-table-wrap"><div id="zs_list"><div class="loading" style="padding:28px;text-align:center">載入中…</div></div></div>
-      <p class="hint" id="zs_count" style="margin-bottom:0"></p>
+      <div class="zs-cards" id="zs_cards" aria-live="polite"></div>
+      <div class="zs-foot-meta">
+        <p class="hint" id="zs_count" style="margin:0"></p>
+        <p class="hint zs-foot-tip" style="margin:0">提示：點擊上方 4 張狀態卡可一鍵篩選；「倉貨（可回倉）」代表中央倉供貨，可考慮安排回倉或調撥。</p>
+      </div>
     </div>
     </section>
 
     <section id="panel_stock" role="tabpanel" aria-labelledby="tab_stock" tabindex="0" hidden>
       <div class="card dash-head-card">
-        <h2>存貨走勢</h2>
-        <div id="dash_site_info" class="dash-site-info"><div class="loading">載入中…</div></div>
-        <p class="dash-intro">RP Team 每週從 I14「By Shop」報表整理你店舖的不良存貨比率：<b>不良存貨值（P90D 0 Sales）÷ 店舖存貨值（CM）</b>。<br>這裡<b>只顯示你店舖自己的數據</b>，以及<b>全公司合計（加權）</b>作對比；不會顯示其他店舖的數字或排名。</p>
+        <div class="dash-head-top">
+          <div>
+            <h2>存貨走勢與健康診斷</h2>
+            <div id="dash_site_info" class="dash-site-info"><div class="loading">載入中…</div></div>
+          </div>
+          <div id="dash_verdict" class="dash-verdict" hidden></div>
+        </div>
+        <p class="dash-intro">RP Team 每週從 I14「By Shop」報表整理本店不良存貨比率：<b>不良存貨值（P90D 0 Sales）÷ 店舖存貨值（CM）</b>；只顯示本店數據與<b>全公司合計（加權）</b>作對比，不顯示其他店舖數字或排名。</p>
         <div id="dash_error"></div>
       </div>
 
@@ -314,9 +396,14 @@
 
     <section id="panel_missed" role="tabpanel" aria-labelledby="tab_missed" tabindex="0" hidden>
       <div class="card dash-head-card">
-        <h2>店舖沒有回覆次數</h2>
-        <div id="miss_site_info" class="dash-site-info"><div class="loading">載入中…</div></div>
-        <p class="dash-intro">RP Team 每週派發一次 Top 10 零銷售 SKU；<b>新一週派發時，上一週就會封存</b>，未回覆的 SKU 亦不能再補做。<br>本頁把「<b>封存時仍有 SKU 未回覆</b>」的週次累積起來，讓你看到自己店舖的<b>沒回覆次數</b>。只有已封存的週次才計入次數；最新一週仍可回覆，會標示為「本週待回覆」；「本週無須回覆」的週次不計。<br>這裡<b>只顯示你店舖自己的數據</b>，不會顯示其他店舖的數字或排名。</p>
+        <div class="dash-head-top">
+          <div>
+            <h2>店舖沒有回覆次數</h2>
+            <div id="miss_site_info" class="dash-site-info"><div class="loading">載入中…</div></div>
+          </div>
+          <div id="miss_verdict" class="dash-verdict" hidden></div>
+        </div>
+        <p class="dash-intro">新一週派發時，上一週會封存且不能補填；本頁累計「<b>封存時仍有 SKU 未回覆</b>」的週次（開放中最新一週與「無須回覆」週次不計），只顯示本店數據。</p>
         <div id="miss_error"></div>
       </div>
 
@@ -366,30 +453,40 @@
 
   <dialog id="reply_dialog" aria-labelledby="reply_title">
     <div class="reply-head">
+      <div id="reply_sub" class="reply-sub"></div>
       <h3 id="reply_title">回覆</h3>
-      <div id="reply_sku_info" class="hint"></div>
-      <div id="reply_history" class="hint"></div>
-      <!-- 系統自動套用上次回覆時顯示；店舖仍可修改 2 次 -->
-      <div id="reply_auto_notice" class="zs-auto-notice" hidden></div>
-      <!-- 快捷帶入上次回覆：只於「重複上榜 + 上次已有回覆」時顯示；點按只填入欄位，不自動提交 -->
-      <div id="reply_fill_wrap" hidden style="margin-top:8px">
-        <button class="btn ghost btn-sm" id="btn_fill_prev" type="button" style="min-height:32px;border-radius:8px">帶入上次回覆</button>
-        <span class="hint">自動填入上次回覆的原因與補充說明，確認或修改後再儲存</span>
-      </div>
+      <div id="reply_sku_info" class="hint" hidden></div>
     </div>
     <div class="reply-body">
+      <div id="reply_sku_card" class="reply-sku-card"></div>
+      <div id="reply_history_box" class="reply-history-box" hidden>
+        <div id="reply_history" class="reply-history-text"></div>
+        <!-- 系統自動套用上次回覆時顯示；店舖仍可修改 2 次 -->
+        <div id="reply_auto_notice" class="zs-auto-notice" hidden></div>
+        <!-- 快捷帶入上次回覆：只於「重複上榜 + 上次已有回覆」時顯示；點按只填入欄位，不自動提交 -->
+        <div id="reply_fill_wrap" hidden style="margin-top:8px">
+          <button class="btn ghost btn-sm" id="btn_fill_prev" type="button" style="min-height:32px;border-radius:8px">帶入上次回覆</button>
+          <span class="hint">自動填入上次回覆的原因與補充說明，確認或修改後再儲存</span>
+        </div>
+      </div>
       <div style="margin:0 0 12px">
         <label for="reply_reason">回覆原因 <span class="optional">（必選）</span></label>
         <select id="reply_reason" style="width:100%"></select>
       </div>
       <div style="margin:12px 0">
-        <label for="reply_note">補充說明</label>
-        <textarea id="reply_note" rows="3" style="width:100%" maxlength="2000" placeholder="例如：已安排陳列 / 待清貨…"></textarea>
+        <div class="reply-note-label-row">
+          <label for="reply_note">補充說明</label>
+          <span id="reply_note_req" class="hint">選填（建議簡述跟進動作）</span>
+        </div>
+        <textarea id="reply_note" rows="3" style="width:100%" maxlength="2000" placeholder="例如：已移至當眼位陳列／安排回倉清貨…"></textarea>
       </div>
       <div id="reply_error"></div>
-      <div class="btn-row" style="justify-content:flex-end">
-        <button class="btn ghost btn-sm" id="btn_reply_cancel" type="button">取消</button>
-        <button class="btn btn-sm" id="btn_reply_save" type="button" style="min-height:36px;border-radius:8px">儲存回覆</button>
+      <div class="reply-footer">
+        <span id="reply_edits_hint" class="hint"></span>
+        <div class="btn-row" style="margin:0;justify-content:flex-end">
+          <button class="btn ghost btn-sm" id="btn_reply_cancel" type="button">取消</button>
+          <button class="btn btn-sm" id="btn_reply_save" type="button" style="min-height:36px;border-radius:8px">儲存回覆</button>
+        </div>
       </div>
     </div>
   </dialog>

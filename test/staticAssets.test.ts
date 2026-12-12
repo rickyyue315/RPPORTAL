@@ -289,11 +289,14 @@ describe('static asset freshness', () => {
   it('核心指標趨勢把 % 與數值合併同圖顯示（不拆開切換），並啟用智慧全顯示標籤', () => {
     const adminHtml = readFileSync(path.join(root, 'public', 'admin', 'index.html'), 'utf8');
     const adminScript = readFileSync(path.join(root, 'public', 'js', 'admin-stock.js'), 'utf8');
+    const storeScript = readFileSync(path.join(root, 'public', 'portal', 'js', 'dashboard.js'), 'utf8');
     const chartLite = readFileSync(path.join(root, 'public', 'js', 'chart-lite.js'), 'utf8');
 
     expect(adminHtml).not.toContain('id="stk_trend_unit"');
     expect(adminScript).toContain('companySubLabel');
     expect(adminScript).toContain('smartLabels: true');
+    expect(storeScript).toContain('subLabel:');
+    expect(storeScript).toContain('smartLabels: true');
     expect(chartLite).toContain('function placeValueLabels');
   });
 
@@ -954,5 +957,80 @@ describe('動態 SVG 圖表與匯出保護', () => {
     // .stk-share / .om-share 保留原本 HTML 按鈕結構
     expect(read('public/js/admin-stock.js')).toContain('stk-share-col');
     expect(read('public/portal/js/om.js')).toContain('om-share-col');
+  });
+});
+
+describe('店舖版面優化與零死鏈／死圖保護', () => {
+  const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
+
+  it('店舖 90日零銷售具備可折疊規則、4 狀態摘要篩選卡、可回倉篩選、手機卡片與結構化回覆視窗', () => {
+    const html = read('public/portal/zero-sales.html');
+    const js = read('public/portal/js/zero-sales.js');
+    const css = read('public/css/style.css');
+    const portalCss = read('public/portal/css/portal.css');
+
+    expect(html).toContain('portal-tabs portal-tabs--store');
+    expect(html).toContain('id="store_chip"');
+    expect(html).toContain('class="nav-more"');
+    expect(html).toContain('id="btn_zs_guide"');
+    expect(html).toContain('id="zs_guide_drawer"');
+    expect(html).toContain('id="zs_stat_cards"');
+    expect(html).toContain('id="f_only_wh"');
+    expect(html).toContain('只看倉貨（可回倉）');
+    expect(html).toContain('id="zs_cards"');
+    expect(html).toContain('id="reply_sku_card"');
+    expect(html).toContain('id="dash_verdict"');
+    expect(html).toContain('id="miss_verdict"');
+
+    expect(js).toContain('倉貨（可回倉）');
+    expect(js).toContain('renderStatCards');
+    expect(js).toContain('renderReplySkuCard');
+    expect(js).toContain('zs-table--store');
+    expect(js).toContain('badge-auto-confirm');
+
+    expect(css).toContain('.topbar-store-chip');
+    expect(css).toContain('.nav-more-menu');
+    expect(css).toContain('#panel_zs .zs-table-wrap');
+    expect(portalCss).toContain('.portal-tabs.portal-tabs--store');
+    expect(portalCss).toContain('.dash-verdict');
+  });
+
+  it('所有店舖頁面的本地連結、樣式、腳本與圖片均可正常載入（無死 link、無死圖）', async () => {
+    const storePages = [
+      'index.html',
+      'portal/zero-sales.html',
+      'portal/designated-sku.html',
+      'portal/store.html',
+      'urgent.html',
+      'sales.html',
+      'return.html',
+      'lookup.html',
+      'help.html',
+    ];
+    const refs = new Set<string>();
+    const idsByPage = new Map<string, Set<string>>();
+
+    for (const page of storePages) {
+      const html = read(`public/${page}`);
+      idsByPage.set(`/${page}`, new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])));
+      for (const m of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+        const raw = m[1];
+        if (!raw || raw === '#' || /^(?:https?:|mailto:|data:|javascript:)/i.test(raw)) continue;
+        if (raw.startsWith('#')) {
+          expect(idsByPage.get(`/${page}`)!.has(raw.slice(1)), `${page} 缺少錨點 ${raw}`).toBe(true);
+          continue;
+        }
+        const [urlPart] = raw.split('#');
+        const clean = urlPart.split('?')[0];
+        if (clean.startsWith('/api/')) continue;
+        refs.add(clean);
+      }
+    }
+
+    for (const url of refs) {
+      const res = await request(app).get(url);
+      expect(res.status, `資源無法載入: ${url}`).toBe(200);
+      expect(res.headers['content-length'] === '0', `空檔案: ${url}`).toBe(false);
+    }
   });
 });

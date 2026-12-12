@@ -12,21 +12,33 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="topbar-brand">
-        <span class="brand-mark" aria-hidden="true">RP</span>
-        <div>
-          <h1>RP Connect<span class="brand-cn">RP 連繫網</span></h1>
-          <div class="subtitle" id="store_header">一般 NDRF 申報</div>
+      <div class="topbar-head">
+        <div class="topbar-brand">
+          <span class="brand-mark" aria-hidden="true">RP</span>
+          <div>
+            <h1>RP Connect<span class="brand-cn">RP 連繫網</span></h1>
+            <div class="subtitle" id="store_header">一般 NDRF 申報</div>
+          </div>
+        </div>
+        <div class="topbar-store-chip" id="store_chip" hidden>
+          <span class="topbar-store-badge" id="store_chip_label"></span>
+          <a href="#" class="topbar-store-logout" id="store_chip_logout">切換／登出</a>
         </div>
       </div>
       <nav aria-label="主要導覽">
         <a href="/portal/zero-sales.html">零銷售回覆</a>
         <a href="/portal/designated-sku.html">指定SKU回覆</a>
-        <a href="/portal/store.html" class="active nav-paused" aria-current="page" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
-        <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
-        <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
-        <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
-        <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
+        <details class="nav-more is-current">
+          <summary class="nav-more-btn">舊申報紀錄（暫停）<span class="nav-more-caret" aria-hidden="true">▾</span></summary>
+          <div class="nav-more-menu">
+            <div class="nav-more-hint">以下服務已改用公司 Portal，仍可進入查看舊紀錄</div>
+            <a href="/portal/store.html" class="active nav-paused" aria-current="page" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
+            <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
+            <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
+            <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
+            <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
+          </div>
+        </details>
         <a href="/help.html">使用說明</a>
         <a href="#" id="logout_link">登出</a>
         <a href="/">平台首頁</a>

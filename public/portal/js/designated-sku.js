@@ -129,6 +129,9 @@
       const parts = [];
       if (skuCount) parts.push(`${skuCount} 個 SKU`);
       if (shopLevelCount) parts.push(`${shopLevelCount} 個全店回覆事項`);
+      document.dispatchEvent(new CustomEvent('portal:store-info', {
+        detail: { site_code: data.site_code, shop: data.shop || '' },
+      }));
       $('ds_site_info').innerHTML =
         `<div class="site-banner">${p.escapeHtml(data.site_code)}${data.shop ? ` ${p.escapeHtml(data.shop)}` : ''}</div>` +
         `<div>共 ${matters.length} 個事項${parts.length ? `（${parts.join('｜')}）` : ''}${data.pending_count ? `｜<b class="ds-pending-count">${data.pending_count} 個事項未回覆</b>` : '｜全部已回覆'}</div>`;

@@ -1474,3 +1474,147 @@ dialog#ds_reply_dialog.ds-dialog--wide {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   店舖專區分段分頁籤（.portal-tabs--store）＋ 一句健康／回覆結論膠囊
+   只套用在店舖零銷售／存貨走勢／沒回覆頁，不影響 OM 分頁籤
+   ========================================================================== */
+.portal-tabs.portal-tabs--store {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  margin: 0 0 16px;
+  background: #e2eaf2;
+  border: 1px solid #cfdbe8;
+  border-radius: 14px;
+}
+.portal-tabs--store .portal-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px 15px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--body);
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+.portal-tabs--store .portal-tab:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(207, 224, 242, 0.8);
+  color: var(--ink);
+}
+.portal-tabs--store .portal-tab.is-active {
+  background: var(--surface);
+  border-color: var(--border-accent);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.ptab-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ptab-title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: inherit;
+}
+.ptab-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.ptab-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.ptab-badge--warn {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #f0c36d;
+}
+.ptab-badge--ok {
+  background: var(--success-bg);
+  color: #0a5c36;
+  border-color: var(--success-border);
+}
+.ptab-badge--info {
+  background: var(--surface-brand);
+  color: var(--brand);
+  border-color: var(--border-accent);
+}
+.ptab-badge--danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+.ptab-badge--neutral {
+  background: var(--surface-muted);
+  color: var(--body);
+  border-color: var(--border);
+}
+
+.dash-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dash-head-top h2 {
+  margin: 0 0 4px;
+}
+.dash-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--body);
+}
+.dash-verdict[hidden] { display: none; }
+.dash-verdict--good {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: #0a5c36;
+}
+.dash-verdict--warn {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: #6b4a06;
+}
+.dash-verdict--bad {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+@media (max-width: 760px) {
+  .portal-tabs.portal-tabs--store {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .portal-tabs--store .portal-tab {
+    min-height: 46px;
+    padding: 9px 12px;
+  }
+}

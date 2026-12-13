@@ -3122,6 +3122,7 @@
     }
 
     if (state.zsReplyView === 'sku') renderZrhBySku(content, d.skus || [], Number(d.total_sku_count || 0));
+    else if (state.zsReplyView === 'buyer') renderZrhByBuyer(content, d.by_buyer || []);
     else if (state.zsReplyView === 'reason') renderZrhByReason(content, d.by_reason || []);
     else renderZrhByStore(content, d.by_store || []);
   }
@@ -3282,6 +3283,85 @@
     if (state.zsReplyExpandedSku === sku) {
       renderExecZsReplies();
     }
+  }
+
+  function renderZrhByBuyer(container, list) {
+    if (!list.length) {
+      container.innerHTML = '<div class="zrh-empty">暫無 Buyer 回覆紀錄。</div>';
+      return;
+    }
+    const trs = list.map((g, i) => {
+      const topCol = zrhColor(g.top_reason_code, 0);
+      const miniSegs = (g.reasons || []).map((r, idx) =>
+        `<div style="width:${(r.pct * 100).toFixed(1)}%;background:${zrhColor(r.code, idx)}" title="${esc(r.label)}：${r.count} 筆 (${Math.round(r.pct * 100)}%)"></div>`
+      ).join('');
+      const miniTags = (g.reasons || []).slice(0, 3).map((r, idx) =>
+        `<span class="zrh-mini-tag"><span class="zrh-dot" style="background:${zrhColor(r.code, idx)}"></span>${esc(zrhShortLabel(r.label))} <b>${r.count}</b></span>`
+      ).join('');
+      const topSkusHtml = (g.top_skus || []).length
+        ? g.top_skus.map((s) =>
+            `<div style="font-size:11.5px;line-height:1.45;white-space:nowrap"><span class="zrh-sku-code">${esc(s.sku)}</span>${s.brand ? ` <span class="muted">${esc(s.brand)}</span>` : ''} <b>${fmtInt(s.count)}次</b></div>`
+          ).join('')
+        : '<span class="muted">—</span>';
+      const canDrill = g.buyer && g.buyer !== '（未填 Buyer）';
+      return `<tr>
+        <td class="num fw-700">${i + 1}</td>
+        <td class="fw-700" style="color:var(--ink);white-space:nowrap">${esc(g.buyer)}</td>
+        <td class="text-right">
+          <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
+          <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間舖</div>
+        </td>
+        <td class="text-right">
+          <div class="num fw-700">${fmtInt(g.sku_count)}</div>
+          <div class="zrh-heat-sub">高頻 ${fmtInt(g.frequent_sku_count)} 款</div>
+        </td>
+        <td>
+          <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
+          <span class="zrh-reason-share">${fmtInt(g.top_reason_count)} / ${fmtInt(g.reply_count)} 筆（${Math.round((g.top_reason_pct || 0) * 100)}%）</span>
+        </td>
+        <td>
+          <div class="zrh-mini-bar">${miniSegs}</div>
+          <div class="zrh-mini-tags">${miniTags}</div>
+        </td>
+        <td>${topSkusHtml}</td>
+        <td class="text-right num">${fmtInt(g.note_count)}</td>
+        <td class="text-right">
+          ${canDrill ? `<button type="button" class="btn btn-sm" data-zrh-drill-buyer="${esc(g.buyer)}">睇 SKU →</button>` : ''}
+        </td>
+      </tr>`;
+    }).join('');
+    container.innerHTML = `
+      <div class="tbl-wrap">
+        <table class="zrh-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Buyer</th>
+              <th class="text-right">累計回覆<small>涉及店數</small></th>
+              <th class="text-right">涉及 SKU<small>高頻 ≥3次</small></th>
+              <th>最主要原因</th>
+              <th>原因分佈</th>
+              <th>Top 3 經常出現 SKU</th>
+              <th class="text-right">有填補充</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${trs}</tbody>
+        </table>
+      </div>`;
+
+    container.querySelectorAll('[data-zrh-drill-buyer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const buyer = btn.dataset.zrhDrillBuyer || '';
+        state.zsReplyBuyer = buyer;
+        state.zsReplyView = 'sku';
+        state.zsReplyExpandedSku = null;
+        state.zsReplyDetailCache.clear();
+        if ($('zrh_buyer')) $('zrh_buyer').value = buyer;
+        document.querySelectorAll('#zrh_view_btns .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === 'sku'));
+        void loadExecZsReplies();
+      });
+    });
   }
 
   function renderZrhByReason(container, list) {

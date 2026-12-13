@@ -168,6 +168,16 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
     expect(res.body.skus[1].sku).toBe('SKU-B');
     expect(res.body.skus[1].reply_count).toBe(1);
 
+    // By buyer breakdown
+    expect(res.body.by_buyer).toHaveLength(2);
+    expect(res.body.by_buyer[0].buyer).toBe('Amy Lam');
+    expect(res.body.by_buyer[0].reply_count).toBe(4);
+    expect(res.body.by_buyer[0].sku_count).toBe(1);
+    expect(res.body.by_buyer[0].frequent_sku_count).toBe(1);
+    expect(res.body.by_buyer[0].top_skus[0].sku).toBe('SKU-A');
+    expect(res.body.by_buyer[1].buyer).toBe('Carmen Ng');
+    expect(res.body.by_buyer[1].reply_count).toBe(1);
+
     // By store breakdown
     expect(res.body.by_store[0].site_code).toBe('HC63');
     expect(res.body.by_store[0].reply_count).toBe(3);
@@ -237,9 +247,10 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(res.body as Buffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['經常出現 SKU 原因統計', '歷次店舖回覆明細']);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['經常出現 SKU 原因統計', '歷次店舖回覆明細', '按 Buyer 原因統計']);
     expect(wb.worksheets[0]!.rowCount).toBe(3); // header + 2 SKUs
     expect(wb.worksheets[1]!.rowCount).toBe(6); // header + 5 replied rows
+    expect(wb.worksheets[2]!.rowCount).toBe(3); // header + 2 Buyers
 
     const audit = await db.query(`SELECT event_type FROM audit_events WHERE event_type = 'zero_sales_exec_reply_export'`);
     expect(audit.rows.length).toBeGreaterThanOrEqual(1);

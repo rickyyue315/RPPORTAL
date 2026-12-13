@@ -35,6 +35,18 @@
     stockHealthMode: 'amount',
     stockTrendMetric: 'ratio',
     stockTrendMonths: 12,
+    zsReplyLoaded: false,
+    zsReplyLoading: false,
+    zsReplyData: null,
+    zsReplyView: 'sku',
+    zsReplyRange: 'all',
+    zsReplySource: 'all',
+    zsReplyBuyer: '',
+    zsReplyReason: '',
+    zsReplyQ: '',
+    zsReplySort: 'count',
+    zsReplyExpandedSku: null,
+    zsReplyDetailCache: new Map(),
     tableSort: {
       brand: { key: 'annSales', dir: 'desc' },
       buyer: { key: 'sales12m', dir: 'desc' },
@@ -162,6 +174,8 @@
     });
     if (tabId === 'stock') {
       void ensureExecStockLoaded();
+    } else if (tabId === 'zs-replies') {
+      void ensureExecZsRepliesLoaded();
     }
   }
 
@@ -2267,6 +2281,68 @@
       document.querySelectorAll('#exec_stk_trend_months .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
       renderExecStockTrend();
     });
+
+    /* 90 日零銷售店舖回覆篩選與視角切換 */
+    const reloadZrh = () => {
+      state.zsReplyExpandedSku = null;
+      state.zsReplyDetailCache.clear();
+      void loadExecZsReplies();
+    };
+    $('zrh_range')?.addEventListener('change', (e) => {
+      state.zsReplyRange = e.target.value || 'all';
+      reloadZrh();
+    });
+    $('zrh_source')?.addEventListener('change', (e) => {
+      state.zsReplySource = e.target.value || 'all';
+      reloadZrh();
+    });
+    $('zrh_buyer')?.addEventListener('change', (e) => {
+      state.zsReplyBuyer = e.target.value || '';
+      reloadZrh();
+    });
+    $('zrh_reason')?.addEventListener('change', (e) => {
+      state.zsReplyReason = e.target.value || '';
+      reloadZrh();
+    });
+    $('zrh_sort')?.addEventListener('change', (e) => {
+      state.zsReplySort = e.target.value || 'count';
+      void loadExecZsReplies();
+    });
+    let zrhSearchTimer = null;
+    $('zrh_q')?.addEventListener('input', (e) => {
+      state.zsReplyQ = e.target.value || '';
+      if (zrhSearchTimer) clearTimeout(zrhSearchTimer);
+      zrhSearchTimer = setTimeout(() => { reloadZrh(); }, 280);
+    });
+    $('zrh_btn_reset')?.addEventListener('click', () => {
+      state.zsReplyRange = 'all';
+      state.zsReplySource = 'all';
+      state.zsReplyBuyer = '';
+      state.zsReplyReason = '';
+      state.zsReplyQ = '';
+      state.zsReplySort = 'count';
+      if ($('zrh_range')) $('zrh_range').value = 'all';
+      if ($('zrh_source')) $('zrh_source').value = 'all';
+      if ($('zrh_buyer')) $('zrh_buyer').value = '';
+      if ($('zrh_reason')) $('zrh_reason').value = '';
+      if ($('zrh_q')) $('zrh_q').value = '';
+      if ($('zrh_sort')) $('zrh_sort').value = 'count';
+      reloadZrh();
+    });
+    $('zrh_btn_refresh')?.addEventListener('click', () => {
+      reloadZrh();
+    });
+    $('zrh_btn_export')?.addEventListener('click', () => {
+      const qs = buildZrhQueryString();
+      window.location.href = `/api/portal/exec/zero-sales/replies/export${qs ? `?${qs}` : ''}`;
+    });
+    $('zrh_view_btns')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-view]');
+      if (!btn) return;
+      state.zsReplyView = btn.dataset.view || 'sku';
+      document.querySelectorAll('#zrh_view_btns .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderExecZsReplies();
+    });
   }
 
   /* ==================== 店舖存貨與呆貨 (I14) ==================== */
@@ -2876,6 +2952,410 @@
       <td class="text-right num">${g.dRatio != null ? fmtPct(g.dRatio, 2) : '—'}</td>
       <td class="text-right num">${g.turnday != null ? `${Math.round(g.turnday)} 日` : '—'}</td>
     </tr>`).join('');
+  }
+
+  /* ==================== 90日零銷售：店舖回覆原因集中統計 ==================== */
+
+  const ZRH_COLORS = {
+    no_display: '#0f5c9c',
+    in_warehouse: '#d97706',
+    stolen: '#c0392b',
+    seasonal: '#0d9488',
+    price_promo: '#7c3aed',
+    other: '#64748b',
+  };
+  const ZRH_FALLBACK_COLORS = ['#0f5c9c', '#d97706', '#c0392b', '#0d9488', '#7c3aed', '#64748b', '#0284c7', '#be185d'];
+
+  function zrhColor(code, idx = 0) {
+    if (ZRH_COLORS[code]) return ZRH_COLORS[code];
+    return ZRH_FALLBACK_COLORS[idx % ZRH_FALLBACK_COLORS.length];
+  }
+
+  function zrhShortLabel(label) {
+    return String(label || '—').replace(/^\d+\./, '').replace(/（須填補充）$/, '');
+  }
+
+  function buildZrhQueryString(includeSort = true) {
+    const p = new URLSearchParams();
+    if (state.zsReplyRange && state.zsReplyRange !== 'all') p.set('range', state.zsReplyRange);
+    if (state.zsReplySource && state.zsReplySource !== 'all') p.set('source', state.zsReplySource);
+    if (state.zsReplyBuyer) p.set('buyer', state.zsReplyBuyer);
+    if (state.zsReplyReason) p.set('reason', state.zsReplyReason);
+    if (state.zsReplyQ.trim()) p.set('q', state.zsReplyQ.trim());
+    if (includeSort && state.zsReplySort && state.zsReplySort !== 'count') p.set('sort', state.zsReplySort);
+    return p.toString();
+  }
+
+  async function ensureExecZsRepliesLoaded() {
+    if (state.zsReplyLoaded || state.zsReplyLoading) return;
+    await loadExecZsReplies();
+  }
+
+  async function loadExecZsReplies() {
+    state.zsReplyLoading = true;
+    const errEl = $('zrh_error');
+    if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+    try {
+      const qs = buildZrhQueryString(true);
+      const data = await apiFetch(`/api/portal/exec/zero-sales/replies${qs ? `?${qs}` : ''}`);
+      state.zsReplyData = data;
+      state.zsReplyLoaded = true;
+      populateZrhDropdowns(data.buyer_options || [], data.reason_options || []);
+      renderExecZsReplies();
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err?.message || '載入零銷售店舖回覆統計失敗';
+        errEl.classList.remove('hidden');
+      }
+      if ($('zrh_content')) {
+        $('zrh_content').innerHTML = '<div class="zrh-empty">載入失敗，請按「重新整理」再試。</div>';
+      }
+    } finally {
+      state.zsReplyLoading = false;
+    }
+  }
+
+  function populateZrhDropdowns(buyers, reasons) {
+    const bSel = $('zrh_buyer');
+    if (bSel) {
+      const cur = state.zsReplyBuyer;
+      bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...buyers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`)].join('');
+      bSel.value = cur;
+    }
+    const rSel = $('zrh_reason');
+    if (rSel) {
+      const cur = state.zsReplyReason;
+      rSel.innerHTML = ['<option value="">全部原因</option>', ...reasons.map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`)].join('');
+      rSel.value = cur;
+    }
+  }
+
+  function renderExecZsReplies() {
+    const d = state.zsReplyData;
+    if (!d) return;
+    const meta = d.meta || {};
+    const kpi = d.kpi || {};
+    const dist = d.reason_distribution || [];
+    const total = Number(kpi.total_replies || 0);
+
+    const metaEl = $('zrh_meta');
+    if (metaEl) {
+      if (total > 0) {
+        const rangeTxt = meta.from_week && meta.to_week
+          ? (meta.from_week === meta.to_week ? meta.to_week : `${meta.from_week} 至 ${meta.to_week}`)
+          : '—';
+        metaEl.innerHTML = `統計範圍：<strong>${esc(rangeTxt)}</strong>（涵蓋 ${fmtInt(meta.week_count || 0)} 個週次，全系統共 ${fmtInt(meta.total_batches || 0)} 批）｜口徑：${meta.source === 'manual' ? '只計店舖親手回覆' : '全部已回覆（含自動套用）'}｜符合紀錄 <strong>${fmtInt(total)}</strong> 筆`;
+      } else {
+        metaEl.textContent = '目前篩選條件下沒有已回覆紀錄。';
+      }
+    }
+
+    const kpiEl = $('zrh_kpi');
+    if (kpiEl) {
+      kpiEl.innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">累計已回覆筆數</div>
+          <div class="kpi-value">${fmtInt(total)}</div>
+          <div class="kpi-sub">${meta.source === 'manual' ? '已排除自動套用紀錄' : `其中 ${fmtInt(kpi.auto_filled_count || 0)} 筆為自動套用重複回覆`}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">涉及不同 SKU 數</div>
+          <div class="kpi-value">${fmtInt(kpi.unique_skus || 0)}</div>
+          <div class="kpi-sub">其中 ${fmtInt(kpi.frequent_skus || 0)} 款累計回覆 ≥ 3 次</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">最常見回覆原因</div>
+          <div class="kpi-value" style="font-size:18px;padding-top:4px">${total ? esc(zrhShortLabel(kpi.top_reason_label)) : '—'}</div>
+          <div class="kpi-sub">${total ? `${fmtInt(kpi.top_reason_count || 0)} 筆（佔 ${((kpi.top_reason_pct || 0) * 100).toFixed(1)}%）` : '—'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">含「補充說明」回覆</div>
+          <div class="kpi-value">${fmtInt(kpi.note_count || 0)}</div>
+          <div class="kpi-sub">${total ? `佔總回覆 ${((kpi.note_pct || 0) * 100).toFixed(1)}% · 可直接檢視店舖文字` : '—'}</div>
+        </div>`;
+    }
+
+    const barEl = $('zrh_stack_bar');
+    if (barEl) {
+      barEl.innerHTML = total > 0
+        ? dist.filter((r) => r.count > 0).map((r, idx) => {
+            const pct = (r.pct * 100).toFixed(2);
+            const col = zrhColor(r.code, idx);
+            return `<div class="zrh-stack-seg" style="width:${pct}%;background:${col}" title="${esc(r.label)}：${r.count} 筆 (${(r.pct * 100).toFixed(1)}%)" data-zrh-pick-reason="${esc(r.code)}"></div>`;
+          }).join('')
+        : '';
+    }
+
+    const legendEl = $('zrh_legend');
+    if (legendEl) {
+      legendEl.innerHTML = dist.map((r, idx) => {
+        const col = zrhColor(r.code, idx);
+        const active = state.zsReplyReason === r.code ? 'is-active' : '';
+        return `<button type="button" class="zrh-legend-pill ${active}" data-zrh-pick-reason="${esc(r.code)}">
+          <span class="zrh-dot" style="background:${col}"></span>
+          <span>${esc(r.label)}</span>
+          <span class="zrh-legend-cnt">${fmtInt(r.count)}</span>
+          <span class="zrh-legend-pct">${(r.pct * 100).toFixed(1)}%</span>
+        </button>`;
+      }).join('');
+    }
+
+    document.querySelectorAll('[data-zrh-pick-reason]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const code = el.dataset.zrhPickReason || '';
+        state.zsReplyReason = state.zsReplyReason === code ? '' : code;
+        if ($('zrh_reason')) $('zrh_reason').value = state.zsReplyReason;
+        state.zsReplyExpandedSku = null;
+        state.zsReplyDetailCache.clear();
+        void loadExecZsReplies();
+      });
+    });
+
+    const sortWrap = $('zrh_sort_wrap');
+    if (sortWrap) sortWrap.style.display = state.zsReplyView === 'sku' ? 'flex' : 'none';
+
+    const content = $('zrh_content');
+    if (!content) return;
+    if (!total) {
+      content.innerHTML = '<div class="zrh-empty">找不到符合條件的店舖回覆，請放寬篩選或按「重設」。</div>';
+      return;
+    }
+
+    if (state.zsReplyView === 'sku') renderZrhBySku(content, d.skus || [], Number(d.total_sku_count || 0));
+    else if (state.zsReplyView === 'reason') renderZrhByReason(content, d.by_reason || []);
+    else renderZrhByStore(content, d.by_store || []);
+  }
+
+  function renderZrhBySku(container, skus, totalSkuCount) {
+    if (!skus.length) {
+      container.innerHTML = '<div class="zrh-empty">暫無 SKU 回覆紀錄。</div>';
+      return;
+    }
+    const rowsHtml = skus.map((g, i) => {
+      const topCol = zrhColor(g.top_reason_code, 0);
+      const topPct = Math.round((g.top_reason_pct || 0) * 100);
+      const consensus = g.consensus_flag
+        ? '<span class="zrh-consensus-pill">多店同因 · 疑 SKU 問題</span>'
+        : '';
+      const miniSegs = (g.reasons || []).map((r, idx) =>
+        `<div style="width:${(r.pct * 100).toFixed(1)}%;background:${zrhColor(r.code, idx)}" title="${esc(r.label)}：${r.count} 筆 (${Math.round(r.pct * 100)}%)"></div>`
+      ).join('');
+      const miniTags = (g.reasons || []).slice(0, 3).map((r, idx) =>
+        `<span class="zrh-mini-tag"><span class="zrh-dot" style="background:${zrhColor(r.code, idx)}"></span>${esc(zrhShortLabel(r.label))} <b>${r.count}</b></span>`
+      ).join('');
+      const noteHtml = g.note_count > 0
+        ? `<div class="zrh-note-snippet">「${esc(g.sample_note)}」</div><span class="zrh-note-count">共 ${fmtInt(g.note_count)} 則補充說明</span>`
+        : '<span class="muted">—</span>';
+      const isOpen = state.zsReplyExpandedSku === g.sku;
+
+      let html = `
+        <tr class="zrh-main-row ${isOpen ? 'is-open' : ''}" data-zrh-sku="${esc(g.sku)}">
+          <td class="num fw-700">${i + 1}</td>
+          <td>
+            <span class="zrh-sku-code">${esc(g.sku)}</span>${g.brand ? `<span class="zrh-sku-brand">${esc(g.brand)}</span>` : ''}
+            <span class="zrh-sku-desc">${esc(g.desc || '—')}</span>
+            <span class="zrh-sku-meta">${g.buyer ? `Buyer：${esc(g.buyer)}` : ''}${g.buyer && g.mch1 ? ' · ' : ''}${esc(g.mch1 || '')}</span>
+          </td>
+          <td>
+            <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
+            <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間舖 · 跨 ${fmtInt(g.week_count)} 週</div>
+          </td>
+          <td>
+            <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
+            <span class="zrh-reason-share">${fmtInt(g.top_reason_count)} / ${fmtInt(g.reply_count)} 筆（${topPct}%）</span>
+            ${consensus}
+          </td>
+          <td>
+            <div class="zrh-mini-bar">${miniSegs}</div>
+            <div class="zrh-mini-tags">${miniTags}</div>
+          </td>
+          <td>${noteHtml}</td>
+          <td class="text-right">
+            <button type="button" class="btn btn-sm ${isOpen ? 'btn-primary' : ''}" data-zrh-toggle="${esc(g.sku)}">${isOpen ? '收合 ▲' : '明細 ▼'}</button>
+          </td>
+        </tr>`;
+
+      if (isOpen) {
+        const cached = state.zsReplyDetailCache.get(g.sku);
+        html += `<tr class="zrh-detail-row"><td colspan="7">${renderZrhDetailInner(g, cached)}</td></tr>`;
+      }
+      return html;
+    }).join('');
+
+    const capNote = totalSkuCount > skus.length
+      ? `<div class="muted" style="font-size:12px;margin-top:8px;">顯示前 ${fmtInt(skus.length)} 款（符合條件共 ${fmtInt(totalSkuCount)} 款 SKU，可收窄篩選或匯出 Excel 檢視全部）。</div>`
+      : '';
+
+    container.innerHTML = `
+      <div class="tbl-wrap">
+        <table class="zrh-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>SKU / 貨品資訊</th>
+              <th>出現熱度<small>回覆次數 · 店數 · 週數</small></th>
+              <th>最主要原因<small>佔該 SKU 比例</small></th>
+              <th>全歷史原因分佈</th>
+              <th>代表性補充說明</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      ${capNote}`;
+
+    container.querySelectorAll('[data-zrh-sku]').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const sku = tr.dataset.zrhSku || '';
+        if (!sku) return;
+        if (state.zsReplyExpandedSku === sku) {
+          state.zsReplyExpandedSku = null;
+          renderExecZsReplies();
+          return;
+        }
+        state.zsReplyExpandedSku = sku;
+        renderExecZsReplies();
+        if (!state.zsReplyDetailCache.has(sku)) {
+          void loadZrhSkuDetail(sku);
+        }
+      });
+    });
+  }
+
+  function renderZrhDetailInner(skuRow, cached) {
+    if (!cached) {
+      return '<div class="zrh-detail-panel muted">載入歷次店舖回覆明細中…</div>';
+    }
+    if (cached.error) {
+      return `<div class="zrh-detail-panel" style="color:var(--danger)">${esc(cached.error)}</div>`;
+    }
+    const items = cached.items || [];
+    const trs = items.map((it) => {
+      const col = zrhColor(it.reason_code, 0);
+      const srcTag = it.source === 'auto'
+        ? `<span class="zrh-src-tag zrh-src-auto" title="${it.auto_filled_from_week ? `套用自 ${esc(it.auto_filled_from_week)}` : ''}">自動套用</span>`
+        : it.source === 'admin'
+          ? '<span class="zrh-src-tag zrh-src-admin">管理員/OM代填</span>'
+          : '<span class="zrh-src-tag zrh-src-manual">店舖親手</span>';
+      return `<tr>
+        <td style="white-space:nowrap"><strong>${esc(it.week_label)}</strong></td>
+        <td style="white-space:nowrap"><span class="zrh-sku-code">${esc(it.site_code)}</span> ${esc(it.shop_name)}</td>
+        <td style="white-space:nowrap">${esc(it.om || '—')}</td>
+        <td class="text-right num">${esc(it.stock_qty || '—')}</td>
+        <td style="white-space:nowrap"><span class="zrh-dot" style="background:${col};margin-right:5px"></span>${esc(it.reason_label)}</td>
+        <td style="white-space:normal;max-width:340px">${it.reason_note ? esc(it.reason_note) : '<span class="muted">—</span>'}</td>
+        <td>${srcTag}</td>
+      </tr>`;
+    }).join('');
+
+    return `
+      <div class="zrh-detail-panel">
+        <div class="zrh-detail-head">
+          <span class="zrh-detail-title">${esc(skuRow.sku)} · ${esc(skuRow.brand)} ${esc(skuRow.desc)} — 歷次店舖回覆紀錄（共 ${fmtInt(items.length)} 筆）</span>
+          <div class="zrh-detail-chips">
+            <span class="zrh-chip">涉及 ${fmtInt(cached.store_count || 0)} 間店舖</span>
+            <span class="zrh-chip">跨越 ${fmtInt(cached.week_count || 0)} 個週次</span>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>週次</th><th>店舖</th><th>OM</th><th class="text-right">當時庫存</th><th>回覆原因</th><th>店舖補充說明</th><th>來源</th>
+              </tr>
+            </thead>
+            <tbody>${trs}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  async function loadZrhSkuDetail(sku) {
+    try {
+      const qs = buildZrhQueryString(false);
+      const data = await apiFetch(`/api/portal/exec/zero-sales/replies/${encodeURIComponent(sku)}${qs ? `?${qs}` : ''}`);
+      state.zsReplyDetailCache.set(sku, data);
+    } catch (err) {
+      state.zsReplyDetailCache.set(sku, { error: err?.message || '載入明細失敗' });
+    }
+    if (state.zsReplyExpandedSku === sku) {
+      renderExecZsReplies();
+    }
+  }
+
+  function renderZrhByReason(container, list) {
+    const cards = list
+      .filter((r) => !state.zsReplyReason || r.code === state.zsReplyReason)
+      .map((r, idx) => {
+        const col = zrhColor(r.code, idx);
+        const topSkusHtml = (r.top_skus || []).length
+          ? `<ul class="zrh-reason-top-list">${r.top_skus.map((s) => `
+              <li>
+                <span><span class="zrh-sku-code">${esc(s.sku)}</span> <span class="muted">${esc(s.brand)}</span></span>
+                <span style="white-space:nowrap"><strong>${fmtInt(s.count)} 次</strong> <span class="muted">(${fmtInt(s.store_count)} 店)</span></span>
+              </li>`).join('')}</ul>`
+          : '<div class="muted" style="font-size:12px">此原因暫無紀錄</div>';
+        const notesHtml = (r.recent_notes || []).length
+          ? `<div class="zrh-reason-notes-box">
+               <b>最新補充說明</b>
+               ${r.recent_notes.map((n) => `<div>• <strong>${esc(n.site_code)}</strong>（${esc(n.week_label)} · ${esc(n.sku)}）：${esc(n.note)}</div>`).join('')}
+             </div>`
+          : '';
+        return `
+          <div class="zrh-reason-card" style="border-top-color:${col}">
+            <div class="zrh-reason-card-head">
+              <span class="zrh-reason-card-title">${esc(r.label)}</span>
+              <span class="zrh-reason-card-stat">${fmtInt(r.count)} <small style="font-size:12px;font-weight:500;color:var(--muted)">(${(r.pct * 100).toFixed(1)}%)</small></span>
+            </div>
+            <div class="zrh-reason-card-sub">涉及 ${fmtInt(r.sku_count)} 款 SKU · ${fmtInt(r.store_count)} 間店舖</div>
+            ${topSkusHtml}
+            ${notesHtml}
+          </div>`;
+      }).join('');
+    container.innerHTML = `<div class="zrh-reason-grid">${cards}</div>`;
+  }
+
+  function renderZrhByStore(container, list) {
+    if (!list.length) {
+      container.innerHTML = '<div class="zrh-empty">暫無店舖回覆紀錄。</div>';
+      return;
+    }
+    const trs = list.map((g, i) => {
+      const topCol = zrhColor(g.top_reason_code, 0);
+      const miniSegs = (g.reasons || []).map((r, idx) =>
+        `<div style="width:${(r.pct * 100).toFixed(1)}%;background:${zrhColor(r.code, idx)}" title="${esc(r.label)}：${r.count} 筆"></div>`
+      ).join('');
+      return `<tr>
+        <td class="num fw-700">${i + 1}</td>
+        <td><span class="zrh-sku-code">${esc(g.site_code)}</span></td>
+        <td>${esc(g.shop_name)}</td>
+        <td>${esc(g.om)}</td>
+        <td class="text-right num fw-700">${fmtInt(g.reply_count)}</td>
+        <td class="text-right num">${fmtInt(g.sku_count)}</td>
+        <td><span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span> <span class="muted" style="font-size:11.5px">${Math.round((g.top_reason_pct || 0) * 100)}%</span></td>
+        <td><div class="zrh-mini-bar" style="margin:0">${miniSegs}</div></td>
+        <td class="text-right num">${fmtInt(g.note_count)}</td>
+        <td class="text-right num muted">${fmtInt(g.auto_count)}</td>
+      </tr>`;
+    }).join('');
+    container.innerHTML = `
+      <div class="tbl-wrap">
+        <table class="zrh-table">
+          <thead>
+            <tr>
+              <th>#</th><th>Site</th><th>店舖</th><th>OM</th>
+              <th class="text-right">累計回覆</th>
+              <th class="text-right">涉及 SKU</th>
+              <th>最常選用原因</th>
+              <th>原因分佈</th>
+              <th class="text-right">有填補充</th>
+              <th class="text-right">自動套用</th>
+            </tr>
+          </thead>
+          <tbody>${trs}</tbody>
+        </table>
+      </div>`;
   }
 
   async function init() {

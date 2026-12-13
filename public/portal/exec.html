@@ -71,6 +71,7 @@
           <button type="button" class="nav-tab" data-tab="problems">🚨 問題診斷與採購警示 <span class="tab-count" id="tab_prob_count">—</span></button>
           <button type="button" class="nav-tab" data-tab="drilldown">🔎 Brand 與 SKU 明細 <span class="tab-count" id="tab_sku_count">—</span></button>
           <button type="button" class="nav-tab" data-tab="stock">🏪 店舖存貨與呆貨</button>
+          <button type="button" class="nav-tab" data-tab="zs-replies">💬 零銷售店舖回覆</button>
           <button type="button" class="nav-tab" data-tab="methodology">📘 口徑與規則說明</button>
         </nav>
       </div>
@@ -1133,6 +1134,96 @@
                     <tr><td colspan="9" class="muted text-center">載入中…</td></tr>
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: 90-DAY ZERO SALES STORE REPLIES (HISTORICAL) -->
+        <section class="tab-panel" id="panel-zs-replies">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>90 日零銷售 — 店舖回覆原因集中統計（全歷史）</h2>
+                <div class="card-sub">跨週期彙總所有店舖已回覆的零銷售原因與補充說明，重點聚焦經常出現的 SKU，方便 Buyer 與管理層共同檢視</div>
+              </div>
+              <div class="chart-ctrl-row">
+                <button type="button" id="zrh_btn_refresh" class="btn btn-sm">↻ 重新整理</button>
+                <button type="button" id="zrh_btn_export" class="btn btn-sm btn-primary">⬇ 匯出 Excel</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="zrh-toolbar">
+                <div class="zrh-field">
+                  <label for="zrh_range">時間範圍</label>
+                  <select id="zrh_range" class="inline-input">
+                    <option value="all" selected>全部歷史</option>
+                    <option value="12w">最近 12 週</option>
+                    <option value="8w">最近 8 週</option>
+                    <option value="4w">最近 4 週</option>
+                  </select>
+                </div>
+                <div class="zrh-field">
+                  <label for="zrh_source">回覆口徑</label>
+                  <select id="zrh_source" class="inline-input">
+                    <option value="all" selected>全部已回覆（含自動套用）</option>
+                    <option value="manual">只計店舖親手回覆</option>
+                  </select>
+                </div>
+                <div class="zrh-field">
+                  <label for="zrh_buyer">Buyer</label>
+                  <select id="zrh_buyer" class="inline-input">
+                    <option value="">全部 Buyer</option>
+                  </select>
+                </div>
+                <div class="zrh-field">
+                  <label for="zrh_reason">回覆原因</label>
+                  <select id="zrh_reason" class="inline-input">
+                    <option value="">全部原因</option>
+                  </select>
+                </div>
+                <div class="zrh-field zrh-field-grow">
+                  <label for="zrh_q">搜尋 SKU / 品牌 / 描述 / 店舖 / 補充</label>
+                  <input type="text" id="zrh_q" class="inline-input" placeholder="例如 SKU、品牌、Site Code、補充關鍵字" />
+                </div>
+                <div class="zrh-field zrh-field-action">
+                  <button type="button" id="zrh_btn_reset" class="btn btn-sm">重設</button>
+                </div>
+              </div>
+
+              <div id="zrh_meta" class="zrh-meta muted">載入中…</div>
+              <div id="zrh_error" class="zrh-error hidden"></div>
+
+              <div class="kpi-grid zrh-kpi-grid" id="zrh_kpi"></div>
+
+              <div class="zrh-dist-box">
+                <div class="zrh-dist-head">
+                  <span class="zrh-dist-title">累計回覆原因分佈</span>
+                  <span class="zrh-dist-sub">點擊任何原因標籤可即時篩選下方清單</span>
+                </div>
+                <div class="zrh-stack-bar" id="zrh_stack_bar"></div>
+                <div class="zrh-legend" id="zrh_legend"></div>
+              </div>
+
+              <div class="zrh-view-bar">
+                <div class="seg-group" id="zrh_view_btns">
+                  <button type="button" class="seg-btn active" data-view="sku">經常出現 SKU</button>
+                  <button type="button" class="seg-btn" data-view="reason">按原因彙總</button>
+                  <button type="button" class="seg-btn" data-view="store">按店舖檢視</button>
+                </div>
+                <div class="zrh-sort-group" id="zrh_sort_wrap">
+                  <label for="zrh_sort">排序：</label>
+                  <select id="zrh_sort" class="inline-input">
+                    <option value="count" selected>累計回覆次數（多→少）</option>
+                    <option value="stores">涉及店舖數（多→少）</option>
+                    <option value="weeks">跨越週數（多→少）</option>
+                    <option value="notes">有補充說明次數（多→少）</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="zrh_content">
+                <div class="zrh-empty">載入店舖回覆統計中…</div>
               </div>
             </div>
           </div>

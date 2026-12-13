@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../db/pool.js';
 import { toHKDateString, toHKString } from '../lib/time.js';
 import type { PoolClient } from 'pg';
+import ExcelJS from 'exceljs';
 import type { ZeroSalesSkuSummaryRow } from '../lib/zeroSalesSkuSummary.js';
 import { getEffectiveOmBySite } from './effectiveOm.js';
 
@@ -2486,4 +2487,792 @@ export async function listZeroSalesBuyerFollowup(
       store_list: repeatSites.join(', '),
     };
   });
+}
+
+/* ==================== S27 管理層：全歷史店舖回覆原因集中統計 ==================== */
+
+export type ZeroSalesReplyHistoryRange = 'all' | '12w' | '8w' | '4w';
+export type ZeroSalesReplyHistorySource = 'all' | 'manual';
+export type ZeroSalesReplyHistorySort = 'count' | 'stores' | 'weeks' | 'notes';
+export type ZeroSalesReplyOrigin = 'manual' | 'auto' | 'admin';
+
+export interface ZeroSalesReplyHistoryFilter {
+  range?: ZeroSalesReplyHistoryRange;
+  source?: ZeroSalesReplyHistorySource;
+  buyer?: string;
+  reason?: string;
+  q?: string;
+  sort?: ZeroSalesReplyHistorySort;
+  limit?: number;
+}
+
+export interface ZeroSalesReasonStatItem {
+  code: string;
+  label: string;
+  count: number;
+  pct: number;
+}
+
+export interface ZeroSalesReplyHistorySkuRow {
+  sku: string;
+  brand: string;
+  desc: string;
+  buyer: string;
+  mch1: string;
+  reply_count: number;
+  store_count: number;
+  week_count: number;
+  note_count: number;
+  auto_count: number;
+  top_reason_code: string;
+  top_reason_label: string;
+  top_reason_count: number;
+  top_reason_pct: number;
+  consensus_flag: boolean;
+  reasons: ZeroSalesReasonStatItem[];
+  sample_note: string;
+  latest_week: string;
+}
+
+export interface ZeroSalesReplyHistoryByReasonRow {
+  code: string;
+  label: string;
+  count: number;
+  pct: number;
+  sku_count: number;
+  store_count: number;
+  top_skus: Array<{ sku: string; brand: string; desc: string; count: number; store_count: number }>;
+  recent_notes: Array<{ site_code: string; shop_name: string; week_label: string; sku: string; note: string }>;
+}
+
+export interface ZeroSalesReplyHistoryByStoreRow {
+  site_code: string;
+  shop_name: string;
+  om: string;
+  reply_count: number;
+  sku_count: number;
+  top_reason_code: string;
+  top_reason_label: string;
+  top_reason_count: number;
+  top_reason_pct: number;
+  reasons: ZeroSalesReasonStatItem[];
+  note_count: number;
+  auto_count: number;
+}
+
+export interface ZeroSalesReplyHistoryReport {
+  meta: {
+    from_week: string;
+    to_week: string;
+    week_count: number;
+    total_batches: number;
+    total_replies: number;
+    range: ZeroSalesReplyHistoryRange;
+    source: ZeroSalesReplyHistorySource;
+  };
+  kpi: {
+    total_replies: number;
+    auto_filled_count: number;
+    manual_count: number;
+    unique_skus: number;
+    frequent_skus: number;
+    top_reason_code: string;
+    top_reason_label: string;
+    top_reason_count: number;
+    top_reason_pct: number;
+    note_count: number;
+    note_pct: number;
+  };
+  reason_options: Array<{ code: string; label: string }>;
+  buyer_options: string[];
+  reason_distribution: ZeroSalesReasonStatItem[];
+  skus: ZeroSalesReplyHistorySkuRow[];
+  total_sku_count: number;
+  by_reason: ZeroSalesReplyHistoryByReasonRow[];
+  by_store: ZeroSalesReplyHistoryByStoreRow[];
+}
+
+export interface ZeroSalesSkuReplyDetailItem {
+  week_label: string;
+  batch_date: string;
+  site_code: string;
+  shop_name: string;
+  om: string;
+  stock_qty: string;
+  reason_code: string;
+  reason_label: string;
+  reason_note: string;
+  source: ZeroSalesReplyOrigin;
+  replied_at: string;
+  auto_filled_from_week: string;
+}
+
+export interface ZeroSalesSkuReplyDetail {
+  sku: string;
+  brand: string;
+  desc: string;
+  buyer: string;
+  mch1: string;
+  total_count: number;
+  store_count: number;
+  week_count: number;
+  items: ZeroSalesSkuReplyDetailItem[];
+}
+
+interface RawReplyHistoryRow {
+  batch_id: string;
+  week_label: string;
+  batch_created_at: Date | string;
+  site_code: string;
+  sku: string;
+  brand: string;
+  desc: string;
+  buyer: string;
+  mch1: string;
+  stock_qty: string;
+  payload_shop: string;
+  payload_om: string;
+  reason_code: string;
+  reason_label: string;
+  reason_note: string;
+  source: ZeroSalesReplyOrigin;
+  replied_at: string;
+  auto_filled_from_week: string;
+}
+
+function classifyReplySource(
+  autoFilledAt: unknown,
+  repliedByUserId: unknown,
+  repliedBy: string | null | undefined,
+): ZeroSalesReplyOrigin {
+  if (autoFilledAt) return 'auto';
+  const rb = (repliedBy ?? '').trim();
+  if (!repliedByUserId && (rb.startsWith('管理員') || rb.startsWith('OM'))) return 'admin';
+  return 'manual';
+}
+
+function sanitizeExcelFormulaCell(v: string): string {
+  if (!v) return '';
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+}
+
+async function loadRawReplyHistory(filter: {
+  range?: ZeroSalesReplyHistoryRange;
+  sku?: string;
+}): Promise<{
+  totalBatches: number;
+  selectedBatchIds: string[];
+  rows: RawReplyHistoryRow[];
+  reasonOrder: Array<{ code: string; label: string }>;
+  storeNameBySite: Map<string, string>;
+  omBySite: Map<string, string>;
+}> {
+  const range: ZeroSalesReplyHistoryRange = filter.range ?? 'all';
+  const [batchesRes, reasonsList, storesRes, omInfoMap] = await Promise.all([
+    query<{ id: string; week_label: string; created_at: Date | string }>(
+      `SELECT id, week_label, created_at
+         FROM zero_sales_batches
+        ORDER BY created_at DESC`,
+    ),
+    listReasons(false),
+    query<{ site_code: string; shop: string }>(
+      `SELECT site_code, shop FROM stores`,
+    ),
+    getEffectiveOmBySite(),
+  ]);
+
+  const omBySite = new Map<string, string>();
+  for (const [k, info] of omInfoMap.entries()) {
+    if (info.om) omBySite.set(k.toUpperCase(), info.om);
+  }
+
+  const allBatches = batchesRes.rows;
+  const maxBatches = range === '4w' ? 4 : range === '8w' ? 8 : range === '12w' ? 12 : allBatches.length;
+  const selectedBatches = allBatches.slice(0, maxBatches);
+  const selectedBatchIds = selectedBatches.map((b) => b.id);
+
+  const storeNameBySite = new Map<string, string>();
+  for (const s of storesRes.rows) {
+    storeNameBySite.set(s.site_code.toUpperCase(), s.shop);
+  }
+
+  const reasonOrder = reasonsList.map((r) => ({ code: r.code, label: r.label }));
+  const reasonLabelByCode = new Map<string, string>(reasonOrder.map((r) => [r.code, r.label]));
+
+  if (!selectedBatchIds.length) {
+    return { totalBatches: 0, selectedBatchIds: [], rows: [], reasonOrder, storeNameBySite, omBySite };
+  }
+
+  const params: unknown[] = [selectedBatchIds];
+  let skuClause = '';
+  if (filter.sku) {
+    params.push(filter.sku);
+    skuClause = `AND i.sku = $${params.length}`;
+  }
+
+  const r = await query<{
+    batch_id: string;
+    week_label: string;
+    batch_created_at: Date | string;
+    site_code: string;
+    sku: string;
+    brand: string | null;
+    sku_desc: string | null;
+    buyer: string | null;
+    mch1: string | null;
+    stock_qty: string | null;
+    payload_shop: string | null;
+    payload_om: string | null;
+    reason_code: string | null;
+    reason_label: string | null;
+    reason_note: string | null;
+    auto_filled_at: Date | string | null;
+    auto_filled_from_week: string | null;
+    replied_by: string | null;
+    replied_by_user_id: string | null;
+    replied_at: Date | string | null;
+  }>(
+    `SELECT i.batch_id,
+            b.week_label,
+            b.created_at AS batch_created_at,
+            i.site_code,
+            i.sku,
+            COALESCE(i.payload->>'Brand', '') AS brand,
+            COALESCE(i.payload->>'SKU Desc', '') AS sku_desc,
+            COALESCE(i.payload->>'Buyer', '') AS buyer,
+            COALESCE(i.payload->>'Adj. MCH1', '') AS mch1,
+            COALESCE(i.payload->>'Shop Stock Qty (CM)', '') AS stock_qty,
+            COALESCE(i.payload->>'Shop Name', '') AS payload_shop,
+            COALESCE(i.payload->>'OM', '') AS payload_om,
+            COALESCE(i.reason_code, '') AS reason_code,
+            COALESCE(i.reason_label, '') AS reason_label,
+            COALESCE(i.reason_note, '') AS reason_note,
+            i.auto_filled_at,
+            COALESCE(i.auto_filled_from_week, '') AS auto_filled_from_week,
+            i.replied_by,
+            i.replied_by_user_id,
+            i.replied_at
+       FROM zero_sales_items i
+       JOIN zero_sales_batches b ON b.id = i.batch_id
+      WHERE i.status = 'replied'
+        AND i.batch_id = ANY($1::uuid[])
+        ${skuClause}
+      ORDER BY b.created_at DESC, i.replied_at DESC NULLS LAST, i.site_code ASC, i.sku ASC`,
+    params,
+  );
+
+  const rows: RawReplyHistoryRow[] = r.rows.map((row) => {
+    const code = (row.reason_code || '').trim() || 'uncategorized';
+    const label = (row.reason_label || '').trim() || reasonLabelByCode.get(code) || '（未分類）';
+    return {
+      batch_id: row.batch_id,
+      week_label: row.week_label,
+      batch_created_at: row.batch_created_at,
+      site_code: row.site_code,
+      sku: row.sku,
+      brand: (row.brand || '').trim(),
+      desc: (row.sku_desc || '').trim(),
+      buyer: (row.buyer || '').trim(),
+      mch1: (row.mch1 || '').trim(),
+      stock_qty: (row.stock_qty || '').trim(),
+      payload_shop: (row.payload_shop || '').trim(),
+      payload_om: (row.payload_om || '').trim(),
+      reason_code: code,
+      reason_label: label,
+      reason_note: (row.reason_note || '').trim(),
+      source: classifyReplySource(row.auto_filled_at, row.replied_by_user_id, row.replied_by),
+      replied_at: row.replied_at ? toHKString(row.replied_at) : '',
+      auto_filled_from_week: (row.auto_filled_from_week || '').trim(),
+    };
+  });
+
+  return {
+    totalBatches: allBatches.length,
+    selectedBatchIds,
+    rows,
+    reasonOrder,
+    storeNameBySite,
+    omBySite,
+  };
+}
+
+function applyHistoryFilters(
+  rows: RawReplyHistoryRow[],
+  filter: { source?: ZeroSalesReplyHistorySource; buyer?: string; reason?: string; q?: string },
+  storeNameBySite: Map<string, string>,
+  omBySite: Map<string, string>,
+): RawReplyHistoryRow[] {
+  const source: ZeroSalesReplyHistorySource = filter.source === 'manual' ? 'manual' : 'all';
+  const buyer = (filter.buyer ?? '').trim();
+  const reason = (filter.reason ?? '').trim();
+  const q = (filter.q ?? '').trim().toLowerCase();
+
+  return rows.filter((row) => {
+    if (source === 'manual' && row.source === 'auto') return false;
+    if (buyer && row.buyer !== buyer) return false;
+    if (reason && row.reason_code !== reason) return false;
+    if (q) {
+      const shopName = storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop;
+      const om = omBySite.get(row.site_code.toUpperCase()) || row.payload_om;
+      const hay = `${row.sku} ${row.brand} ${row.desc} ${row.site_code} ${shopName} ${om} ${row.reason_note} ${row.buyer} ${row.mch1}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export async function getZeroSalesReplyHistory(
+  filter: ZeroSalesReplyHistoryFilter = {},
+): Promise<ZeroSalesReplyHistoryReport> {
+  const range: ZeroSalesReplyHistoryRange =
+    filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
+  const source: ZeroSalesReplyHistorySource = filter.source === 'manual' ? 'manual' : 'all';
+  const sort: ZeroSalesReplyHistorySort =
+    filter.sort === 'stores' || filter.sort === 'weeks' || filter.sort === 'notes' ? filter.sort : 'count';
+  const limit = Math.min(500, Math.max(10, Math.floor(filter.limit ?? 200) || 200));
+
+  const { totalBatches, rows: rawRows, reasonOrder, storeNameBySite, omBySite } = await loadRawReplyHistory({ range });
+
+  // 下拉選單以目前時間範圍內的資料為準（不受已選 buyer / reason 收窄）
+  const buyerSet = new Set<string>();
+  const seenReasons = new Map<string, string>();
+  for (const r of reasonOrder) seenReasons.set(r.code, r.label);
+  for (const row of rawRows) {
+    if (row.buyer) buyerSet.add(row.buyer);
+    if (!seenReasons.has(row.reason_code)) seenReasons.set(row.reason_code, row.reason_label);
+  }
+  const buyerOptions = [...buyerSet].sort((a, b) => a.localeCompare(b));
+  const reasonOptions = [...seenReasons.entries()].map(([code, label]) => ({ code, label }));
+
+  const filtered = applyHistoryFilters(rawRows, { source, buyer: filter.buyer, reason: filter.reason, q: filter.q }, storeNameBySite, omBySite);
+  const totalReplies = filtered.length;
+
+  // 時間範圍（filtered 已按 batch_created_at DESC 排好）
+  const weekSet = new Set<string>();
+  for (const row of filtered) weekSet.add(row.week_label);
+  const toWeek = filtered[0]?.week_label ?? '';
+  const fromWeek = filtered[filtered.length - 1]?.week_label ?? '';
+
+  let autoCount = 0;
+  let noteCount = 0;
+  const reasonTotals = new Map<string, { code: string; label: string; count: number }>();
+  for (const r of reasonOptions) reasonTotals.set(r.code, { code: r.code, label: r.label, count: 0 });
+
+  interface SkuAcc {
+    sku: string;
+    brand: string;
+    desc: string;
+    buyer: string;
+    mch1: string;
+    reply_count: number;
+    stores: Set<string>;
+    weeks: Set<string>;
+    note_count: number;
+    auto_count: number;
+    reasons: Map<string, { code: string; label: string; count: number }>;
+    sample_note: string;
+    latest_week: string;
+  }
+  const skuMap = new Map<string, SkuAcc>();
+
+  interface ReasonAcc {
+    code: string;
+    label: string;
+    count: number;
+    skus: Map<string, { sku: string; brand: string; desc: string; count: number; stores: Set<string> }>;
+    stores: Set<string>;
+    recent_notes: Array<{ site_code: string; shop_name: string; week_label: string; sku: string; note: string }>;
+  }
+  const byReasonMap = new Map<string, ReasonAcc>();
+  for (const r of reasonOptions) {
+    byReasonMap.set(r.code, { code: r.code, label: r.label, count: 0, skus: new Map(), stores: new Set(), recent_notes: [] });
+  }
+
+  interface StoreAcc {
+    site_code: string;
+    shop_name: string;
+    om: string;
+    reply_count: number;
+    skus: Set<string>;
+    reasons: Map<string, { code: string; label: string; count: number }>;
+    note_count: number;
+    auto_count: number;
+  }
+  const storeMap = new Map<string, StoreAcc>();
+
+  for (const row of filtered) {
+    if (row.source === 'auto') autoCount++;
+    if (row.reason_note) noteCount++;
+
+    const shopName = storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop || row.site_code;
+    const om = omBySite.get(row.site_code.toUpperCase()) || row.payload_om || '—';
+
+    // 總原因計數
+    const rt = reasonTotals.get(row.reason_code) ?? { code: row.reason_code, label: row.reason_label, count: 0 };
+    rt.count++;
+    reasonTotals.set(row.reason_code, rt);
+
+    // 按 SKU
+    let skuAcc = skuMap.get(row.sku);
+    if (!skuAcc) {
+      skuAcc = {
+        sku: row.sku,
+        brand: row.brand,
+        desc: row.desc,
+        buyer: row.buyer,
+        mch1: row.mch1,
+        reply_count: 0,
+        stores: new Set(),
+        weeks: new Set(),
+        note_count: 0,
+        auto_count: 0,
+        reasons: new Map(),
+        sample_note: '',
+        latest_week: row.week_label,
+      };
+      skuMap.set(row.sku, skuAcc);
+    }
+    skuAcc.reply_count++;
+    skuAcc.stores.add(row.site_code);
+    skuAcc.weeks.add(row.week_label);
+    if (row.source === 'auto') skuAcc.auto_count++;
+    if (row.reason_note) {
+      skuAcc.note_count++;
+      if (!skuAcc.sample_note) skuAcc.sample_note = row.reason_note;
+    }
+    const sr = skuAcc.reasons.get(row.reason_code) ?? { code: row.reason_code, label: row.reason_label, count: 0 };
+    sr.count++;
+    skuAcc.reasons.set(row.reason_code, sr);
+
+    // 按原因
+    let rAcc = byReasonMap.get(row.reason_code);
+    if (!rAcc) {
+      rAcc = { code: row.reason_code, label: row.reason_label, count: 0, skus: new Map(), stores: new Set(), recent_notes: [] };
+      byReasonMap.set(row.reason_code, rAcc);
+    }
+    rAcc.count++;
+    rAcc.stores.add(row.site_code);
+    let rSku = rAcc.skus.get(row.sku);
+    if (!rSku) {
+      rSku = { sku: row.sku, brand: row.brand, desc: row.desc, count: 0, stores: new Set() };
+      rAcc.skus.set(row.sku, rSku);
+    }
+    rSku.count++;
+    rSku.stores.add(row.site_code);
+    if (row.reason_note && rAcc.recent_notes.length < 3) {
+      rAcc.recent_notes.push({
+        site_code: row.site_code,
+        shop_name: shopName,
+        week_label: row.week_label,
+        sku: row.sku,
+        note: row.reason_note,
+      });
+    }
+
+    // 按店舖
+    let stAcc = storeMap.get(row.site_code);
+    if (!stAcc) {
+      stAcc = {
+        site_code: row.site_code,
+        shop_name: shopName,
+        om,
+        reply_count: 0,
+        skus: new Set(),
+        reasons: new Map(),
+        note_count: 0,
+        auto_count: 0,
+      };
+      storeMap.set(row.site_code, stAcc);
+    }
+    stAcc.reply_count++;
+    stAcc.skus.add(row.sku);
+    if (row.reason_note) stAcc.note_count++;
+    if (row.source === 'auto') stAcc.auto_count++;
+    const str = stAcc.reasons.get(row.reason_code) ?? { code: row.reason_code, label: row.reason_label, count: 0 };
+    str.count++;
+    stAcc.reasons.set(row.reason_code, str);
+  }
+
+  const reasonDistribution: ZeroSalesReasonStatItem[] = [...reasonTotals.values()].map((r) => ({
+    code: r.code,
+    label: r.label,
+    count: r.count,
+    pct: totalReplies > 0 ? r.count / totalReplies : 0,
+  }));
+
+  const topReasonDist = [...reasonDistribution].sort((a, b) => b.count - a.count)[0];
+  const frequentSkus = [...skuMap.values()].filter((s) => s.reply_count >= 3).length;
+
+  const allSkus: ZeroSalesReplyHistorySkuRow[] = [...skuMap.values()].map((s) => {
+    const reasonsSorted: ZeroSalesReasonStatItem[] = [...s.reasons.values()]
+      .sort((a, b) => b.count - a.count)
+      .map((x) => ({
+        code: x.code,
+        label: x.label,
+        count: x.count,
+        pct: s.reply_count > 0 ? x.count / s.reply_count : 0,
+      }));
+    const top = reasonsSorted[0] ?? { code: '', label: '—', count: 0, pct: 0 };
+    return {
+      sku: s.sku,
+      brand: s.brand,
+      desc: s.desc,
+      buyer: s.buyer,
+      mch1: s.mch1,
+      reply_count: s.reply_count,
+      store_count: s.stores.size,
+      week_count: s.weeks.size,
+      note_count: s.note_count,
+      auto_count: s.auto_count,
+      top_reason_code: top.code,
+      top_reason_label: top.label,
+      top_reason_count: top.count,
+      top_reason_pct: top.pct,
+      consensus_flag: s.stores.size >= 3 && top.pct >= 0.5,
+      reasons: reasonsSorted,
+      sample_note: s.sample_note,
+      latest_week: s.latest_week,
+    };
+  });
+
+  allSkus.sort((a, b) => {
+    if (sort === 'stores') return b.store_count - a.store_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+    if (sort === 'weeks') return b.week_count - a.week_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+    if (sort === 'notes') return b.note_count - a.note_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+    return b.reply_count - a.reply_count || b.store_count - a.store_count || a.sku.localeCompare(b.sku);
+  });
+
+  const byReason: ZeroSalesReplyHistoryByReasonRow[] = [...byReasonMap.values()].map((r) => ({
+    code: r.code,
+    label: r.label,
+    count: r.count,
+    pct: totalReplies > 0 ? r.count / totalReplies : 0,
+    sku_count: r.skus.size,
+    store_count: r.stores.size,
+    top_skus: [...r.skus.values()]
+      .sort((a, b) => b.count - a.count || b.stores.size - a.stores.size)
+      .slice(0, 5)
+      .map((x) => ({
+        sku: x.sku,
+        brand: x.brand,
+        desc: x.desc,
+        count: x.count,
+        store_count: x.stores.size,
+      })),
+    recent_notes: r.recent_notes,
+  }));
+
+  const byStore: ZeroSalesReplyHistoryByStoreRow[] = [...storeMap.values()]
+    .map((st) => {
+      const reasonsSorted: ZeroSalesReasonStatItem[] = [...st.reasons.values()]
+        .sort((a, b) => b.count - a.count)
+        .map((x) => ({
+          code: x.code,
+          label: x.label,
+          count: x.count,
+          pct: st.reply_count > 0 ? x.count / st.reply_count : 0,
+        }));
+      const top = reasonsSorted[0] ?? { code: '', label: '—', count: 0, pct: 0 };
+      return {
+        site_code: st.site_code,
+        shop_name: st.shop_name,
+        om: st.om,
+        reply_count: st.reply_count,
+        sku_count: st.skus.size,
+        top_reason_code: top.code,
+        top_reason_label: top.label,
+        top_reason_count: top.count,
+        top_reason_pct: top.pct,
+        reasons: reasonsSorted,
+        note_count: st.note_count,
+        auto_count: st.auto_count,
+      };
+    })
+    .sort((a, b) => b.reply_count - a.reply_count || a.site_code.localeCompare(b.site_code));
+
+  return {
+    meta: {
+      from_week: fromWeek,
+      to_week: toWeek,
+      week_count: weekSet.size,
+      total_batches: totalBatches,
+      total_replies: totalReplies,
+      range,
+      source,
+    },
+    kpi: {
+      total_replies: totalReplies,
+      auto_filled_count: autoCount,
+      manual_count: totalReplies - autoCount,
+      unique_skus: skuMap.size,
+      frequent_skus: frequentSkus,
+      top_reason_code: topReasonDist && topReasonDist.count > 0 ? topReasonDist.code : '',
+      top_reason_label: topReasonDist && topReasonDist.count > 0 ? topReasonDist.label : '—',
+      top_reason_count: topReasonDist ? topReasonDist.count : 0,
+      top_reason_pct: topReasonDist ? topReasonDist.pct : 0,
+      note_count: noteCount,
+      note_pct: totalReplies > 0 ? noteCount / totalReplies : 0,
+    },
+    reason_options: reasonOptions,
+    buyer_options: buyerOptions,
+    reason_distribution: reasonDistribution,
+    skus: allSkus.slice(0, limit),
+    total_sku_count: allSkus.length,
+    by_reason: byReason,
+    by_store: byStore,
+  };
+}
+
+export async function getZeroSalesSkuReplyDetail(
+  sku: string,
+  filter: Omit<ZeroSalesReplyHistoryFilter, 'sort' | 'limit'> = {},
+): Promise<ZeroSalesSkuReplyDetail | null> {
+  const cleanSku = sku.trim();
+  if (!cleanSku) return null;
+  const range: ZeroSalesReplyHistoryRange =
+    filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
+  const { rows: rawRows, storeNameBySite, omBySite } = await loadRawReplyHistory({ range, sku: cleanSku });
+  const filtered = applyHistoryFilters(
+    rawRows,
+    { source: filter.source, buyer: filter.buyer, reason: filter.reason, q: filter.q },
+    storeNameBySite,
+    omBySite,
+  );
+  if (!filtered.length) return null;
+
+  const stores = new Set<string>();
+  const weeks = new Set<string>();
+  const items: ZeroSalesSkuReplyDetailItem[] = filtered.map((row) => {
+    stores.add(row.site_code);
+    weeks.add(row.week_label);
+    return {
+      week_label: row.week_label,
+      batch_date: toHKDateString(row.batch_created_at),
+      site_code: row.site_code,
+      shop_name: storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop || row.site_code,
+      om: omBySite.get(row.site_code.toUpperCase()) || row.payload_om || '—',
+      stock_qty: row.stock_qty,
+      reason_code: row.reason_code,
+      reason_label: row.reason_label,
+      reason_note: row.reason_note,
+      source: row.source,
+      replied_at: row.replied_at,
+      auto_filled_from_week: row.auto_filled_from_week,
+    };
+  });
+
+  const first = filtered[0]!;
+  return {
+    sku: first.sku,
+    brand: first.brand,
+    desc: first.desc,
+    buyer: first.buyer,
+    mch1: first.mch1,
+    total_count: items.length,
+    store_count: stores.size,
+    week_count: weeks.size,
+    items,
+  };
+}
+
+export async function buildZeroSalesReplyHistoryExcelBuffer(
+  filter: ZeroSalesReplyHistoryFilter = {},
+): Promise<{ buffer: Buffer; rowCount: number; skuCount: number }> {
+  const range: ZeroSalesReplyHistoryRange =
+    filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
+  const [report, rawLoaded] = await Promise.all([
+    getZeroSalesReplyHistory({ ...filter, limit: 500 }),
+    loadRawReplyHistory({ range }),
+  ]);
+  const detailRows = applyHistoryFilters(
+    rawLoaded.rows,
+    { source: filter.source, buyer: filter.buyer, reason: filter.reason, q: filter.q },
+    rawLoaded.storeNameBySite,
+    rawLoaded.omBySite,
+  );
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'RP Connect';
+  wb.created = new Date();
+
+  const headerFill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF072C4D' } };
+  const headerFont = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+
+  // Sheet 1: 經常出現 SKU 原因統計
+  const ws1 = wb.addWorksheet('經常出現 SKU 原因統計');
+  const s1Headers = [
+    '排名', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1',
+    '累計回覆次數', '涉及店數', '跨越週數',
+    '最主要原因', '主要原因佔比', '多店同因提示',
+    '全歷史原因分佈', '補充說明數', '代表性補充說明', '最後週次',
+  ];
+  const s1HeaderRow = ws1.addRow(s1Headers);
+  s1HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
+  ws1.views = [{ state: 'frozen', ySplit: 1 }];
+
+  report.skus.forEach((s, idx) => {
+    const distText = s.reasons.map((x) => `${x.label}: ${x.count} (${Math.round(x.pct * 100)}%)`).join('；');
+    ws1.addRow([
+      idx + 1,
+      sanitizeExcelFormulaCell(s.sku),
+      sanitizeExcelFormulaCell(s.brand),
+      sanitizeExcelFormulaCell(s.desc),
+      sanitizeExcelFormulaCell(s.buyer),
+      sanitizeExcelFormulaCell(s.mch1),
+      s.reply_count,
+      s.store_count,
+      s.week_count,
+      sanitizeExcelFormulaCell(s.top_reason_label),
+      `${(s.top_reason_pct * 100).toFixed(1)}%`,
+      s.consensus_flag ? '多店同因·疑SKU問題' : '',
+      sanitizeExcelFormulaCell(distText),
+      s.note_count,
+      sanitizeExcelFormulaCell(s.sample_note),
+      sanitizeExcelFormulaCell(s.latest_week),
+    ]);
+  });
+  [8, 16, 18, 34, 16, 16, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
+    ws1.getColumn(i + 1).width = w;
+  });
+
+  // Sheet 2: 歷次店舖回覆明細
+  const ws2 = wb.addWorksheet('歷次店舖回覆明細');
+  const s2Headers = [
+    '週次', 'Site Code', '店舖名稱', 'OM', 'SKU', 'Brand', 'SKU Desc', 'Buyer',
+    '當時庫存 (CM)', '回覆原因', '店舖補充說明', '來源', '回覆時間',
+  ];
+  const s2HeaderRow = ws2.addRow(s2Headers);
+  s2HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
+  ws2.views = [{ state: 'frozen', ySplit: 1 }];
+
+  for (const row of detailRows) {
+    const shopName = rawLoaded.storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop || row.site_code;
+    const om = rawLoaded.omBySite.get(row.site_code.toUpperCase()) || row.payload_om || '';
+    const srcLabel = row.source === 'auto' ? '自動套用' : row.source === 'admin' ? '管理員/OM代填' : '店舖親手';
+    ws2.addRow([
+      sanitizeExcelFormulaCell(row.week_label),
+      sanitizeExcelFormulaCell(row.site_code),
+      sanitizeExcelFormulaCell(shopName),
+      sanitizeExcelFormulaCell(om),
+      sanitizeExcelFormulaCell(row.sku),
+      sanitizeExcelFormulaCell(row.brand),
+      sanitizeExcelFormulaCell(row.desc),
+      sanitizeExcelFormulaCell(row.buyer),
+      sanitizeExcelFormulaCell(row.stock_qty),
+      sanitizeExcelFormulaCell(row.reason_label),
+      sanitizeExcelFormulaCell(row.reason_note),
+      srcLabel,
+      sanitizeExcelFormulaCell(row.replied_at),
+    ]);
+  }
+  [12, 11, 20, 14, 16, 18, 34, 16, 14, 22, 36, 14, 20].forEach((w, i) => {
+    ws2.getColumn(i + 1).width = w;
+  });
+
+  const arrayBuffer = await wb.xlsx.writeBuffer();
+  return {
+    buffer: Buffer.from(arrayBuffer),
+    rowCount: detailRows.length,
+    skuCount: report.skus.length,
+  };
 }

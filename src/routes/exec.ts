@@ -23,6 +23,14 @@ import {
   queryS27Skus,
 } from '../services/s27Dashboard.js';
 import { getShopStockSummary, getShopStockWeek } from '../services/shopStock.js';
+import {
+  buildZeroSalesReplyHistoryExcelBuffer,
+  getZeroSalesReplyHistory,
+  getZeroSalesSkuReplyDetail,
+  type ZeroSalesReplyHistoryRange,
+  type ZeroSalesReplyHistorySort,
+  type ZeroSalesReplyHistorySource,
+} from '../services/zeroSales.js';
 import { buildS27SkuExcelBuffer } from '../lib/s27Export.js';
 
 export const execRouter = Router();
@@ -268,5 +276,93 @@ execRouter.get(
       return;
     }
     res.json({ ok: true, ...week });
+  }),
+);
+
+/* ==================== 90日零銷售：全歷史店舖回覆原因集中統計（管理層唯讀） ==================== */
+
+function parseZeroSalesReplyFilter(q: Request['query']) {
+  const rangeRaw = typeof q.range === 'string' ? q.range.trim() : 'all';
+  const range: ZeroSalesReplyHistoryRange =
+    rangeRaw === '4w' || rangeRaw === '8w' || rangeRaw === '12w' ? rangeRaw : 'all';
+  const source: ZeroSalesReplyHistorySource = q.source === 'manual' ? 'manual' : 'all';
+  const sortRaw = typeof q.sort === 'string' ? q.sort.trim() : 'count';
+  const sort: ZeroSalesReplyHistorySort =
+    sortRaw === 'stores' || sortRaw === 'weeks' || sortRaw === 'notes' ? sortRaw : 'count';
+  const limit = typeof q.limit === 'string' && /^\d+$/.test(q.limit) ? Number(q.limit) : undefined;
+  return {
+    range,
+    source,
+    buyer: typeof q.buyer === 'string' ? q.buyer.trim() : undefined,
+    reason: typeof q.reason === 'string' ? q.reason.trim() : undefined,
+    q: typeof q.q === 'string' ? q.q.trim() : undefined,
+    sort,
+    limit,
+  };
+}
+
+execRouter.get(
+  '/zero-sales/replies',
+  requireExecOrAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const filter = parseZeroSalesReplyFilter(req.query);
+    const report = await getZeroSalesReplyHistory(filter);
+    res.json({ ok: true, ...report });
+  }),
+);
+
+execRouter.get(
+  '/zero-sales/replies/export',
+  requireExecOrAdmin,
+  excelExportLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const filter = parseZeroSalesReplyFilter(req.query);
+    const { buffer, rowCount, skuCount } = await buildZeroSalesReplyHistoryExcelBuffer(filter);
+    const actor = req.execActor!;
+    const actorRole = actor.kind === 'admin' ? 'admin' : 'exec';
+    await writeAuditEvent({
+      eventType: 'zero_sales_exec_reply_export',
+      actorRole,
+      actor: actor.username,
+      ip: getClientIp(req),
+      metadata: {
+        range: filter.range,
+        source: filter.source,
+        buyer: filter.buyer || '',
+        reason: filter.reason || '',
+        rowCount,
+        skuCount,
+      },
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const fname = `ZeroSales_Reply_History_${stamp}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+    res.send(buffer);
+  }),
+);
+
+execRouter.get(
+  '/zero-sales/replies/:sku',
+  requireExecOrAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const sku = String(req.params.sku || '').trim();
+    if (!sku || sku.length > 60) {
+      res.status(400).json({ error: '無效的 SKU' });
+      return;
+    }
+    const filter = parseZeroSalesReplyFilter(req.query);
+    const detail = await getZeroSalesSkuReplyDetail(sku, {
+      range: filter.range,
+      source: filter.source,
+      buyer: filter.buyer,
+      reason: filter.reason,
+      q: filter.q,
+    });
+    if (!detail) {
+      res.status(404).json({ error: '找不到此 SKU 的回覆紀錄' });
+      return;
+    }
+    res.json({ ok: true, ...detail });
   }),
 );

@@ -2513,12 +2513,45 @@ export interface ZeroSalesReasonStatItem {
   pct: number;
 }
 
+/**
+ * 最新一期 S27 報表為每款 SKU 提供的全公司貨況。
+ *
+ * 口徑：呢個係「最新一期 S27 報表日」嘅每週快照，唔係即時庫存，
+ * 亦唔係店舖回覆當時嘅庫存（逐間舖嘅當時庫存仍以 payload 的 Shop Stock Qty (CM) 為準）。
+ * S27 冇該 SKU、或欄位空白 → null，前端顯示「—」，絕不補 0。
+ */
+export type ZeroSalesS27Flag = 'stock_and_po' | 'stock_only' | 'out_of_stock';
+
+export interface ZeroSalesS27Snapshot {
+  /** S27 報表日（YYYY-MM-DD） */
+  report_date: string;
+  /** 全線存貨件數（店舖＋倉庫），對應 S27「全線存貨件數」 */
+  stock_qty: number | null;
+  /** 在途採購單件數（On Order PO Qty） */
+  po_qty: number | null;
+  /** 倉庫鎖定件數（Blocked＋QI） */
+  blocked_qty: number | null;
+  /** 全線周轉日數 */
+  turndays: number | null;
+  flag: ZeroSalesS27Flag | null;
+  flag_label: string;
+}
+
+/** 本次對接的覆蓋率：對得上／檢查了幾款 SKU，避免「靜靜當 0」 */
+export interface ZeroSalesS27Meta {
+  report_date: string;
+  matched: number;
+  requested: number;
+}
+
 export interface ZeroSalesReplyHistorySkuRow {
   sku: string;
   brand: string;
   desc: string;
   buyer: string;
   mch1: string;
+  /** 最新一期 S27 貨況；S27 未上載或對不上該 SKU 時為 null */
+  s27: ZeroSalesS27Snapshot | null;
   reply_count: number;
   store_count: number;
   week_count: number;
@@ -2604,6 +2637,8 @@ export interface ZeroSalesReplyHistoryReport {
   reason_distribution: ZeroSalesReasonStatItem[];
   skus: ZeroSalesReplyHistorySkuRow[];
   total_sku_count: number;
+  /** 最新一期 S27 對接情況；從未上載 S27 或該期冇明細時為 null */
+  s27_meta: ZeroSalesS27Meta | null;
   by_reason: ZeroSalesReplyHistoryByReasonRow[];
   by_buyer: ZeroSalesReplyHistoryByBuyerRow[];
   by_store: ZeroSalesReplyHistoryByStoreRow[];
@@ -2630,6 +2665,9 @@ export interface ZeroSalesSkuReplyDetail {
   desc: string;
   buyer: string;
   mch1: string;
+  /** 最新一期 S27 貨況（全公司層級，同所有店舖行共用同一組數字） */
+  s27: ZeroSalesS27Snapshot | null;
+  s27_meta: ZeroSalesS27Meta | null;
   total_count: number;
   store_count: number;
   week_count: number;
@@ -2836,6 +2874,88 @@ function applyHistoryFilters(
     }
     return true;
   });
+}
+
+const S27_FLAG_LABELS: Record<ZeroSalesS27Flag, string> = {
+  stock_and_po: '有貨仍在途',
+  stock_only: '有貨無在途',
+  out_of_stock: '全線缺貨',
+};
+
+/** 兩邊 SKU 都出自同一上游主檔，只需統一走去空白與大小寫差異 */
+function normalizeSkuKey(sku: string | null | undefined): string {
+  return (sku ?? '').trim().toUpperCase();
+}
+
+function classifyS27Flag(stockQty: number | null, poQty: number | null): ZeroSalesS27Flag | null {
+  if (stockQty === null) return null;
+  if (stockQty <= 0) return 'out_of_stock';
+  return poQty !== null && poQty > 0 ? 'stock_and_po' : 'stock_only';
+}
+
+/**
+ * 讀取「最新一期」S27（按 report_date，與 S27 其他查詢一致）內指定 SKU 的存貨與在途數字。
+ *
+ * 資料紀律：
+ *   * 從未上載 S27、或最新一期已清走明細（has_details=false）→ 全部 null，前端顯示「—」；
+ *   * 對唔上該 SKU → null，絕不補 0（0 代表「全公司真係冇貨／冇在途」，同「冇資料」必須分得開）；
+ *   * extra_json 的存貨件數以文字取出、在 JS 解析，避免個別非數字值令整條查詢失敗；
+ *   * 同一批次如有重複 SKU，取存貨成本最大嗰條，避免重複計。
+ */
+async function loadLatestS27Snapshot(skus: string[]): Promise<{
+  meta: ZeroSalesS27Meta | null;
+  bySku: Map<string, ZeroSalesS27Snapshot>;
+}> {
+  const keys = [...new Set(skus.map(normalizeSkuKey).filter(Boolean))];
+  if (!keys.length) return { meta: null, bySku: new Map() };
+
+  const batchRes = await query<{ id: string; report_date: string; has_details: boolean }>(
+    `SELECT id, report_date::text AS report_date, has_details
+       FROM s27_batches
+      ORDER BY report_date DESC
+      LIMIT 1`,
+  );
+  const batch = batchRes.rows[0];
+  if (!batch || !batch.has_details) return { meta: null, bySku: new Map() };
+
+  const r = await query<{
+    sku_key: string;
+    stock_qty_text: string | null;
+    po_qty: number | string | null;
+    blocked_qty: number | string | null;
+    turndays: number | string | null;
+  }>(
+    `SELECT DISTINCT ON (upper(btrim(sku)))
+            upper(btrim(sku)) AS sku_key,
+            NULLIF(btrim(extra_json->>'stockQty'), '') AS stock_qty_text,
+            po_qty, blocked_qty, turndays
+       FROM s27_sku_details
+      WHERE batch_id = $1
+        AND upper(btrim(sku)) = ANY($2::text[])
+      ORDER BY upper(btrim(sku)), stock_cost DESC NULLS LAST`,
+    [batch.id, keys],
+  );
+
+  const bySku = new Map<string, ZeroSalesS27Snapshot>();
+  for (const row of r.rows) {
+    const stockQty = numOrNull(row.stock_qty_text);
+    const poQty = numOrNull(row.po_qty);
+    const flag = classifyS27Flag(stockQty, poQty);
+    bySku.set(row.sku_key, {
+      report_date: batch.report_date,
+      stock_qty: stockQty,
+      po_qty: poQty,
+      blocked_qty: numOrNull(row.blocked_qty),
+      turndays: numOrNull(row.turndays),
+      flag,
+      flag_label: flag ? S27_FLAG_LABELS[flag] : '',
+    });
+  }
+
+  return {
+    meta: { report_date: batch.report_date, matched: bySku.size, requested: keys.length },
+    bySku,
+  };
 }
 
 export async function getZeroSalesReplyHistory(
@@ -3075,6 +3195,7 @@ export async function getZeroSalesReplyHistory(
       desc: s.desc,
       buyer: s.buyer,
       mch1: s.mch1,
+      s27: null,
       reply_count: s.reply_count,
       store_count: s.stores.size,
       week_count: s.weeks.size,
@@ -3097,6 +3218,13 @@ export async function getZeroSalesReplyHistory(
     if (sort === 'notes') return b.note_count - a.note_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
     return b.reply_count - a.reply_count || b.store_count - a.store_count || a.sku.localeCompare(b.sku);
   });
+
+  // 只對畫面上真正會出現嘅 SKU 查最新一期 S27（列表上限 200，匯出 500），避免無謂掃描
+  const visibleSkus = allSkus.slice(0, limit);
+  const s27Snap = await loadLatestS27Snapshot(visibleSkus.map((s) => s.sku));
+  for (const row of visibleSkus) {
+    row.s27 = s27Snap.bySku.get(normalizeSkuKey(row.sku)) ?? null;
+  }
 
   const byReason: ZeroSalesReplyHistoryByReasonRow[] = [...byReasonMap.values()]
     .map((r) => ({
@@ -3204,8 +3332,9 @@ export async function getZeroSalesReplyHistory(
     reason_options: reasonOptions,
     buyer_options: buyerOptions,
     reason_distribution: reasonDistribution,
-    skus: allSkus.slice(0, limit),
+    skus: visibleSkus,
     total_sku_count: allSkus.length,
+    s27_meta: s27Snap.meta,
     by_reason: byReason,
     by_buyer: byBuyer,
     by_store: byStore,
@@ -3251,12 +3380,15 @@ export async function getZeroSalesSkuReplyDetail(
   });
 
   const first = filtered[0]!;
+  const s27Snap = await loadLatestS27Snapshot([first.sku]);
   return {
     sku: first.sku,
     brand: first.brand,
     desc: first.desc,
     buyer: first.buyer,
     mch1: first.mch1,
+    s27: s27Snap.bySku.get(normalizeSkuKey(first.sku)) ?? null,
+    s27_meta: s27Snap.meta,
     total_count: items.length,
     store_count: stores.size,
     week_count: weeks.size,
@@ -3291,6 +3423,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
   const ws1 = wb.addWorksheet('經常出現 SKU 原因統計');
   const s1Headers = [
     '排名', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1',
+    'S27 報表日', '全線存貨件數', '在途採購單件數', '貨況判斷',
     '累計回覆次數', '涉及店數', '跨越週數',
     '最主要原因', '主要原因佔比', '多店同因提示',
     '全歷史原因分佈', '補充說明數', '代表性補充說明', '最後週次',
@@ -3308,6 +3441,11 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(s.desc),
       sanitizeExcelFormulaCell(s.buyer),
       sanitizeExcelFormulaCell(s.mch1),
+      s.s27 ? sanitizeExcelFormulaCell(s.s27.report_date) : '',
+      // 冇 S27 資料留空白，不寫 0：「未知」與「全公司真係冇貨」不可混
+      s.s27 && s.s27.stock_qty !== null ? s.s27.stock_qty : '',
+      s.s27 && s.s27.po_qty !== null ? s.s27.po_qty : '',
+      s.s27 ? sanitizeExcelFormulaCell(s.s27.flag_label) : '',
       s.reply_count,
       s.store_count,
       s.week_count,
@@ -3320,7 +3458,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(s.latest_week),
     ]);
   });
-  [8, 16, 18, 34, 16, 16, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
+  [8, 16, 18, 34, 16, 16, 12, 14, 16, 14, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
     ws1.getColumn(i + 1).width = w;
   });
 

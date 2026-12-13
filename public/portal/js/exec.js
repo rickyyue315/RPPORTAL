@@ -3044,7 +3044,11 @@
         const rangeTxt = meta.from_week && meta.to_week
           ? (meta.from_week === meta.to_week ? meta.to_week : `${meta.from_week} 至 ${meta.to_week}`)
           : '—';
-        metaEl.innerHTML = `統計範圍：<strong>${esc(rangeTxt)}</strong>（涵蓋 ${fmtInt(meta.week_count || 0)} 個週次，全系統共 ${fmtInt(meta.total_batches || 0)} 批）｜口徑：${meta.source === 'manual' ? '只計店舖自行回覆' : '全部已回覆（含自動套用）'}｜符合紀錄 <strong>${fmtInt(total)}</strong> 筆`;
+        const s27Meta = d.s27_meta || null;
+        const s27Note = s27Meta
+          ? `｜最新 S27 <strong>${esc(s27Meta.report_date)}</strong> 存貨快照（對上 ${fmtInt(s27Meta.matched)} / ${fmtInt(s27Meta.requested)} 款 SKU）`
+          : '｜未上載 S27 或最新一期未保留明細，存貨／在途不顯示';
+        metaEl.innerHTML = `統計範圍：<strong>${esc(rangeTxt)}</strong>（涵蓋 ${fmtInt(meta.week_count || 0)} 個週次，全系統共 ${fmtInt(meta.total_batches || 0)} 批）｜口徑：${meta.source === 'manual' ? '只計店舖自行回覆' : '全部已回覆（含自動套用）'}｜符合紀錄 <strong>${fmtInt(total)}</strong> 筆${s27Note}`;
       } else {
         metaEl.textContent = '目前篩選條件下沒有已回覆紀錄。';
       }
@@ -3127,6 +3131,18 @@
     else renderZrhByStore(content, d.by_store || []);
   }
 
+  function zrhS27Cell(s27) {
+    if (!s27) {
+      return '<span class="zrh-s27-na">—</span><span class="zrh-s27-sub">S27 未對上</span>';
+    }
+    const stock = s27.stock_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b>${fmtInt(s27.stock_qty)}</b>`;
+    const po = s27.po_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b class="${Number(s27.po_qty) > 0 ? 'is-alert' : ''}">${fmtInt(s27.po_qty)}</b>`;
+    const flag = s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : '';
+    return `<div class="zrh-s27-line"><span>存貨</span>${stock}<em>件</em></div>
+            <div class="zrh-s27-line"><span>在途</span>${po}<em>件</em></div>
+            ${flag}`;
+  }
+
   function renderZrhBySku(container, skus, totalSkuCount) {
     if (!skus.length) {
       container.innerHTML = '<div class="zrh-empty">暫無 SKU 回覆紀錄。</div>';
@@ -3161,6 +3177,7 @@
             <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
             <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間店舖 · 跨 ${fmtInt(g.week_count)} 週</div>
           </td>
+          <td class="zrh-s27-cell">${zrhS27Cell(g.s27)}</td>
           <td>
             <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
             <span class="zrh-reason-share">${fmtInt(g.top_reason_count)} / ${fmtInt(g.reply_count)} 筆（${topPct}%）</span>
@@ -3178,7 +3195,7 @@
 
       if (isOpen) {
         const cached = state.zsReplyDetailCache.get(g.sku);
-        html += `<tr class="zrh-detail-row"><td colspan="7">${renderZrhDetailInner(g, cached)}</td></tr>`;
+        html += `<tr class="zrh-detail-row"><td colspan="8">${renderZrhDetailInner(g, cached)}</td></tr>`;
       }
       return html;
     }).join('');
@@ -3195,6 +3212,7 @@
               <th>#</th>
               <th>SKU / 貨品資訊</th>
               <th>出現熱度<small>回覆次數 · 店數 · 週數</small></th>
+              <th>最新 S27 貨況<small>全線存貨 · 在途 PO</small></th>
               <th>最主要原因<small>佔該 SKU 比例</small></th>
               <th>全歷史原因分佈</th>
               <th>代表性補充說明</th>
@@ -3250,11 +3268,20 @@
       </tr>`;
     }).join('');
 
+    const s27 = cached.s27 || null;
+    const s27Stock = s27 && s27.stock_qty != null ? `${fmtInt(s27.stock_qty)} 件` : '—';
+    const s27Po = s27 && s27.po_qty != null ? `${fmtInt(s27.po_qty)} 件` : '—';
+    const s27Chips = s27
+      ? `<span class="zrh-chip" title="最新一期 S27 報表的全公司快照，不是各店回覆當時的庫存">S27 ${esc(s27.report_date)}：全線存貨 ${s27Stock} · 在途 ${s27Po}</span>
+         ${s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : ''}`
+      : '';
+
     return `
       <div class="zrh-detail-panel">
         <div class="zrh-detail-head">
           <span class="zrh-detail-title">${esc(skuRow.sku)} · ${esc(skuRow.brand)} ${esc(skuRow.desc)} — 歷次店舖回覆紀錄（共 ${fmtInt(items.length)} 筆）</span>
           <div class="zrh-detail-chips">
+            ${s27Chips}
             <span class="zrh-chip">涉及 ${fmtInt(cached.store_count || 0)} 間店舖</span>
             <span class="zrh-chip">跨越 ${fmtInt(cached.week_count || 0)} 個週次</span>
           </div>

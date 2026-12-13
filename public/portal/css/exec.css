@@ -1181,6 +1181,33 @@ tbody tr.clickable:hover { background: #eef6ff; }
   margin-top: 2px;
   white-space: nowrap;
 }
+/* 最新一期 S27 貨況（全線存貨／在途 PO） */
+.zrh-s27-cell { white-space: nowrap; }
+.zrh-s27-line {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.zrh-s27-line b { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.zrh-s27-line b.is-alert { color: var(--danger); }
+.zrh-s27-line em { font-style: normal; font-size: 10.5px; color: var(--faint); }
+.zrh-s27-na { font-size: 12.5px; color: var(--faint); }
+.zrh-s27-sub { display: block; font-size: 10.5px; color: var(--faint); }
+.zrh-s27-flag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.zrh-s27-flag.is-stock_and_po { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
+.zrh-s27-flag.is-stock_only { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
+.zrh-s27-flag.is-out_of_stock { background: var(--surface-soft); color: var(--muted); border: 1px solid var(--border); }
 .zrh-reason-badge {
   display: inline-flex;
   align-items: center;

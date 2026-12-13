@@ -162,6 +162,9 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
     // SKU-A ranked #1 with consensus_flag = true (3 stores, 3/4 = 75% seasonal)
     expect(res.body.skus).toHaveLength(2);
     expect(res.body.skus[0].sku).toBe('SKU-A');
+    // 從未上載 S27 → 存貨／在途一律 null（不可變 0），並回報 s27_meta 為 null
+    expect(res.body.s27_meta).toBeNull();
+    expect(res.body.skus[0].s27).toBeNull();
     expect(res.body.skus[0].reply_count).toBe(4);
     expect(res.body.skus[0].store_count).toBe(3);
     expect(res.body.skus[0].consensus_flag).toBe(true);

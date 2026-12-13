@@ -3035,7 +3035,7 @@
     if (!d) return;
     const meta = d.meta || {};
     const kpi = d.kpi || {};
-    const dist = d.reason_distribution || [];
+    const dist = [...(d.reason_distribution || [])].sort((a, b) => (b.count - a.count) || (b.pct - a.pct));
     const total = Number(kpi.total_replies || 0);
 
     const metaEl = $('zrh_meta');

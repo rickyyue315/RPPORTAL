@@ -3047,12 +3047,14 @@ export async function getZeroSalesReplyHistory(
     bAcc.reasons.set(row.reason_code, br);
   }
 
-  const reasonDistribution: ZeroSalesReasonStatItem[] = [...reasonTotals.values()].map((r) => ({
-    code: r.code,
-    label: r.label,
-    count: r.count,
-    pct: totalReplies > 0 ? r.count / totalReplies : 0,
-  }));
+  const reasonDistribution: ZeroSalesReasonStatItem[] = [...reasonTotals.values()]
+    .map((r) => ({
+      code: r.code,
+      label: r.label,
+      count: r.count,
+      pct: totalReplies > 0 ? r.count / totalReplies : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
 
   const topReasonDist = [...reasonDistribution].sort((a, b) => b.count - a.count)[0];
   const frequentSkus = [...skuMap.values()].filter((s) => s.reply_count >= 3).length;
@@ -3096,25 +3098,27 @@ export async function getZeroSalesReplyHistory(
     return b.reply_count - a.reply_count || b.store_count - a.store_count || a.sku.localeCompare(b.sku);
   });
 
-  const byReason: ZeroSalesReplyHistoryByReasonRow[] = [...byReasonMap.values()].map((r) => ({
-    code: r.code,
-    label: r.label,
-    count: r.count,
-    pct: totalReplies > 0 ? r.count / totalReplies : 0,
-    sku_count: r.skus.size,
-    store_count: r.stores.size,
-    top_skus: [...r.skus.values()]
-      .sort((a, b) => b.count - a.count || b.stores.size - a.stores.size)
-      .slice(0, 5)
-      .map((x) => ({
-        sku: x.sku,
-        brand: x.brand,
-        desc: x.desc,
-        count: x.count,
-        store_count: x.stores.size,
-      })),
-    recent_notes: r.recent_notes,
-  }));
+  const byReason: ZeroSalesReplyHistoryByReasonRow[] = [...byReasonMap.values()]
+    .map((r) => ({
+      code: r.code,
+      label: r.label,
+      count: r.count,
+      pct: totalReplies > 0 ? r.count / totalReplies : 0,
+      sku_count: r.skus.size,
+      store_count: r.stores.size,
+      top_skus: [...r.skus.values()]
+        .sort((a, b) => b.count - a.count || b.stores.size - a.stores.size)
+        .slice(0, 5)
+        .map((x) => ({
+          sku: x.sku,
+          brand: x.brand,
+          desc: x.desc,
+          count: x.count,
+          store_count: x.stores.size,
+        })),
+      recent_notes: r.recent_notes,
+    }))
+    .sort((a, b) => b.count - a.count);
 
   const byStore: ZeroSalesReplyHistoryByStoreRow[] = [...storeMap.values()]
     .map((st) => {

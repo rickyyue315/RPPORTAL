@@ -3333,7 +3333,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
   for (const row of detailRows) {
     const shopName = rawLoaded.storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop || row.site_code;
     const om = rawLoaded.omBySite.get(row.site_code.toUpperCase()) || row.payload_om || '';
-    const srcLabel = row.source === 'auto' ? '自動套用' : row.source === 'admin' ? '管理員/OM代填' : '店舖親手';
+    const srcLabel = row.source === 'auto' ? '自動套用' : row.source === 'admin' ? '管理員/OM代填' : '店舖自行回覆';
     ws2.addRow([
       sanitizeExcelFormulaCell(row.week_label),
       sanitizeExcelFormulaCell(row.site_code),

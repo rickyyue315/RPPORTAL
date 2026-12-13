@@ -3044,7 +3044,7 @@
         const rangeTxt = meta.from_week && meta.to_week
           ? (meta.from_week === meta.to_week ? meta.to_week : `${meta.from_week} 至 ${meta.to_week}`)
           : '—';
-        metaEl.innerHTML = `統計範圍：<strong>${esc(rangeTxt)}</strong>（涵蓋 ${fmtInt(meta.week_count || 0)} 個週次，全系統共 ${fmtInt(meta.total_batches || 0)} 批）｜口徑：${meta.source === 'manual' ? '只計店舖親手回覆' : '全部已回覆（含自動套用）'}｜符合紀錄 <strong>${fmtInt(total)}</strong> 筆`;
+        metaEl.innerHTML = `統計範圍：<strong>${esc(rangeTxt)}</strong>（涵蓋 ${fmtInt(meta.week_count || 0)} 個週次，全系統共 ${fmtInt(meta.total_batches || 0)} 批）｜口徑：${meta.source === 'manual' ? '只計店舖自行回覆' : '全部已回覆（含自動套用）'}｜符合紀錄 <strong>${fmtInt(total)}</strong> 筆`;
       } else {
         metaEl.textContent = '目前篩選條件下沒有已回覆紀錄。';
       }
@@ -3159,7 +3159,7 @@
           </td>
           <td>
             <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
-            <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間舖 · 跨 ${fmtInt(g.week_count)} 週</div>
+            <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間店舖 · 跨 ${fmtInt(g.week_count)} 週</div>
           </td>
           <td>
             <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
@@ -3238,7 +3238,7 @@
         ? `<span class="zrh-src-tag zrh-src-auto" title="${it.auto_filled_from_week ? `套用自 ${esc(it.auto_filled_from_week)}` : ''}">自動套用</span>`
         : it.source === 'admin'
           ? '<span class="zrh-src-tag zrh-src-admin">管理員/OM代填</span>'
-          : '<span class="zrh-src-tag zrh-src-manual">店舖親手</span>';
+          : '<span class="zrh-src-tag zrh-src-manual">店舖自行回覆</span>';
       return `<tr>
         <td style="white-space:nowrap"><strong>${esc(it.week_label)}</strong></td>
         <td style="white-space:nowrap"><span class="zrh-sku-code">${esc(it.site_code)}</span> ${esc(it.shop_name)}</td>
@@ -3309,7 +3309,7 @@
         <td class="fw-700" style="color:var(--ink);white-space:nowrap">${esc(g.buyer)}</td>
         <td class="text-right">
           <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
-          <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間舖</div>
+          <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間店舖</div>
         </td>
         <td class="text-right">
           <div class="num fw-700">${fmtInt(g.sku_count)}</div>
@@ -3326,7 +3326,7 @@
         <td>${topSkusHtml}</td>
         <td class="text-right num">${fmtInt(g.note_count)}</td>
         <td class="text-right">
-          ${canDrill ? `<button type="button" class="btn btn-sm" data-zrh-drill-buyer="${esc(g.buyer)}">睇 SKU →</button>` : ''}
+          ${canDrill ? `<button type="button" class="btn btn-sm" data-zrh-drill-buyer="${esc(g.buyer)}">檢視 SKU →</button>` : ''}
         </td>
       </tr>`;
     }).join('');
@@ -3342,7 +3342,7 @@
               <th>最主要原因</th>
               <th>原因分佈</th>
               <th>Top 3 經常出現 SKU</th>
-              <th class="text-right">有填補充</th>
+              <th class="text-right">含補充說明</th>
               <th></th>
             </tr>
           </thead>
@@ -3429,7 +3429,7 @@
               <th class="text-right">涉及 SKU</th>
               <th>最常選用原因</th>
               <th>原因分佈</th>
-              <th class="text-right">有填補充</th>
+              <th class="text-right">含補充說明</th>
               <th class="text-right">自動套用</th>
             </tr>
           </thead>

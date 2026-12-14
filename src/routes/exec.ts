@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { asyncHandler, getClientIp } from '../middleware/helpers.js';
 import { adminLoginLimiter, excelExportLimiter } from '../middleware/rateLimits.js';
 import { PORTAL_SESSION_COOKIE } from '../middleware/portalAuth.js';
-import { isBuyerExecUsername, requireExecOrAdmin, requireFullExecOrAdmin } from '../middleware/execAuth.js';
+import { isBuyerExecUsername, requireExecOrAdmin } from '../middleware/execAuth.js';
 import { config } from '../config.js';
 import { writeAuditEvent } from '../lib/audit.js';
 import {
@@ -139,7 +139,6 @@ execRouter.get(
 execRouter.get(
   '/s27/overview',
   requireExecOrAdmin,
-  requireFullExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const dateParam = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? req.query.date
@@ -152,7 +151,6 @@ execRouter.get(
 execRouter.get(
   '/s27/gmroi-attribution',
   requireExecOrAdmin,
-  requireFullExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;
     const fromDate = typeof q.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.from) ? q.from : undefined;
@@ -174,7 +172,6 @@ execRouter.get(
 execRouter.get(
   '/s27/skus',
   requireExecOrAdmin,
-  requireFullExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;
     const reportDate = typeof q.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.date)
@@ -202,7 +199,6 @@ execRouter.get(
 execRouter.get(
   '/s27/skus/export',
   requireExecOrAdmin,
-  requireFullExecOrAdmin,
   excelExportLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;

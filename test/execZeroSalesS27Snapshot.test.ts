@@ -273,7 +273,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(String(rowA!.getCell(iFlag).value)).toBe('有貨仍在途');
   });
 
-  it('marks BUYER-prefixed exec accounts as isBuyerView, blocks S27 GMROI endpoints, and allows zero-sales replies', async () => {
+  it('marks BUYER-prefixed exec accounts as isBuyerView while allowing both zero-sales replies and S27 GMROI', async () => {
     const adminAgent = request.agent(app);
     await loginAsAdmin(adminAgent);
     const adminCsrf = await getCsrf(adminAgent);
@@ -292,7 +292,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(accExec.status).toBe(201);
     const execPass = accExec.body.account.initial_password as string;
 
-    // 1) BUYER110 登入 → isBuyerView = true，S27 GMROI 回 403，零銷售回覆回 200
+    // 1) BUYER110 登入 → isBuyerView = true（前端預設顯示零銷售並摺疊 GMROI），但兩邊 API 均可正常查閱
     const buyerAgent = request.agent(app);
     const csrf1 = await getCsrf(buyerAgent);
     const loginBuyer = await buyerAgent
@@ -306,8 +306,8 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(meBuyer.status).toBe(200);
     expect(meBuyer.body.actor.isBuyerView).toBe(true);
 
-    const blockedOverview = await buyerAgent.get('/api/portal/exec/s27/overview');
-    expect(blockedOverview.status).toBe(403);
+    const buyerOverview = await buyerAgent.get('/api/portal/exec/s27/overview');
+    expect(buyerOverview.status).toBe(200);
 
     const allowedZs = await buyerAgent.get('/api/portal/exec/zero-sales/replies');
     expect(allowedZs.status).toBe(200);

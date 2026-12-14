@@ -167,7 +167,14 @@
     return `<span class="delta ${isGood ? 'good' : 'bad'}">${txt}</span>`;
   }
 
-  const BUYER_HIDDEN_TABS = new Set(['overview', 'assortment', 'problems', 'drilldown', 'methodology']);
+  const BUYER_GMROI_TABS = new Set(['overview', 'assortment', 'problems', 'drilldown', 'methodology']);
+  const GMROI_TAB_SHORT_LABELS = {
+    overview: '總覽與每週趨勢',
+    assortment: '品類結構與理想 SKU',
+    problems: '問題診斷與採購警示',
+    drilldown: 'Brand 與 SKU 明細',
+    methodology: '口徑與規則說明',
+  };
 
   function isBuyerActor(actor) {
     if (!actor) return false;
@@ -175,21 +182,54 @@
     return actor.kind === 'exec' && /^buyer/i.test(String(actor.username || '').trim());
   }
 
+  function closeGmroiMenu() {
+    const menu = $('gmroi_dropdown_menu');
+    const btn = $('btn_gmroi_menu');
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleGmroiMenu() {
+    const menu = $('gmroi_dropdown_menu');
+    const btn = $('btn_gmroi_menu');
+    if (!menu || !btn) return;
+    const willOpen = menu.classList.contains('hidden');
+    if (!willOpen) {
+      closeGmroiMenu();
+      return;
+    }
+    const headerInner = btn.closest('.exec-header-inner');
+    if (headerInner) {
+      const btnRect = btn.getBoundingClientRect();
+      const boxRect = headerInner.getBoundingClientRect();
+      const left = Math.max(12, Math.min(btnRect.left - boxRect.left, boxRect.width - 230));
+      menu.style.left = `${Math.round(left)}px`;
+    }
+    menu.classList.remove('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+  }
+
   function applyActorRoleLayout(actor) {
     const buyerMode = isBuyerActor(actor);
+    closeGmroiMenu();
     const tabsEl = $('main_tabs');
     if (tabsEl) {
-      tabsEl.querySelectorAll('.nav-tab').forEach((btn) => {
+      tabsEl.querySelectorAll('.nav-tab[data-tab]').forEach((btn) => {
         const tabId = btn.dataset.tab || '';
-        const hide = buyerMode && BUYER_HIDDEN_TABS.has(tabId);
+        const hide = buyerMode && BUYER_GMROI_TABS.has(tabId);
         btn.classList.toggle('hidden', hide);
       });
-      // Buyer 帳號將「零銷售店舖回覆」置於最前並設為預設分頁
+      const gmroiBtn = $('btn_gmroi_menu');
+      if (gmroiBtn) gmroiBtn.classList.toggle('hidden', !buyerMode);
+
+      // Buyer 帳號排列：零銷售店舖回覆 → 店舖存貨與呆貨 → GMROI（摺疊選單）
       const zsBtn = tabsEl.querySelector('.nav-tab[data-tab="zs-replies"]');
       const stockBtn = tabsEl.querySelector('.nav-tab[data-tab="stock"]');
       if (zsBtn && stockBtn) {
         if (buyerMode) {
           tabsEl.insertBefore(zsBtn, tabsEl.firstChild);
+          tabsEl.insertBefore(stockBtn, zsBtn.nextSibling);
+          if (gmroiBtn) tabsEl.insertBefore(gmroiBtn, stockBtn.nextSibling);
         } else {
           tabsEl.insertBefore(zsBtn, stockBtn.nextSibling);
         }
@@ -210,15 +250,33 @@
   }
 
   function switchTab(tabId) {
-    if (isBuyerActor(state.actor) && BUYER_HIDDEN_TABS.has(tabId)) {
-      tabId = 'zs-replies';
-    }
-    document.querySelectorAll('#main_tabs .nav-tab').forEach((b) => {
+    closeGmroiMenu();
+    const buyerMode = isBuyerActor(state.actor);
+    const isGmroiTab = BUYER_GMROI_TABS.has(tabId);
+
+    document.querySelectorAll('#main_tabs .nav-tab[data-tab]').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tabId);
     });
     document.querySelectorAll('.tab-panel').forEach((p) => {
       p.classList.toggle('active', p.id === `panel-${tabId}`);
     });
+
+    if (buyerMode) {
+      const gmroiBtn = $('btn_gmroi_menu');
+      const gmroiLabel = $('gmroi_menu_label');
+      if (gmroiBtn) gmroiBtn.classList.toggle('active', isGmroiTab);
+      if (gmroiLabel) {
+        gmroiLabel.textContent = isGmroiTab ? `GMROI · ${GMROI_TAB_SHORT_LABELS[tabId] || ''}` : 'GMROI';
+      }
+      document.querySelectorAll('#gmroi_dropdown_menu .gmroi-dd-item').forEach((item) => {
+        item.classList.toggle('active', item.dataset.gmroiTab === tabId);
+      });
+      $('week_picker_wrap')?.classList.toggle('hidden', !isGmroiTab);
+      if (isGmroiTab && !state.overview) {
+        void loadOverview();
+      }
+    }
+
     if (tabId === 'stock') {
       void ensureExecStockLoaded();
     } else if (tabId === 'zs-replies') {
@@ -2008,8 +2066,30 @@
     });
 
     $('main_tabs').addEventListener('click', (e) => {
+      const gmroiBtn = e.target.closest('#btn_gmroi_menu');
+      if (gmroiBtn) {
+        e.stopPropagation();
+        toggleGmroiMenu();
+        return;
+      }
       const btn = e.target.closest('[data-tab]');
       if (btn) switchTab(btn.dataset.tab);
+    });
+
+    $('gmroi_dropdown_menu')?.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-gmroi-tab]');
+      if (!item) return;
+      switchTab(item.dataset.gmroiTab);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#gmroi_dropdown_menu') && !e.target.closest('#btn_gmroi_menu')) {
+        closeGmroiMenu();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeGmroiMenu();
     });
 
     $('trend_metric_btns').addEventListener('click', (e) => {

@@ -72,8 +72,18 @@
           <button type="button" class="nav-tab" data-tab="drilldown">🔎 Brand 與 SKU 明細 <span class="tab-count" id="tab_sku_count">—</span></button>
           <button type="button" class="nav-tab" data-tab="stock">🏪 店舖存貨與呆貨</button>
           <button type="button" class="nav-tab" data-tab="zs-replies">💬 零銷售店舖回覆</button>
+          <button type="button" class="nav-tab hidden" id="btn_gmroi_menu" aria-haspopup="true" aria-expanded="false">📊 <span id="gmroi_menu_label">GMROI</span> <span class="gmroi-caret">▾</span></button>
           <button type="button" class="nav-tab" data-tab="methodology">📘 口徑與規則說明</button>
         </nav>
+
+        <!-- Buyer 帳號專用：GMROI 摺疊選單（放於 nav-tabs 外避免被橫向捲軸裁切） -->
+        <div class="gmroi-dropdown hidden" id="gmroi_dropdown_menu" role="menu">
+          <button type="button" class="gmroi-dd-item" data-gmroi-tab="overview" role="menuitem">📊 總覽與每週趨勢</button>
+          <button type="button" class="gmroi-dd-item" data-gmroi-tab="assortment" role="menuitem">🗂️ 品類結構與理想 SKU</button>
+          <button type="button" class="gmroi-dd-item" data-gmroi-tab="problems" role="menuitem">🚨 問題診斷與採購警示</button>
+          <button type="button" class="gmroi-dd-item" data-gmroi-tab="drilldown" role="menuitem">🔎 Brand 與 SKU 明細</button>
+          <button type="button" class="gmroi-dd-item" data-gmroi-tab="methodology" role="menuitem">📘 口徑與規則說明</button>
+        </div>
       </div>
     </header>
 

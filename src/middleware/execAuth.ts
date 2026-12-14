@@ -79,12 +79,3 @@ export async function requireExecOrAdmin(req: Request, res: Response, next: Next
     next(err);
   }
 }
-
-/** 僅限非 BUYER 字頭之管理層帳號或 Admin 存取 S27 GMROI 報表 */
-export function requireFullExecOrAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (req.execActor?.isBuyerView) {
-    res.status(403).json({ error: '此 GMROI 報表僅限管理層查閱' });
-    return;
-  }
-  next();
-}

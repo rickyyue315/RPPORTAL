@@ -3,7 +3,14 @@
     // 後端設定未能載入時，仍以目前的停用時間作安全 fallback。
     enabled: true,
     suspendAt: '2026-08-11T23:59:59+08:00',
+    urgentReopened: true,
+    salesReopened: true,
   };
+
+  const page = location.pathname.replace(/\/+$/, '');
+  if ((page === '/urgent.html' || page === '/urgent') && cfg.urgentReopened) return;
+  if ((page === '/sales.html' || page === '/sales') && cfg.salesReopened) return;
+  if ((page === '/lookup.html' || page === '/lookup') && (cfg.urgentReopened || cfg.salesReopened)) return;
 
   const suspendAt = new Date(cfg.suspendAt).getTime();
   function isSuspended() {
@@ -71,7 +78,7 @@
   // 回應中重新啟用按鈕（例如 Urgent 每日窗口仍開時），所以停用狀態必須持續重新套用。
   let reapplyTimer = null;
   function start() {
-    suspend();
+    if (isSuspended()) suspend();
     if (reapplyTimer === null) {
       reapplyTimer = setInterval(() => {
         if (!isSuspended()) return;

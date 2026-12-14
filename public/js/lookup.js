@@ -32,6 +32,16 @@
     return current?.submission?.submission_type === 'return';
   }
 
+  // 平台暫停期間只放行已重開的申報類型（Urgent／突發性銷售）；行貨退貨維持只讀。
+  function suspendedFor(type) {
+    const cfg = globalThis.NDRF_OPTIONS?.publicWriteSuspension;
+    if (!cfg || !cfg.enabled) return false;
+    if (type === 'urgent' && cfg.urgentReopened) return false;
+    if (type === 'sales' && cfg.salesReopened) return false;
+    const cutoff = Date.parse(cfg.suspendAt);
+    return Number.isFinite(cutoff) && Date.now() >= cutoff;
+  }
+
   function syncOtherReasonWrap() {
     const reason = $('f_u_urgent_reason').value;
     $('f_u_other_wrap').style.display = reason === '9' ? '' : 'none';
@@ -221,6 +231,10 @@
     if (s.locked) {
       $('lock_banner').innerHTML = '<div class="alert warning">此申報已被匯出並鎖定，不能修改。</div>';
       $('modify_box').style.display = 'none';
+    } else if (suspendedFor(s.submission_type)) {
+      $('lock_banner').innerHTML = '<div class="alert warning">此申報服務已暫停修改，現時只可查詢。</div>';
+      $('modify_box').style.display = 'none';
+      $('save_note').textContent = '';
     } else if (isUrgent()) {
       $('modify_box').style.display = '';
       api('/api/public/urgent/window').then((w) => {

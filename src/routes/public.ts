@@ -66,7 +66,14 @@ import {
 import { isValidIsoDate, RF_REMARK_REQUIRED_SITES, SKU_PATTERN, SKU_ERROR, validateBusinessFields, validateUrgentReason } from '../lib/validation.js';
 import { query, withTransaction } from '../db/pool.js';
 import { config } from '../config.js';
-import { requirePublicWritesOpen } from '../middleware/publicWriteSuspension.js';
+import {
+  isPublicWriteSuspendedFor,
+  requirePublicWritesOpen,
+  requireSalesWritesOpen,
+  requireUrgentWritesOpen,
+  sendPublicWriteSuspended,
+  type PublicWriteScope,
+} from '../middleware/publicWriteSuspension.js';
 import { generateApplicationNo } from '../lib/applicationNo.js';
 import { listActiveNotices } from '../services/notices.js';
 import { getUrgentLimitSettings, getUrgentQtyMax } from '../services/urgentLimits.js';
@@ -393,7 +400,7 @@ const salesSubmitSchema = z.object({
 publicRouter.post(
   '/sales/submit',
   requireStoreSessionForPublic,
-  requirePublicWritesOpen,
+  requireSalesWritesOpen,
   publicSubmitLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const parsed = salesSubmitSchema.safeParse(req.body);
@@ -467,7 +474,7 @@ publicRouter.get(
 publicRouter.post(
   '/sales/import',
   requireStoreSessionForPublic,
-  requirePublicWritesOpen,
+  requireSalesWritesOpen,
   excelImportLimiter,
   upload.single('file'),
   asyncHandler(async (req: Request, res: Response) => {
@@ -1018,7 +1025,7 @@ const urgentBatchItemSchema = z.object({
 publicRouter.post(
   '/urgent/submit',
   requireStoreSessionForPublic,
-  requirePublicWritesOpen,
+  requireUrgentWritesOpen,
   publicSubmitLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const rawBody = req.body;
@@ -1301,7 +1308,7 @@ publicRouter.get(
 publicRouter.post(
   '/urgent/import',
   requireStoreSessionForPublic,
-  requirePublicWritesOpen,
+  requireUrgentWritesOpen,
   excelImportLimiter,
   upload.single('file'),
   asyncHandler(async (req: Request, res: Response) => {
@@ -1786,7 +1793,6 @@ const modifySchema = z.object({
 publicRouter.post(
   '/modify',
   requireStoreSessionForPublic,
-  requirePublicWritesOpen,
   publicSubmitLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const parsed = modifySchema.safeParse(req.body);
@@ -1821,8 +1827,22 @@ publicRouter.post(
       res.status(404).json({ error: '找不到相符申報' });
       return;
     }
-  if (existing.locked_at || existing.exported_at) {
+    if (existing.locked_at || existing.exported_at) {
       res.status(409).json({ error: '此申報已匯出並鎖定，不能修改' });
+      return;
+    }
+
+    // 平台暫停期間只放行已重開的申報類型（Urgent／突發性銷售）；行貨退貨維持只讀。
+    const modifyScope: PublicWriteScope =
+      existing.submission_type === 'urgent'
+        ? 'urgent'
+        : existing.submission_type === 'sales'
+          ? 'sales'
+          : existing.submission_type === 'return'
+            ? 'return'
+            : 'default';
+    if (isPublicWriteSuspendedFor(modifyScope)) {
+      sendPublicWriteSuspended(res);
       return;
     }
 

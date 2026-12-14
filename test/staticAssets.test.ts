@@ -644,45 +644,49 @@ describe('static asset freshness', () => {
     expect(help.slice(logoutAt, logoutAt + 400)).toContain('x-csrf-token');
   });
 
-  it('keeps 行貨退貨 paused together with the rest of the platform', () => {
+  it('reopens 一般NDRF, Urgent and 突發性銷售 while keeping 行貨退貨 paused', () => {
     const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
     const returnPage = read('public/return.html');
+    const storePage = read('public/portal/store.html');
     const lookupPage = read('public/lookup.html');
     const indexPage = read('public/index.html');
     const publicRoutes = read('src/routes/public.ts');
 
-    // 退貨頁由平台暫停腳本接管，導覽與首頁卡片都要顯示暫停
+    // 行貨退貨仍由平台暫停腳本接管，導覽與首頁卡片維持暫停
     expect(returnPage).toContain('/js/service-suspension.js');
     expect(returnPage).toContain(
       '<a href="/return.html" class="active nav-paused" aria-current="page" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>',
     );
     expect(indexPage).toContain('行貨退貨報數<span class="badge-paused">暫停收單</span>');
 
-    // 其他服務同樣被前端暫停腳本鎖住
-    expect(read('public/urgent.html')).toContain('/js/service-suspension.js');
-    expect(read('public/sales.html')).toContain('/js/service-suspension.js');
+    // 一般 NDRF 頁面已重開（表單與 Excel 上載不再隱藏，亦不載入暫停腳本）
+    expect(storePage).not.toContain('一般 NDRF 申報（暫停）');
+    expect(storePage).not.toContain('/js/service-suspension.js');
+    expect(indexPage).not.toContain('一般NDRF申報<span class="badge-paused">暫停收單</span>');
+    expect(indexPage).not.toContain('Urgent Order<span class="badge-paused">暫停收單</span>');
+    expect(indexPage).not.toContain('突發性銷售<span class="badge-paused">暫停收單</span>');
 
-    // 後端：退貨提交／匯入與修改全部落在平台暫停守衛之內，沒有逐類型豁免
+    // 後端：Urgent／突發性銷售使用各自重開守衛，行貨退貨維持由平台暫停攔截
     const between = (from: string, to: string) => publicRoutes.slice(
       publicRoutes.indexOf(from),
       publicRoutes.indexOf(to),
     );
-    const returnSubmit = between("'/return/submit'", "'/return/template'");
-    expect(returnSubmit).toContain('requirePublicWritesOpen');
-    expect(returnSubmit).not.toContain('requireReturnWritesOpen');
-    const returnImport = between("'/return/import'", "'/return/import/record'");
-    expect(returnImport).toContain('requirePublicWritesOpen');
-    expect(returnImport).not.toContain('requireReturnWritesOpen');
+    expect(between("'/urgent/submit'", "'/urgent/template'")).toContain('requireUrgentWritesOpen');
+    expect(between("'/urgent/import'", "'/urgent/import/record'")).toContain('requireUrgentWritesOpen');
+    expect(between("'/sales/submit'", "'/sales/template'")).toContain('requireSalesWritesOpen');
+    expect(between("'/sales/import'", "'/sales/import/record'")).toContain('requireSalesWritesOpen');
+    expect(between("'/return/submit'", "'/return/template'")).toContain('requirePublicWritesOpen');
+    expect(between("'/return/import'", "'/return/import/record'")).toContain('requirePublicWritesOpen');
 
-    // 查詢／修改頁整體封鎖，lookup.js 不再逐單判斷
+    // 查詢／修改頁改為逐單按類型判斷：Urgent／突發性銷售放行，行貨退貨維持只讀
     expect(lookupPage).toContain('/js/service-suspension.js');
-    expect(read('public/js/lookup.js')).not.toContain('suspendedFor');
+    expect(read('public/js/lookup.js')).toContain('suspendedFor');
 
-    // 教學頁要跟得上：第 9 節標明暫停
+    // 教學頁要跟得上：第 9 節維持標明暫停
     expect(read('public/help.html')).toContain('9. 行貨退貨報數（暫停收單，仍可進入查看）');
   });
 
-  it('tells stores to use the company Portal from every paused page', () => {
+  it('tells stores to use the company Portal from paused pages', () => {
     const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
     const suspension = read('public/js/service-suspension.js');
 
@@ -690,9 +694,8 @@ describe('static asset freshness', () => {
     expect(suspension).toContain('店舖申報的項目，需要使用公司 Portal 提交');
     expect(suspension).toContain('http://portal.sasa.com/PIS/app?page=Calendar&service=page');
 
-    // 已暫停的頁面全部載入同一個暫停腳本，橫幅才會出現。
+    // 維持暫停的頁面（及受重開旗標控制的頁面）仍保留暫停腳本。
     for (const page of [
-      'public/portal/store.html',
       'public/urgent.html',
       'public/sales.html',
       'public/return.html',
@@ -701,9 +704,8 @@ describe('static asset freshness', () => {
       expect(read(page), page).toContain('/js/service-suspension.js');
     }
 
-    // 首頁的暫停服務卡片上方亦要有同一個入口。
+    // 首頁亦保留公司 Portal 入口提示。
     const home = read('public/index.html');
-    expect(home).toContain('店舖申報的項目');
     expect(home).toContain('portal.sasa.com/PIS/app?page=Calendar');
   });
 

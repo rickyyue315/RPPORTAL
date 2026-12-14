@@ -121,6 +121,8 @@ export function createApp() {
         publicWriteSuspension: {
           enabled: config.publicWriteSuspensionEnabled,
           suspendAt: config.publicWriteSuspensionAt,
+          urgentReopened: config.publicUrgentWritesReopened,
+          salesReopened: config.publicSalesWritesReopened,
         },
       })};`);
   });

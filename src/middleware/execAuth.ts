@@ -7,6 +7,12 @@ export interface ExecActor {
   kind: 'exec' | 'admin';
   username: string;
   displayName: string;
+  /** BUYER 字頭嘅 exec 帳號（例如 BUYER110）屬於 Buyer 檢視模式：預設顯示「零銷售店舖回覆」，不顯示管理層 GMROI 報表 */
+  isBuyerView: boolean;
+}
+
+export function isBuyerExecUsername(username: string | null | undefined): boolean {
+  return /^buyer/i.test((username ?? '').trim());
 }
 
 declare global {
@@ -36,6 +42,7 @@ export async function requireExecOrAdmin(req: Request, res: Response, next: Next
             kind: 'exec',
             username: user.username,
             displayName: user.display_name || user.username,
+            isBuyerView: isBuyerExecUsername(user.username),
           };
           next();
           return;
@@ -46,7 +53,7 @@ export async function requireExecOrAdmin(req: Request, res: Response, next: Next
           const adminUser = await validateSession(adminTokenFallback);
           if (adminUser) {
             req.adminUsername = adminUser;
-            req.execActor = { kind: 'admin', username: adminUser, displayName: `${adminUser}（Admin 預覽）` };
+            req.execActor = { kind: 'admin', username: adminUser, displayName: `${adminUser}（Admin 預覽）`, isBuyerView: false };
             next();
             return;
           }
@@ -61,7 +68,7 @@ export async function requireExecOrAdmin(req: Request, res: Response, next: Next
       const adminUser = await validateSession(adminToken);
       if (adminUser) {
         req.adminUsername = adminUser;
-        req.execActor = { kind: 'admin', username: adminUser, displayName: `${adminUser}（Admin 預覽）` };
+        req.execActor = { kind: 'admin', username: adminUser, displayName: `${adminUser}（Admin 預覽）`, isBuyerView: false };
         next();
         return;
       }
@@ -71,4 +78,13 @@ export async function requireExecOrAdmin(req: Request, res: Response, next: Next
   } catch (err) {
     next(err);
   }
+}
+
+/** 僅限非 BUYER 字頭之管理層帳號或 Admin 存取 S27 GMROI 報表 */
+export function requireFullExecOrAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (req.execActor?.isBuyerView) {
+    res.status(403).json({ error: '此 GMROI 報表僅限管理層查閱' });
+    return;
+  }
+  next();
 }

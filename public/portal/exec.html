@@ -38,10 +38,10 @@
       <div class="exec-header-inner">
         <div class="header-top">
           <div class="brand-block">
-            <div class="brand-logo">S27</div>
+            <div class="brand-logo" id="exec_brand_logo">S27</div>
             <div class="brand-title">
-              <h1>全公司 SKU 組合與 GMROI 管理層儀表板</h1>
-              <div class="sub">
+              <h1 id="exec_header_title">全公司 SKU 組合與 GMROI 管理層儀表板</h1>
+              <div class="sub" id="exec_header_sub">
                 <span>RP Connect · Executive Portal</span>
                 <span>·</span>
                 <span id="meta_period_text">載入中…</span>
@@ -52,7 +52,7 @@
           </div>
 
           <div class="header-controls">
-            <div class="week-picker-wrap">
+            <div class="week-picker-wrap" id="week_picker_wrap">
               <label for="week_selector">📅 報表期數</label>
               <select id="week_selector"></select>
             </div>
@@ -1232,7 +1232,6 @@
                     <option value="stores">涉及店舖數（多→少）</option>
                     <option value="weeks">跨越週數（多→少）</option>
                     <option value="notes">補充說明次數（多→少）</option>
-                    <option value="gmroi_asc">全線 GMROI（低→高）</option>
                   </select>
                 </div>
               </div>

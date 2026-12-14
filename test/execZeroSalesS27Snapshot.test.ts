@@ -147,9 +147,6 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
       po_qty: 300,
       blocked_qty: 25,
       turndays: 96.5,
-      gmroi: 1.67,
-      shop_gmroi: 4,
-      wh_ratio: 2.4,
       status: 'Active',
       price: 218,
       price_band: '$200–$399',
@@ -186,11 +183,6 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(byBand.status).toBe(200);
     expect(byBand.body.skus).toHaveLength(1);
     expect(byBand.body.skus[0].sku).toBe('SKU-A');
-
-    const sortedGmroi = await agent.get('/api/portal/exec/zero-sales/replies?sort=gmroi_asc');
-    expect(sortedGmroi.status).toBe(200);
-    expect(sortedGmroi.body.skus[0].sku).toBe('SKU-A');
-    expect(sortedGmroi.body.skus[1].sku).toBe('SKU-B');
   });
 
   it('classifies full-line out of stock and stock-without-on-order', async () => {
@@ -222,9 +214,6 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(res.body.total_count).toBe(2);
     expect(res.body.s27.stock_qty).toBe(1240);
     expect(res.body.s27.po_qty).toBe(300);
-    expect(res.body.s27.gmroi).toBe(1.67);
-    expect(res.body.s27.shop_gmroi).toBe(4);
-    expect(res.body.s27.wh_ratio).toBe(2.4);
     expect(res.body.s27_meta.matched).toBe(1);
   });
 
@@ -254,9 +243,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(headers).toContain('全線存貨件數');
     expect(headers).toContain('在途採購單件數');
     expect(headers).toContain('貨況判斷');
-    expect(headers).toContain('全線 GMROI');
-    expect(headers).toContain('店舖 GMROI');
-    expect(headers).toContain('倉庫倍率');
+    expect(headers).not.toContain('全線 GMROI');
+    expect(headers).not.toContain('店舖 GMROI');
+    expect(headers).not.toContain('倉庫倍率');
 
     const iStatus = headers.indexOf('SKU Status') + 1;
     const iSupply = headers.indexOf('Supply Source') + 1;
@@ -266,9 +255,6 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     const iStock = headers.indexOf('全線存貨件數') + 1;
     const iPo = headers.indexOf('在途採購單件數') + 1;
     const iFlag = headers.indexOf('貨況判斷') + 1;
-    const iGmroi = headers.indexOf('全線 GMROI') + 1;
-    const iShopGmroi = headers.indexOf('店舖 GMROI') + 1;
-    const iWhRatio = headers.indexOf('倉庫倍率') + 1;
     const iSku = headers.indexOf('SKU') + 1;
 
     let rowA: ExcelJS.Row | null = null;
@@ -285,45 +271,59 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(rowA!.getCell(iStock).value).toBe(1240);
     expect(rowA!.getCell(iPo).value).toBe(300);
     expect(String(rowA!.getCell(iFlag).value)).toBe('有貨仍在途');
-    expect(rowA!.getCell(iGmroi).value).toBe(1.67);
-    expect(rowA!.getCell(iShopGmroi).value).toBe(4);
-    expect(rowA!.getCell(iWhRatio).value).toBe(2.4);
   });
 
-  it('suppresses wh_ratio for normal Vendor items (<=1.05x) but retains it when Vendor has anomalous warehouse stock (>1.05x)', async () => {
-    const agent = request.agent(app);
-    await loginAsAdmin(agent);
+  it('marks BUYER-prefixed exec accounts as isBuyerView, blocks S27 GMROI endpoints, and allows zero-sales replies', async () => {
+    const adminAgent = request.agent(app);
+    await loginAsAdmin(adminAgent);
+    const adminCsrf = await getCsrf(adminAgent);
 
-    // 暫時喺最新一期（2026-12-09）插入 SKU-B（Supply Source = Vendor）
-    const latestBatch = await db.query<{ id: string }>(
-      `SELECT id FROM s27_batches WHERE report_date = '2026-12-09' LIMIT 1`,
-    );
-    const latestId = latestBatch.rows[0]!.id;
+    const accBuyer = await adminAgent
+      .post('/api/admin/s27/exec-accounts')
+      .set('x-csrf-token', adminCsrf)
+      .send({ username: 'BUYER110', display_name: 'Natalie Wong' });
+    expect(accBuyer.status).toBe(201);
+    const buyerPass = accBuyer.body.account.initial_password as string;
 
-    // 1) 正常行貨直送：全線 GMROI = 店舖 GMROI = 2.10（倍率 1.0x）→ wh_ratio 必須為 null
-    await db.query(
-      `INSERT INTO s27_sku_details (batch_id, sku, stock_cost, po_qty, blocked_qty, turndays, gmroi, shop_gmroi, extra_json)
-       VALUES ($1, 'SKU-B', 30000, 0, 0, 80, 2.10, 2.10, '{"stockQty": 200, "status": "Active"}'::jsonb)`,
-      [latestId],
-    );
+    const accExec = await adminAgent
+      .post('/api/admin/s27/exec-accounts')
+      .set('x-csrf-token', adminCsrf)
+      .send({ username: 'EXEC01', display_name: 'COO' });
+    expect(accExec.status).toBe(201);
+    const execPass = accExec.body.account.initial_password as string;
 
-    let res = await agent.get('/api/portal/exec/zero-sales/replies');
-    let skuB = res.body.skus.find((s: { sku: string }) => s.sku === 'SKU-B');
-    expect(skuB.supply_source).toBe('Vendor');
-    expect(skuB.s27.gmroi).toBe(2.1);
-    expect(skuB.s27.wh_ratio).toBeNull();
+    // 1) BUYER110 登入 → isBuyerView = true，S27 GMROI 回 403，零銷售回覆回 200
+    const buyerAgent = request.agent(app);
+    const csrf1 = await getCsrf(buyerAgent);
+    const loginBuyer = await buyerAgent
+      .post('/api/portal/exec/login')
+      .set('x-csrf-token', csrf1)
+      .send({ username: 'BUYER110', password: buyerPass });
+    expect(loginBuyer.status).toBe(200);
+    expect(loginBuyer.body.actor.isBuyerView).toBe(true);
 
-    // 2) 行貨異常有倉存：shop_gmroi 1.80 / gmroi 1.00 = 1.8x > 1.05x → 保留 wh_ratio 提醒檢查
-    await db.query(
-      `UPDATE s27_sku_details SET gmroi = 1.00, shop_gmroi = 1.80 WHERE batch_id = $1 AND sku = 'SKU-B'`,
-      [latestId],
-    );
-    res = await agent.get('/api/portal/exec/zero-sales/replies');
-    skuB = res.body.skus.find((s: { sku: string }) => s.sku === 'SKU-B');
-    expect(skuB.s27.wh_ratio).toBe(1.8);
+    const meBuyer = await buyerAgent.get('/api/portal/exec/me');
+    expect(meBuyer.status).toBe(200);
+    expect(meBuyer.body.actor.isBuyerView).toBe(true);
 
-    // 清理測試資料
-    await db.query(`DELETE FROM s27_sku_details WHERE batch_id = $1 AND sku = 'SKU-B'`, [latestId]);
+    const blockedOverview = await buyerAgent.get('/api/portal/exec/s27/overview');
+    expect(blockedOverview.status).toBe(403);
+
+    const allowedZs = await buyerAgent.get('/api/portal/exec/zero-sales/replies');
+    expect(allowedZs.status).toBe(200);
+
+    // 2) EXEC01 登入 → isBuyerView = false，可正常讀取 S27 GMROI
+    const execAgent = request.agent(app);
+    const csrf2 = await getCsrf(execAgent);
+    const loginExec = await execAgent
+      .post('/api/portal/exec/login')
+      .set('x-csrf-token', csrf2)
+      .send({ username: 'EXEC01', password: execPass });
+    expect(loginExec.status).toBe(200);
+    expect(loginExec.body.actor.isBuyerView).toBe(false);
+
+    const allowedOverview = await execAgent.get('/api/portal/exec/s27/overview');
+    expect(allowedOverview.status).toBe(200);
   });
 
   it('leaves the S27 columns blank (not zero) when the latest S27 has no details', async () => {

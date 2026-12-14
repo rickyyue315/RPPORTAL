@@ -3190,6 +3190,21 @@
     return `<span class="zrh-price-tag" title="S27 價格帶 / 零售價">${esc(text)}</span>`;
   }
 
+  function zrhWhRatioBadge(whRatio) {
+    if (whRatio == null || !Number.isFinite(Number(whRatio))) return '';
+    const v = Number(whRatio);
+    let cls = 'is-normal';
+    let hint = '倉庫倍率 = 店舖 GMROI ÷ 全線 GMROI（1 + 倉存÷店存）';
+    if (v >= 2.5) {
+      cls = 'is-high';
+      hint = '倉庫倍率偏高（≥2.5x）：倉庫存貨明顯重於店舖，須分辨採購過量或補貨卡住';
+    } else if (v <= 1.15) {
+      cls = 'is-low';
+      hint = '倉庫倍率偏低（≤1.15x）：存貨高度集中於店舖，留意過度派貨或斷貨風險';
+    }
+    return `<span class="zrh-wh-ratio ${cls}" title="${esc(hint)}">倉倍 ${v.toFixed(1)}x</span>`;
+  }
+
   function zrhS27Cell(s27) {
     if (!s27) {
       return '<span class="zrh-s27-na">—</span><span class="zrh-s27-sub">S27 未對上</span>';
@@ -3197,9 +3212,19 @@
     const stock = s27.stock_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b>${fmtInt(s27.stock_qty)}</b>`;
     const po = s27.po_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b class="${Number(s27.po_qty) > 0 ? 'is-alert' : ''}">${fmtInt(s27.po_qty)}</b>`;
     const flag = s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : '';
+    const hasGmroi = s27.gmroi != null || s27.shop_gmroi != null;
+    const gmroiHtml = hasGmroi
+      ? `<div class="zrh-s27-gmroi" title="全線 GMROI（含倉庫）對照店舖 GMROI">
+           <span>GMROI</span>
+           <b class="${s27.gmroi != null && Number(s27.gmroi) < 1 ? 'is-alert' : ''}">${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'}</b>
+           <em>/ 店 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}</em>
+         </div>
+         ${zrhWhRatioBadge(s27.wh_ratio)}`
+      : '';
     return `<div class="zrh-s27-line"><span>存貨</span>${stock}<em>件</em></div>
             <div class="zrh-s27-line"><span>在途</span>${po}<em>件</em></div>
-            ${flag}`;
+            ${flag}
+            ${gmroiHtml}`;
   }
 
   function renderZrhBySku(container, skus, totalSkuCount) {
@@ -3271,7 +3296,7 @@
               <th>#</th>
               <th>SKU / 貨品資訊</th>
               <th>出現熱度<small>回覆次數 · 店數 · 週數</small></th>
-              <th>最新 S27 貨況<small>全線存貨 · 在途 PO</small></th>
+              <th>最新 S27 貨況<small>存貨 · 在途 · GMROI</small></th>
               <th>最主要原因<small>佔該 SKU 比例</small></th>
               <th>全歷史原因分佈</th>
               <th>代表性補充說明</th>
@@ -3330,9 +3355,13 @@
     const s27 = cached.s27 || null;
     const s27Stock = s27 && s27.stock_qty != null ? `${fmtInt(s27.stock_qty)} 件` : '—';
     const s27Po = s27 && s27.po_qty != null ? `${fmtInt(s27.po_qty)} 件` : '—';
+    const s27GmroiChip = s27 && (s27.gmroi != null || s27.shop_gmroi != null)
+      ? `<span class="zrh-chip" title="全線 GMROI（含倉庫）對照店舖 GMROI">全線 GMROI ${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'} · 店舖 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}</span>${zrhWhRatioBadge(s27.wh_ratio)}`
+      : '';
     const s27Chips = s27
       ? `<span class="zrh-chip" title="最新一期 S27 報表的全公司快照，不是各店回覆當時的庫存">S27 ${esc(s27.report_date)}：全線存貨 ${s27Stock} · 在途 ${s27Po}</span>
-         ${s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : ''}`
+         ${s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : ''}
+         ${s27GmroiChip}`
       : '';
     const statusChip = zrhSkuStatusBadge(cached.sku_status || skuRow.sku_status, cached.sku_status_source || skuRow.sku_status_source);
     const priceChip = zrhPriceTag(cached.price_band || skuRow.price_band, cached.retail_price ?? skuRow.retail_price);

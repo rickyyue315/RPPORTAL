@@ -117,8 +117,8 @@ beforeAll(async () => {
      RETURNING id`,
   );
   await db.query(
-    `INSERT INTO s27_sku_details (batch_id, sku, stock_cost, po_qty, blocked_qty, turndays, extra_json)
-     VALUES ($1, ' sku-a ', 120000, 300, 25, 96.5, '{"stockQty": 1240, "status": "Active", "price": 218, "band": "$200–$399"}'::jsonb)`,
+    `INSERT INTO s27_sku_details (batch_id, sku, stock_cost, po_qty, blocked_qty, turndays, gmroi, shop_gmroi, extra_json)
+     VALUES ($1, ' sku-a ', 120000, 300, 25, 96.5, 1.67, 4.00, '{"stockQty": 1240, "status": "Active", "price": 218, "band": "$200–$399"}'::jsonb)`,
     [newBatch.rows[0]!.id],
   );
 });
@@ -145,6 +145,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
       po_qty: 300,
       blocked_qty: 25,
       turndays: 96.5,
+      gmroi: 1.67,
+      shop_gmroi: 4,
+      wh_ratio: 2.4,
       status: 'Active',
       price: 218,
       price_band: '$200–$399',
@@ -181,6 +184,11 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(byBand.status).toBe(200);
     expect(byBand.body.skus).toHaveLength(1);
     expect(byBand.body.skus[0].sku).toBe('SKU-A');
+
+    const sortedGmroi = await agent.get('/api/portal/exec/zero-sales/replies?sort=gmroi_asc');
+    expect(sortedGmroi.status).toBe(200);
+    expect(sortedGmroi.body.skus[0].sku).toBe('SKU-A');
+    expect(sortedGmroi.body.skus[1].sku).toBe('SKU-B');
   });
 
   it('classifies full-line out of stock and stock-without-on-order', async () => {
@@ -212,6 +220,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(res.body.total_count).toBe(2);
     expect(res.body.s27.stock_qty).toBe(1240);
     expect(res.body.s27.po_qty).toBe(300);
+    expect(res.body.s27.gmroi).toBe(1.67);
+    expect(res.body.s27.shop_gmroi).toBe(4);
+    expect(res.body.s27.wh_ratio).toBe(2.4);
     expect(res.body.s27_meta.matched).toBe(1);
   });
 
@@ -240,6 +251,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(headers).toContain('全線存貨件數');
     expect(headers).toContain('在途採購單件數');
     expect(headers).toContain('貨況判斷');
+    expect(headers).toContain('全線 GMROI');
+    expect(headers).toContain('店舖 GMROI');
+    expect(headers).toContain('倉庫倍率');
 
     const iStatus = headers.indexOf('SKU Status') + 1;
     const iPrice = headers.indexOf('零售價') + 1;
@@ -248,6 +262,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     const iStock = headers.indexOf('全線存貨件數') + 1;
     const iPo = headers.indexOf('在途採購單件數') + 1;
     const iFlag = headers.indexOf('貨況判斷') + 1;
+    const iGmroi = headers.indexOf('全線 GMROI') + 1;
+    const iShopGmroi = headers.indexOf('店舖 GMROI') + 1;
+    const iWhRatio = headers.indexOf('倉庫倍率') + 1;
     const iSku = headers.indexOf('SKU') + 1;
 
     let rowA: ExcelJS.Row | null = null;
@@ -263,6 +280,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(rowA!.getCell(iStock).value).toBe(1240);
     expect(rowA!.getCell(iPo).value).toBe(300);
     expect(String(rowA!.getCell(iFlag).value)).toBe('有貨仍在途');
+    expect(rowA!.getCell(iGmroi).value).toBe(1.67);
+    expect(rowA!.getCell(iShopGmroi).value).toBe(4);
+    expect(rowA!.getCell(iWhRatio).value).toBe(2.4);
   });
 
   it('leaves the S27 columns blank (not zero) when the latest S27 has no details', async () => {

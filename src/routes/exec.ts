@@ -288,7 +288,9 @@ function parseZeroSalesReplyFilter(q: Request['query']) {
   const source: ZeroSalesReplyHistorySource = q.source === 'manual' ? 'manual' : 'all';
   const sortRaw = typeof q.sort === 'string' ? q.sort.trim() : 'count';
   const sort: ZeroSalesReplyHistorySort =
-    sortRaw === 'stores' || sortRaw === 'weeks' || sortRaw === 'notes' ? sortRaw : 'count';
+    sortRaw === 'stores' || sortRaw === 'weeks' || sortRaw === 'notes' || sortRaw === 'gmroi_asc'
+      ? sortRaw
+      : 'count';
   const limit = typeof q.limit === 'string' && /^\d+$/.test(q.limit) ? Number(q.limit) : undefined;
   return {
     range,

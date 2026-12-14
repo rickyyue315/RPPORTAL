@@ -2493,7 +2493,7 @@ export async function listZeroSalesBuyerFollowup(
 
 export type ZeroSalesReplyHistoryRange = 'all' | '12w' | '8w' | '4w';
 export type ZeroSalesReplyHistorySource = 'all' | 'manual';
-export type ZeroSalesReplyHistorySort = 'count' | 'stores' | 'weeks' | 'notes';
+export type ZeroSalesReplyHistorySort = 'count' | 'stores' | 'weeks' | 'notes' | 'gmroi_asc';
 export type ZeroSalesReplyOrigin = 'manual' | 'auto' | 'admin';
 
 export interface ZeroSalesReplyHistoryFilter {
@@ -2535,6 +2535,12 @@ export interface ZeroSalesS27Snapshot {
   blocked_qty: number | null;
   /** 全線周轉日數 */
   turndays: number | null;
+  /** 全線 GMROI（含倉庫） */
+  gmroi: number | null;
+  /** 店舖 GMROI（對照） */
+  shop_gmroi: number | null;
+  /** GMROI 倉庫倍率 = 店舖 GMROI ÷ 全線 GMROI = 1 + 倉庫存貨成本 ÷ 店舖存貨成本 */
+  wh_ratio: number | null;
   /** S27 最新 SKU Status（例如 Active / Discontinue） */
   status: string;
   /** S27 零售價 */
@@ -3015,6 +3021,8 @@ async function loadLatestS27Snapshot(skus: string[]): Promise<{
     po_qty: number | string | null;
     blocked_qty: number | string | null;
     turndays: number | string | null;
+    gmroi: number | string | null;
+    shop_gmroi: number | string | null;
     sku_status_text: string | null;
     price_text: string | null;
     price_band_text: string | null;
@@ -3022,7 +3030,7 @@ async function loadLatestS27Snapshot(skus: string[]): Promise<{
     `SELECT DISTINCT ON (upper(btrim(sku)))
             upper(btrim(sku)) AS sku_key,
             NULLIF(btrim(extra_json->>'stockQty'), '') AS stock_qty_text,
-            po_qty, blocked_qty, turndays,
+            po_qty, blocked_qty, turndays, gmroi, shop_gmroi,
             NULLIF(btrim(extra_json->>'status'), '') AS sku_status_text,
             NULLIF(btrim(extra_json->>'price'), '') AS price_text,
             NULLIF(btrim(extra_json->>'band'), '') AS price_band_text
@@ -3037,6 +3045,11 @@ async function loadLatestS27Snapshot(skus: string[]): Promise<{
   for (const row of r.rows) {
     const stockQty = numOrNull(row.stock_qty_text);
     const poQty = numOrNull(row.po_qty);
+    const gmroi = numOrNull(row.gmroi);
+    const shopGmroi = numOrNull(row.shop_gmroi);
+    const whRatio = gmroi !== null && gmroi > 0 && shopGmroi !== null && shopGmroi >= 0
+      ? Math.round((shopGmroi / gmroi) * 100) / 100
+      : null;
     const flag = classifyS27Flag(stockQty, poQty);
     bySku.set(row.sku_key, {
       report_date: batch.report_date,
@@ -3044,6 +3057,9 @@ async function loadLatestS27Snapshot(skus: string[]): Promise<{
       po_qty: poQty,
       blocked_qty: numOrNull(row.blocked_qty),
       turndays: numOrNull(row.turndays),
+      gmroi,
+      shop_gmroi: shopGmroi,
+      wh_ratio: whRatio,
       status: (row.sku_status_text ?? '').trim(),
       price: numOrNull(row.price_text),
       price_band: (row.price_band_text ?? '').trim(),
@@ -3065,7 +3081,9 @@ export async function getZeroSalesReplyHistory(
     filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
   const source: ZeroSalesReplyHistorySource = filter.source === 'manual' ? 'manual' : 'all';
   const sort: ZeroSalesReplyHistorySort =
-    filter.sort === 'stores' || filter.sort === 'weeks' || filter.sort === 'notes' ? filter.sort : 'count';
+    filter.sort === 'stores' || filter.sort === 'weeks' || filter.sort === 'notes' || filter.sort === 'gmroi_asc'
+      ? filter.sort
+      : 'count';
   const limit = Math.min(500, Math.max(10, Math.floor(filter.limit ?? 200) || 200));
 
   const { totalBatches, rows: rawRows, reasonOrder, storeNameBySite, omBySite } = await loadRawReplyHistory({ range });
@@ -3395,6 +3413,15 @@ export async function getZeroSalesReplyHistory(
     if (sort === 'stores') return b.store_count - a.store_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
     if (sort === 'weeks') return b.week_count - a.week_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
     if (sort === 'notes') return b.note_count - a.note_count || b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+    if (sort === 'gmroi_asc') {
+      const ga = a.s27?.gmroi ?? null;
+      const gb = b.s27?.gmroi ?? null;
+      if (ga === null && gb === null) return b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+      if (ga === null) return 1;
+      if (gb === null) return -1;
+      if (ga !== gb) return ga - gb;
+      return b.reply_count - a.reply_count || a.sku.localeCompare(b.sku);
+    }
     return b.reply_count - a.reply_count || b.store_count - a.store_count || a.sku.localeCompare(b.sku);
   });
 
@@ -3662,6 +3689,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
     '排名', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1',
     'SKU Status', '零售價', '價格帶',
     'S27 報表日', '全線存貨件數', '在途採購單件數', '貨況判斷',
+    '全線 GMROI', '店舖 GMROI', '倉庫倍率',
     '累計回覆次數', '涉及店數', '跨越週數',
     '最主要原因', '主要原因佔比', '多店同因提示',
     '全歷史原因分佈', '補充說明數', '代表性補充說明', '最後週次',
@@ -3687,6 +3715,9 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       s.s27 && s.s27.stock_qty !== null ? s.s27.stock_qty : '',
       s.s27 && s.s27.po_qty !== null ? s.s27.po_qty : '',
       s.s27 ? sanitizeExcelFormulaCell(s.s27.flag_label) : '',
+      s.s27 && s.s27.gmroi !== null ? s.s27.gmroi : '',
+      s.s27 && s.s27.shop_gmroi !== null ? s.s27.shop_gmroi : '',
+      s.s27 && s.s27.wh_ratio !== null ? s.s27.wh_ratio : '',
       s.reply_count,
       s.store_count,
       s.week_count,
@@ -3699,7 +3730,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(s.latest_week),
     ]);
   });
-  [8, 16, 18, 34, 16, 16, 14, 11, 14, 12, 14, 16, 14, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
+  [8, 16, 18, 34, 16, 16, 14, 11, 14, 12, 14, 16, 14, 12, 12, 11, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
     ws1.getColumn(i + 1).width = w;
   });
 

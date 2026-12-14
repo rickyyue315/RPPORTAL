@@ -295,6 +295,8 @@ function parseZeroSalesReplyFilter(q: Request['query']) {
     source,
     buyer: typeof q.buyer === 'string' ? q.buyer.trim() : undefined,
     reason: typeof q.reason === 'string' ? q.reason.trim() : undefined,
+    skuStatus: typeof q.skuStatus === 'string' ? q.skuStatus.trim() : undefined,
+    priceBand: typeof q.priceBand === 'string' ? q.priceBand.trim() : undefined,
     q: typeof q.q === 'string' ? q.q.trim() : undefined,
     sort,
     limit,
@@ -330,6 +332,8 @@ execRouter.get(
         source: filter.source,
         buyer: filter.buyer || '',
         reason: filter.reason || '',
+        skuStatus: filter.skuStatus || '',
+        priceBand: filter.priceBand || '',
         rowCount,
         skuCount,
       },
@@ -357,6 +361,8 @@ execRouter.get(
       source: filter.source,
       buyer: filter.buyer,
       reason: filter.reason,
+      skuStatus: filter.skuStatus,
+      priceBand: filter.priceBand,
       q: filter.q,
     });
     if (!detail) {

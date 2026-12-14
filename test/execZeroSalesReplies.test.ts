@@ -233,7 +233,7 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
     expect(notFound.status).toBe(404);
   });
 
-  it('exports a 2-sheet Excel workbook and records audit event', async () => {
+  it('exports a 4-sheet Excel workbook and records audit event', async () => {
     const agent = request.agent(app);
     await loginAsAdmin(agent);
 
@@ -250,10 +250,16 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(res.body as Buffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['經常出現 SKU 原因統計', '歷次店舖回覆明細', '按 Buyer 原因統計']);
+    expect(wb.worksheets.map((w) => w.name)).toEqual([
+      '經常出現 SKU 原因統計',
+      '歷次店舖回覆明細',
+      '按 Buyer 原因統計',
+      '按 SKU Status 原因統計',
+    ]);
     expect(wb.worksheets[0]!.rowCount).toBe(3); // header + 2 SKUs
     expect(wb.worksheets[1]!.rowCount).toBe(6); // header + 5 replied rows
     expect(wb.worksheets[2]!.rowCount).toBe(3); // header + 2 Buyers
+    expect(wb.worksheets[3]!.rowCount).toBe(2); // header + 1 status bucket（未有狀態）
 
     const audit = await db.query(`SELECT event_type FROM audit_events WHERE event_type = 'zero_sales_exec_reply_export'`);
     expect(audit.rows.length).toBeGreaterThanOrEqual(1);

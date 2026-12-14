@@ -42,6 +42,8 @@
     zsReplyRange: 'all',
     zsReplySource: 'all',
     zsReplyBuyer: '',
+    zsReplySkuStatus: '',
+    zsReplyPriceBand: '',
     zsReplyReason: '',
     zsReplyQ: '',
     zsReplySort: 'count',
@@ -2300,6 +2302,14 @@
       state.zsReplyBuyer = e.target.value || '';
       reloadZrh();
     });
+    $('zrh_sku_status')?.addEventListener('change', (e) => {
+      state.zsReplySkuStatus = e.target.value || '';
+      reloadZrh();
+    });
+    $('zrh_price_band')?.addEventListener('change', (e) => {
+      state.zsReplyPriceBand = e.target.value || '';
+      reloadZrh();
+    });
     $('zrh_reason')?.addEventListener('change', (e) => {
       state.zsReplyReason = e.target.value || '';
       reloadZrh();
@@ -2318,12 +2328,16 @@
       state.zsReplyRange = 'all';
       state.zsReplySource = 'all';
       state.zsReplyBuyer = '';
+      state.zsReplySkuStatus = '';
+      state.zsReplyPriceBand = '';
       state.zsReplyReason = '';
       state.zsReplyQ = '';
       state.zsReplySort = 'count';
       if ($('zrh_range')) $('zrh_range').value = 'all';
       if ($('zrh_source')) $('zrh_source').value = 'all';
       if ($('zrh_buyer')) $('zrh_buyer').value = '';
+      if ($('zrh_sku_status')) $('zrh_sku_status').value = '';
+      if ($('zrh_price_band')) $('zrh_price_band').value = '';
       if ($('zrh_reason')) $('zrh_reason').value = '';
       if ($('zrh_q')) $('zrh_q').value = '';
       if ($('zrh_sort')) $('zrh_sort').value = 'count';
@@ -2980,6 +2994,8 @@
     if (state.zsReplyRange && state.zsReplyRange !== 'all') p.set('range', state.zsReplyRange);
     if (state.zsReplySource && state.zsReplySource !== 'all') p.set('source', state.zsReplySource);
     if (state.zsReplyBuyer) p.set('buyer', state.zsReplyBuyer);
+    if (state.zsReplySkuStatus) p.set('skuStatus', state.zsReplySkuStatus);
+    if (state.zsReplyPriceBand) p.set('priceBand', state.zsReplyPriceBand);
     if (state.zsReplyReason) p.set('reason', state.zsReplyReason);
     if (state.zsReplyQ.trim()) p.set('q', state.zsReplyQ.trim());
     if (includeSort && state.zsReplySort && state.zsReplySort !== 'count') p.set('sort', state.zsReplySort);
@@ -3000,7 +3016,12 @@
       const data = await apiFetch(`/api/portal/exec/zero-sales/replies${qs ? `?${qs}` : ''}`);
       state.zsReplyData = data;
       state.zsReplyLoaded = true;
-      populateZrhDropdowns(data.buyer_options || [], data.reason_options || []);
+      populateZrhDropdowns(
+        data.buyer_options || [],
+        data.reason_options || [],
+        data.sku_status_options || [],
+        data.price_band_options || [],
+      );
       renderExecZsReplies();
     } catch (err) {
       if (errEl) {
@@ -3015,12 +3036,24 @@
     }
   }
 
-  function populateZrhDropdowns(buyers, reasons) {
+  function populateZrhDropdowns(buyers, reasons, skuStatuses = [], priceBands = []) {
     const bSel = $('zrh_buyer');
     if (bSel) {
       const cur = state.zsReplyBuyer;
       bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...buyers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`)].join('');
       bSel.value = cur;
+    }
+    const stSel = $('zrh_sku_status');
+    if (stSel) {
+      const cur = state.zsReplySkuStatus;
+      stSel.innerHTML = ['<option value="">全部狀態</option>', ...skuStatuses.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)].join('');
+      stSel.value = cur;
+    }
+    const pbSel = $('zrh_price_band');
+    if (pbSel) {
+      const cur = state.zsReplyPriceBand;
+      pbSel.innerHTML = ['<option value="">全部價格帶</option>', ...priceBands.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`)].join('');
+      pbSel.value = cur;
     }
     const rSel = $('zrh_reason');
     if (rSel) {
@@ -3127,8 +3160,34 @@
 
     if (state.zsReplyView === 'sku') renderZrhBySku(content, d.skus || [], Number(d.total_sku_count || 0));
     else if (state.zsReplyView === 'buyer') renderZrhByBuyer(content, d.by_buyer || []);
+    else if (state.zsReplyView === 'status') renderZrhByStatus(content, d.by_status || []);
     else if (state.zsReplyView === 'reason') renderZrhByReason(content, d.by_reason || []);
     else renderZrhByStore(content, d.by_store || []);
+  }
+
+  function zrhSkuStatusBadge(status, source = '') {
+    const raw = String(status || '').trim();
+    if (!raw) return '';
+    const norm = raw.toLowerCase();
+    let cls = 'is-other';
+    if (norm === 'active' || norm === 'a' || norm.startsWith('a -') || norm.startsWith('active')) cls = 'is-active';
+    else if (norm.includes('discont') || norm.includes('delist') || norm.includes('inactive') || norm === 'd' || norm.startsWith('d -') || norm.includes('停售') || norm.includes('清貨')) cls = 'is-discontinue';
+    else if (norm.includes('new') || norm.includes('season') || norm === 'n' || norm.startsWith('n -')) cls = 'is-new';
+    const title = source === 's27'
+      ? 'SKU Status（來自最新一期 S27）'
+      : source === 'zero_sales'
+        ? 'SKU Status（來自零銷售原表 Item Status）'
+        : 'SKU Status';
+    return `<span class="zrh-sku-status ${cls}" title="${esc(title)}">${esc(raw)}</span>`;
+  }
+
+  function zrhPriceTag(band, price) {
+    const b = String(band || '').trim();
+    const p = price != null && Number.isFinite(Number(price)) ? Number(price) : null;
+    if (!b && p == null) return '';
+    const pStr = p != null ? `$${Number.isInteger(p) ? fmtInt(p) : p.toFixed(1)}` : '';
+    const text = b && pStr ? `${b} · ${pStr}` : (b || pStr);
+    return `<span class="zrh-price-tag" title="S27 價格帶 / 零售價">${esc(text)}</span>`;
   }
 
   function zrhS27Cell(s27) {
@@ -3169,9 +3228,9 @@
         <tr class="zrh-main-row ${isOpen ? 'is-open' : ''}" data-zrh-sku="${esc(g.sku)}">
           <td class="num fw-700">${i + 1}</td>
           <td>
-            <span class="zrh-sku-code">${esc(g.sku)}</span>${g.brand ? `<span class="zrh-sku-brand">${esc(g.brand)}</span>` : ''}
+            <span class="zrh-sku-code">${esc(g.sku)}</span>${g.brand ? `<span class="zrh-sku-brand">${esc(g.brand)}</span>` : ''}${zrhSkuStatusBadge(g.sku_status, g.sku_status_source)}
             <span class="zrh-sku-desc">${esc(g.desc || '—')}</span>
-            <span class="zrh-sku-meta">${g.buyer ? `Buyer：${esc(g.buyer)}` : ''}${g.buyer && g.mch1 ? ' · ' : ''}${esc(g.mch1 || '')}</span>
+            <span class="zrh-sku-meta">${g.buyer ? `Buyer：${esc(g.buyer)}` : ''}${g.buyer && g.mch1 ? ' · ' : ''}${esc(g.mch1 || '')}${zrhPriceTag(g.price_band, g.retail_price)}</span>
           </td>
           <td>
             <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
@@ -3275,12 +3334,16 @@
       ? `<span class="zrh-chip" title="最新一期 S27 報表的全公司快照，不是各店回覆當時的庫存">S27 ${esc(s27.report_date)}：全線存貨 ${s27Stock} · 在途 ${s27Po}</span>
          ${s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : ''}`
       : '';
+    const statusChip = zrhSkuStatusBadge(cached.sku_status || skuRow.sku_status, cached.sku_status_source || skuRow.sku_status_source);
+    const priceChip = zrhPriceTag(cached.price_band || skuRow.price_band, cached.retail_price ?? skuRow.retail_price);
 
     return `
       <div class="zrh-detail-panel">
         <div class="zrh-detail-head">
           <span class="zrh-detail-title">${esc(skuRow.sku)} · ${esc(skuRow.brand)} ${esc(skuRow.desc)} — 歷次店舖回覆紀錄（共 ${fmtInt(items.length)} 筆）</span>
           <div class="zrh-detail-chips">
+            ${statusChip}
+            ${priceChip}
             ${s27Chips}
             <span class="zrh-chip">涉及 ${fmtInt(cached.store_count || 0)} 間店舖</span>
             <span class="zrh-chip">跨越 ${fmtInt(cached.week_count || 0)} 個週次</span>
@@ -3385,6 +3448,88 @@
         state.zsReplyExpandedSku = null;
         state.zsReplyDetailCache.clear();
         if ($('zrh_buyer')) $('zrh_buyer').value = buyer;
+        document.querySelectorAll('#zrh_view_btns .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === 'sku'));
+        void loadExecZsReplies();
+      });
+    });
+  }
+
+  function renderZrhByStatus(container, list) {
+    if (!list.length) {
+      container.innerHTML = '<div class="zrh-empty">暫無 SKU Status 回覆紀錄。</div>';
+      return;
+    }
+    const trs = list.map((g, i) => {
+      const topCol = zrhColor(g.top_reason_code, 0);
+      const miniSegs = (g.reasons || []).map((r, idx) =>
+        `<div style="width:${(r.pct * 100).toFixed(1)}%;background:${zrhColor(r.code, idx)}" title="${esc(r.label)}：${r.count} 筆 (${Math.round(r.pct * 100)}%)"></div>`
+      ).join('');
+      const miniTags = (g.reasons || []).slice(0, 3).map((r, idx) =>
+        `<span class="zrh-mini-tag"><span class="zrh-dot" style="background:${zrhColor(r.code, idx)}"></span>${esc(zrhShortLabel(r.label))} <b>${r.count}</b></span>`
+      ).join('');
+      const topSkusHtml = (g.top_skus || []).length
+        ? g.top_skus.map((s) =>
+            `<div style="font-size:11.5px;line-height:1.45;white-space:nowrap"><span class="zrh-sku-code">${esc(s.sku)}</span>${s.brand ? ` <span class="muted">${esc(s.brand)}</span>` : ''} <b>${fmtInt(s.count)}次</b></div>`
+          ).join('')
+        : '<span class="muted">—</span>';
+      const canDrill = g.sku_status && g.sku_status !== '（未有狀態）';
+      const statusCell = canDrill
+        ? zrhSkuStatusBadge(g.sku_status)
+        : `<span class="muted">${esc(g.sku_status || '（未有狀態）')}</span>`;
+      return `<tr>
+        <td class="num fw-700">${i + 1}</td>
+        <td style="white-space:nowrap">${statusCell}</td>
+        <td class="text-right">
+          <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
+          <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間店舖</div>
+        </td>
+        <td class="text-right">
+          <div class="num fw-700">${fmtInt(g.sku_count)}</div>
+          <div class="zrh-heat-sub">高頻 ${fmtInt(g.frequent_sku_count)} 款</div>
+        </td>
+        <td>
+          <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
+          <span class="zrh-reason-share">${fmtInt(g.top_reason_count)} / ${fmtInt(g.reply_count)} 筆（${Math.round((g.top_reason_pct || 0) * 100)}%）</span>
+        </td>
+        <td>
+          <div class="zrh-mini-bar">${miniSegs}</div>
+          <div class="zrh-mini-tags">${miniTags}</div>
+        </td>
+        <td>${topSkusHtml}</td>
+        <td class="text-right num">${fmtInt(g.note_count)}</td>
+        <td class="text-right">
+          ${canDrill ? `<button type="button" class="btn btn-sm" data-zrh-drill-status="${esc(g.sku_status)}">檢視 SKU →</button>` : ''}
+        </td>
+      </tr>`;
+    }).join('');
+    container.innerHTML = `
+      <div class="tbl-wrap">
+        <table class="zrh-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>SKU Status</th>
+              <th class="text-right">累計回覆<small>涉及店數</small></th>
+              <th class="text-right">涉及 SKU<small>高頻 ≥3次</small></th>
+              <th>最主要原因</th>
+              <th>原因分佈</th>
+              <th>Top 3 經常出現 SKU</th>
+              <th class="text-right">含補充說明</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${trs}</tbody>
+        </table>
+      </div>`;
+
+    container.querySelectorAll('[data-zrh-drill-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = btn.dataset.zrhDrillStatus || '';
+        state.zsReplySkuStatus = st;
+        state.zsReplyView = 'sku';
+        state.zsReplyExpandedSku = null;
+        state.zsReplyDetailCache.clear();
+        if ($('zrh_sku_status')) $('zrh_sku_status').value = st;
         document.querySelectorAll('#zrh_view_btns .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === 'sku'));
         void loadExecZsReplies();
       });

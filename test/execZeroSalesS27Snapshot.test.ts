@@ -76,6 +76,7 @@ beforeAll(async () => {
     'SKU Desc': '防曬露 60ml',
     Buyer: 'Amy Lam',
     'Adj. MCH1': 'SUNCARE',
+    'Item Status': 'New',
     'Shop Stock Qty (CM)': '12',
   });
   const pB = JSON.stringify({
@@ -83,6 +84,7 @@ beforeAll(async () => {
     'SKU Desc': '眉彩膏 #08',
     Buyer: 'Carmen Ng',
     'Adj. MCH1': 'MAKE UP',
+    'Item Status': 'Discontinue',
     'Shop Stock Qty (CM)': '8',
   });
 
@@ -116,7 +118,7 @@ beforeAll(async () => {
   );
   await db.query(
     `INSERT INTO s27_sku_details (batch_id, sku, stock_cost, po_qty, blocked_qty, turndays, extra_json)
-     VALUES ($1, ' sku-a ', 120000, 300, 25, 96.5, '{"stockQty": 1240}'::jsonb)`,
+     VALUES ($1, ' sku-a ', 120000, 300, 25, 96.5, '{"stockQty": 1240, "status": "Active", "price": 218, "band": "$200–$399"}'::jsonb)`,
     [newBatch.rows[0]!.id],
   );
 });
@@ -133,19 +135,52 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(res.body.s27_meta).toEqual({ report_date: '2026-12-09', matched: 1, requested: 2 });
 
     const skuA = res.body.skus.find((s: { sku: string }) => s.sku.toUpperCase() === 'SKU-A');
+    expect(skuA.sku_status).toBe('Active');
+    expect(skuA.sku_status_source).toBe('s27');
+    expect(skuA.price_band).toBe('$200–$399');
+    expect(skuA.retail_price).toBe(218);
     expect(skuA.s27).toMatchObject({
       report_date: '2026-12-09',
       stock_qty: 1240,
       po_qty: 300,
       blocked_qty: 25,
       turndays: 96.5,
+      status: 'Active',
+      price: 218,
+      price_band: '$200–$399',
       flag: 'stock_and_po',
       flag_label: '有貨仍在途',
     });
 
-    // S27 冇呢隻 SKU → null，絕不可變成 0
+    // S27 冇呢隻 SKU → s27 為 null，但 SKU Status 退回零銷售原表 Item Status
     const skuB = res.body.skus.find((s: { sku: string }) => s.sku === 'SKU-B');
     expect(skuB.s27).toBeNull();
+    expect(skuB.sku_status).toBe('Discontinue');
+    expect(skuB.sku_status_source).toBe('zero_sales');
+    expect(skuB.price_band).toBe('');
+    expect(skuB.retail_price).toBeNull();
+
+    // 下拉選單與按 SKU Status 分類
+    expect(res.body.sku_status_options).toEqual(['Active', 'Discontinue']);
+    expect(res.body.price_band_options).toEqual(['$200–$399']);
+    expect(res.body.by_status).toHaveLength(2);
+    expect(res.body.by_status[0]).toMatchObject({ sku_status: 'Active', reply_count: 2, sku_count: 1 });
+    expect(res.body.by_status[1]).toMatchObject({ sku_status: 'Discontinue', reply_count: 1, sku_count: 1 });
+  });
+
+  it('filters by skuStatus and priceBand', async () => {
+    const agent = request.agent(app);
+    await loginAsAdmin(agent);
+
+    const byStatus = await agent.get('/api/portal/exec/zero-sales/replies?skuStatus=Discontinue');
+    expect(byStatus.status).toBe(200);
+    expect(byStatus.body.skus).toHaveLength(1);
+    expect(byStatus.body.skus[0].sku).toBe('SKU-B');
+
+    const byBand = await agent.get(`/api/portal/exec/zero-sales/replies?priceBand=${encodeURIComponent('$200–$399')}`);
+    expect(byBand.status).toBe(200);
+    expect(byBand.body.skus).toHaveLength(1);
+    expect(byBand.body.skus[0].sku).toBe('SKU-A');
   });
 
   it('classifies full-line out of stock and stock-without-on-order', async () => {
@@ -164,7 +199,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
 
     // 回復原狀，避免影響後面匯出測試
     await db.query(
-      `UPDATE s27_sku_details SET po_qty = 300, extra_json = '{"stockQty": 1240}'::jsonb WHERE upper(btrim(sku)) = 'SKU-A'`,
+      `UPDATE s27_sku_details SET po_qty = 300, extra_json = '{"stockQty": 1240, "status": "Active", "price": 218, "band": "$200–$399"}'::jsonb WHERE upper(btrim(sku)) = 'SKU-A'`,
     );
   });
 
@@ -198,11 +233,17 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     await wb.xlsx.load(res.body as Buffer);
     const ws = wb.worksheets[0]!;
     const headers = (ws.getRow(1).values as unknown[]).slice(1).map((v) => String(v));
+    expect(headers).toContain('SKU Status');
+    expect(headers).toContain('零售價');
+    expect(headers).toContain('價格帶');
     expect(headers).toContain('S27 報表日');
     expect(headers).toContain('全線存貨件數');
     expect(headers).toContain('在途採購單件數');
     expect(headers).toContain('貨況判斷');
 
+    const iStatus = headers.indexOf('SKU Status') + 1;
+    const iPrice = headers.indexOf('零售價') + 1;
+    const iBand = headers.indexOf('價格帶') + 1;
     const iDate = headers.indexOf('S27 報表日') + 1;
     const iStock = headers.indexOf('全線存貨件數') + 1;
     const iPo = headers.indexOf('在途採購單件數') + 1;
@@ -215,6 +256,9 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
       if (String(row.getCell(iSku).value).toUpperCase() === 'SKU-A') rowA = row;
     });
     expect(rowA).not.toBeNull();
+    expect(String(rowA!.getCell(iStatus).value)).toBe('Active');
+    expect(rowA!.getCell(iPrice).value).toBe(218);
+    expect(String(rowA!.getCell(iBand).value)).toBe('$200–$399');
     expect(String(rowA!.getCell(iDate).value)).toBe('2026-12-09');
     expect(rowA!.getCell(iStock).value).toBe(1240);
     expect(rowA!.getCell(iPo).value).toBe(300);

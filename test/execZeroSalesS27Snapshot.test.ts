@@ -77,6 +77,7 @@ beforeAll(async () => {
     Buyer: 'Amy Lam',
     'Adj. MCH1': 'SUNCARE',
     'Item Status': 'New',
+    'Supply Source': 'Warehouse',
     'Shop Stock Qty (CM)': '12',
   });
   const pB = JSON.stringify({
@@ -85,6 +86,7 @@ beforeAll(async () => {
     Buyer: 'Carmen Ng',
     'Adj. MCH1': 'MAKE UP',
     'Item Status': 'Discontinue',
+    'Supply Source': 'Vendor',
     'Shop Stock Qty (CM)': '8',
   });
 
@@ -245,6 +247,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     const ws = wb.worksheets[0]!;
     const headers = (ws.getRow(1).values as unknown[]).slice(1).map((v) => String(v));
     expect(headers).toContain('SKU Status');
+    expect(headers).toContain('Supply Source');
     expect(headers).toContain('零售價');
     expect(headers).toContain('價格帶');
     expect(headers).toContain('S27 報表日');
@@ -256,6 +259,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(headers).toContain('倉庫倍率');
 
     const iStatus = headers.indexOf('SKU Status') + 1;
+    const iSupply = headers.indexOf('Supply Source') + 1;
     const iPrice = headers.indexOf('零售價') + 1;
     const iBand = headers.indexOf('價格帶') + 1;
     const iDate = headers.indexOf('S27 報表日') + 1;
@@ -274,6 +278,7 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     });
     expect(rowA).not.toBeNull();
     expect(String(rowA!.getCell(iStatus).value)).toBe('Active');
+    expect(String(rowA!.getCell(iSupply).value)).toBe('Warehouse');
     expect(rowA!.getCell(iPrice).value).toBe(218);
     expect(String(rowA!.getCell(iBand).value)).toBe('$200–$399');
     expect(String(rowA!.getCell(iDate).value)).toBe('2026-12-09');
@@ -283,6 +288,42 @@ describe('S27 Exec — Zero Sales SKU joined with latest S27 stock / On Order PO
     expect(rowA!.getCell(iGmroi).value).toBe(1.67);
     expect(rowA!.getCell(iShopGmroi).value).toBe(4);
     expect(rowA!.getCell(iWhRatio).value).toBe(2.4);
+  });
+
+  it('suppresses wh_ratio for normal Vendor items (<=1.05x) but retains it when Vendor has anomalous warehouse stock (>1.05x)', async () => {
+    const agent = request.agent(app);
+    await loginAsAdmin(agent);
+
+    // 暫時喺最新一期（2026-12-09）插入 SKU-B（Supply Source = Vendor）
+    const latestBatch = await db.query<{ id: string }>(
+      `SELECT id FROM s27_batches WHERE report_date = '2026-12-09' LIMIT 1`,
+    );
+    const latestId = latestBatch.rows[0]!.id;
+
+    // 1) 正常行貨直送：全線 GMROI = 店舖 GMROI = 2.10（倍率 1.0x）→ wh_ratio 必須為 null
+    await db.query(
+      `INSERT INTO s27_sku_details (batch_id, sku, stock_cost, po_qty, blocked_qty, turndays, gmroi, shop_gmroi, extra_json)
+       VALUES ($1, 'SKU-B', 30000, 0, 0, 80, 2.10, 2.10, '{"stockQty": 200, "status": "Active"}'::jsonb)`,
+      [latestId],
+    );
+
+    let res = await agent.get('/api/portal/exec/zero-sales/replies');
+    let skuB = res.body.skus.find((s: { sku: string }) => s.sku === 'SKU-B');
+    expect(skuB.supply_source).toBe('Vendor');
+    expect(skuB.s27.gmroi).toBe(2.1);
+    expect(skuB.s27.wh_ratio).toBeNull();
+
+    // 2) 行貨異常有倉存：shop_gmroi 1.80 / gmroi 1.00 = 1.8x > 1.05x → 保留 wh_ratio 提醒檢查
+    await db.query(
+      `UPDATE s27_sku_details SET gmroi = 1.00, shop_gmroi = 1.80 WHERE batch_id = $1 AND sku = 'SKU-B'`,
+      [latestId],
+    );
+    res = await agent.get('/api/portal/exec/zero-sales/replies');
+    skuB = res.body.skus.find((s: { sku: string }) => s.sku === 'SKU-B');
+    expect(skuB.s27.wh_ratio).toBe(1.8);
+
+    // 清理測試資料
+    await db.query(`DELETE FROM s27_sku_details WHERE batch_id = $1 AND sku = 'SKU-B'`, [latestId]);
   });
 
   it('leaves the S27 columns blank (not zero) when the latest S27 has no details', async () => {

@@ -3190,7 +3190,19 @@
     return `<span class="zrh-price-tag" title="S27 價格帶 / 零售價">${esc(text)}</span>`;
   }
 
-  function zrhWhRatioBadge(whRatio) {
+  function isVendorSource(supplySource) {
+    const s = String(supplySource || '').trim().toLowerCase();
+    return s === 'vendor' || s.startsWith('vendor ');
+  }
+
+  function zrhWhRatioBadge(whRatio, supplySource = '') {
+    if (isVendorSource(supplySource)) {
+      if (whRatio != null && Number.isFinite(Number(whRatio)) && Number(whRatio) > 1.05) {
+        const v = Number(whRatio);
+        return `<span class="zrh-wh-ratio is-high" title="Supply Source = Vendor（行貨直送），但倉庫仍有存貨（倍率 > 1.05x），請檢查退倉、鎖貨或主檔設定">行貨有倉存 ${v.toFixed(1)}x</span>`;
+      }
+      return '<span class="zrh-wh-ratio is-vendor" title="Supply Source = Vendor（行貨直送店舖、不經倉庫），不適用倉庫倍率">行貨直送</span>';
+    }
     if (whRatio == null || !Number.isFinite(Number(whRatio))) return '';
     const v = Number(whRatio);
     let cls = 'is-normal';
@@ -3205,22 +3217,23 @@
     return `<span class="zrh-wh-ratio ${cls}" title="${esc(hint)}">倉倍 ${v.toFixed(1)}x</span>`;
   }
 
-  function zrhS27Cell(s27) {
+  function zrhS27Cell(s27, supplySource = '') {
     if (!s27) {
       return '<span class="zrh-s27-na">—</span><span class="zrh-s27-sub">S27 未對上</span>';
     }
     const stock = s27.stock_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b>${fmtInt(s27.stock_qty)}</b>`;
     const po = s27.po_qty == null ? '<span class="zrh-s27-na">—</span>' : `<b class="${Number(s27.po_qty) > 0 ? 'is-alert' : ''}">${fmtInt(s27.po_qty)}</b>`;
     const flag = s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : '';
+    const vendorDirectNormal = isVendorSource(supplySource) && s27.wh_ratio == null;
     const hasGmroi = s27.gmroi != null || s27.shop_gmroi != null;
     const gmroiHtml = hasGmroi
-      ? `<div class="zrh-s27-gmroi" title="全線 GMROI（含倉庫）對照店舖 GMROI">
+      ? `<div class="zrh-s27-gmroi" title="${vendorDirectNormal ? '行貨直送店舖：全線 GMROI 即店舖 GMROI' : '全線 GMROI（含倉庫）對照店舖 GMROI'}">
            <span>GMROI</span>
            <b class="${s27.gmroi != null && Number(s27.gmroi) < 1 ? 'is-alert' : ''}">${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'}</b>
-           <em>/ 店 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}</em>
+           ${vendorDirectNormal ? '' : `<em>/ 店 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}</em>`}
          </div>
-         ${zrhWhRatioBadge(s27.wh_ratio)}`
-      : '';
+         ${zrhWhRatioBadge(s27.wh_ratio, supplySource)}`
+      : (isVendorSource(supplySource) ? zrhWhRatioBadge(null, supplySource) : '');
     return `<div class="zrh-s27-line"><span>存貨</span>${stock}<em>件</em></div>
             <div class="zrh-s27-line"><span>在途</span>${po}<em>件</em></div>
             ${flag}
@@ -3261,7 +3274,7 @@
             <div class="zrh-heat-num">${fmtInt(g.reply_count)} 次</div>
             <div class="zrh-heat-sub">${fmtInt(g.store_count)} 間店舖 · 跨 ${fmtInt(g.week_count)} 週</div>
           </td>
-          <td class="zrh-s27-cell">${zrhS27Cell(g.s27)}</td>
+          <td class="zrh-s27-cell">${zrhS27Cell(g.s27, g.supply_source)}</td>
           <td>
             <span class="zrh-reason-badge" style="background:${topCol}">${esc(zrhShortLabel(g.top_reason_label))}</span>
             <span class="zrh-reason-share">${fmtInt(g.top_reason_count)} / ${fmtInt(g.reply_count)} 筆（${topPct}%）</span>
@@ -3353,11 +3366,13 @@
     }).join('');
 
     const s27 = cached.s27 || null;
+    const supplySource = cached.supply_source || skuRow.supply_source || '';
     const s27Stock = s27 && s27.stock_qty != null ? `${fmtInt(s27.stock_qty)} 件` : '—';
     const s27Po = s27 && s27.po_qty != null ? `${fmtInt(s27.po_qty)} 件` : '—';
+    const vendorDirectNormal = isVendorSource(supplySource) && (!s27 || s27.wh_ratio == null);
     const s27GmroiChip = s27 && (s27.gmroi != null || s27.shop_gmroi != null)
-      ? `<span class="zrh-chip" title="全線 GMROI（含倉庫）對照店舖 GMROI">全線 GMROI ${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'} · 店舖 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}</span>${zrhWhRatioBadge(s27.wh_ratio)}`
-      : '';
+      ? `<span class="zrh-chip" title="${vendorDirectNormal ? '行貨直送店舖：全線 GMROI 即店舖 GMROI' : '全線 GMROI（含倉庫）對照店舖 GMROI'}">${vendorDirectNormal ? `GMROI ${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'}` : `全線 GMROI ${s27.gmroi != null ? fmtGmroi(s27.gmroi) : '—'} · 店舖 ${s27.shop_gmroi != null ? fmtGmroi(s27.shop_gmroi) : '—'}`}</span>${zrhWhRatioBadge(s27.wh_ratio, supplySource)}`
+      : (isVendorSource(supplySource) ? zrhWhRatioBadge(null, supplySource) : '');
     const s27Chips = s27
       ? `<span class="zrh-chip" title="最新一期 S27 報表的全公司快照，不是各店回覆當時的庫存">S27 ${esc(s27.report_date)}：全線存貨 ${s27Stock} · 在途 ${s27Po}</span>
          ${s27.flag ? `<span class="zrh-s27-flag is-${esc(s27.flag)}">${esc(s27.flag_label)}</span>` : ''}

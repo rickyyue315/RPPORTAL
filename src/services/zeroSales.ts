@@ -2567,6 +2567,8 @@ export interface ZeroSalesReplyHistorySkuRow {
   /** SKU Status：優先取最新 S27 Status，若對不上則退回零銷售原表 Item Status */
   sku_status: string;
   sku_status_source: 's27' | 'zero_sales' | '';
+  /** 供應來源（來自零銷售原表 Supply Source，例如 Warehouse / Vendor） */
+  supply_source: string;
   /** 價格帶（來自最新 S27） */
   price_band: string;
   /** 零售價（來自最新 S27，無資料時為 null） */
@@ -2707,6 +2709,7 @@ export interface ZeroSalesSkuReplyDetail {
   mch1: string;
   sku_status: string;
   sku_status_source: 's27' | 'zero_sales' | '';
+  supply_source: string;
   price_band: string;
   retail_price: number | null;
   /** 最新一期 S27 貨況（全公司層級，同所有店舖行共用同一組數字） */
@@ -2729,6 +2732,7 @@ interface RawReplyHistoryRow {
   buyer: string;
   mch1: string;
   item_status: string;
+  supply_source: string;
   stock_qty: string;
   payload_shop: string;
   payload_om: string;
@@ -2821,6 +2825,7 @@ async function loadRawReplyHistory(filter: {
     buyer: string | null;
     mch1: string | null;
     item_status: string | null;
+    supply_source: string | null;
     stock_qty: string | null;
     payload_shop: string | null;
     payload_om: string | null;
@@ -2843,6 +2848,7 @@ async function loadRawReplyHistory(filter: {
             COALESCE(i.payload->>'Buyer', '') AS buyer,
             COALESCE(i.payload->>'Adj. MCH1', '') AS mch1,
             COALESCE(i.payload->>'Item Status', '') AS item_status,
+            COALESCE(i.payload->>'Supply Source', '') AS supply_source,
             COALESCE(i.payload->>'Shop Stock Qty (CM)', '') AS stock_qty,
             COALESCE(i.payload->>'Shop Name', '') AS payload_shop,
             COALESCE(i.payload->>'OM', '') AS payload_om,
@@ -2877,6 +2883,7 @@ async function loadRawReplyHistory(filter: {
       buyer: (row.buyer || '').trim(),
       mch1: (row.mch1 || '').trim(),
       item_status: (row.item_status || '').trim(),
+      supply_source: (row.supply_source || '').trim(),
       stock_qty: (row.stock_qty || '').trim(),
       payload_shop: (row.payload_shop || '').trim(),
       payload_om: (row.payload_om || '').trim(),
@@ -2897,6 +2904,27 @@ async function loadRawReplyHistory(filter: {
     storeNameBySite,
     omBySite,
   };
+}
+
+function isVendorSupplySource(supplySource: string | null | undefined): boolean {
+  const s = (supplySource ?? '').trim().toLowerCase();
+  return s === 'vendor' || s.startsWith('vendor ');
+}
+
+/**
+ * 行貨（Supply Source = Vendor）理論上由供應商直送店舖、不經倉庫，
+ * 因此正常情況（倍率 ≤ 1.05x）不應計算倉庫倍率（避免被誤判為「倉無貨／倉倍偏低」）；
+ * 若倍率 > 1.05x 則保留，提示「行貨異常有倉存」。
+ */
+function adjustS27ForSupplySource(
+  s27: ZeroSalesS27Snapshot | null,
+  supplySource: string,
+): ZeroSalesS27Snapshot | null {
+  if (!s27) return null;
+  if (isVendorSupplySource(supplySource) && s27.wh_ratio !== null && s27.wh_ratio <= 1.05) {
+    return { ...s27, wh_ratio: null };
+  }
+  return s27;
 }
 
 function resolveRowSkuStatus(
@@ -2966,7 +2994,7 @@ function applyHistoryFilters(
     if (q) {
       const shopName = storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop;
       const om = omBySite.get(row.site_code.toUpperCase()) || row.payload_om;
-      const hay = `${row.sku} ${row.brand} ${row.desc} ${row.site_code} ${shopName} ${om} ${row.reason_note} ${row.buyer} ${row.mch1} ${resolvedStatus} ${resolvedBand}`.toLowerCase();
+      const hay = `${row.sku} ${row.brand} ${row.desc} ${row.site_code} ${shopName} ${om} ${row.reason_note} ${row.buyer} ${row.mch1} ${resolvedStatus} ${resolvedBand} ${row.supply_source}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -3146,6 +3174,7 @@ export async function getZeroSalesReplyHistory(
     mch1: string;
     sku_status: string;
     sku_status_source: 's27' | 'zero_sales' | '';
+    supply_source: string;
     price_band: string;
     retail_price: number | null;
     reply_count: number;
@@ -3231,6 +3260,7 @@ export async function getZeroSalesReplyHistory(
         mch1: row.mch1,
         sku_status: resolvedStatus.status,
         sku_status_source: resolvedStatus.source,
+        supply_source: row.supply_source,
         price_band: s27Row?.price_band ?? '',
         retail_price: s27Row?.price ?? null,
         reply_count: 0,
@@ -3243,9 +3273,14 @@ export async function getZeroSalesReplyHistory(
         latest_week: row.week_label,
       };
       skuMap.set(row.sku, skuAcc);
-    } else if (!skuAcc.sku_status && resolvedStatus.status) {
-      skuAcc.sku_status = resolvedStatus.status;
-      skuAcc.sku_status_source = resolvedStatus.source;
+    } else {
+      if (!skuAcc.sku_status && resolvedStatus.status) {
+        skuAcc.sku_status = resolvedStatus.status;
+        skuAcc.sku_status_source = resolvedStatus.source;
+      }
+      if (!skuAcc.supply_source && row.supply_source) {
+        skuAcc.supply_source = row.supply_source;
+      }
     }
     skuAcc.reply_count++;
     skuAcc.stores.add(row.site_code);
@@ -3390,9 +3425,10 @@ export async function getZeroSalesReplyHistory(
       mch1: s.mch1,
       sku_status: s.sku_status,
       sku_status_source: s.sku_status_source,
+      supply_source: s.supply_source,
       price_band: s.price_band,
       retail_price: s.retail_price,
-      s27: s27Snap.bySku.get(normalizeSkuKey(s.sku)) ?? null,
+      s27: adjustS27ForSupplySource(s27Snap.bySku.get(normalizeSkuKey(s.sku)) ?? null, s.supply_source),
       reply_count: s.reply_count,
       store_count: s.stores.size,
       week_count: s.weeks.size,
@@ -3629,7 +3665,8 @@ export async function getZeroSalesSkuReplyDetail(
   });
 
   const first = filtered[0]!;
-  const s27Row = s27Snap.bySku.get(normalizeSkuKey(first.sku)) ?? null;
+  const supplySource = filtered.find((row) => row.supply_source)?.supply_source ?? '';
+  const s27Row = adjustS27ForSupplySource(s27Snap.bySku.get(normalizeSkuKey(first.sku)) ?? null, supplySource);
   const resolvedStatus = resolveRowSkuStatus(first, s27Snap.bySku);
   return {
     sku: first.sku,
@@ -3639,6 +3676,7 @@ export async function getZeroSalesSkuReplyDetail(
     mch1: first.mch1,
     sku_status: resolvedStatus.status,
     sku_status_source: resolvedStatus.source,
+    supply_source: supplySource,
     price_band: s27Row?.price_band ?? '',
     retail_price: s27Row?.price ?? null,
     s27: s27Row,
@@ -3687,7 +3725,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
   const ws1 = wb.addWorksheet('經常出現 SKU 原因統計');
   const s1Headers = [
     '排名', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1',
-    'SKU Status', '零售價', '價格帶',
+    'SKU Status', 'Supply Source', '零售價', '價格帶',
     'S27 報表日', '全線存貨件數', '在途採購單件數', '貨況判斷',
     '全線 GMROI', '店舖 GMROI', '倉庫倍率',
     '累計回覆次數', '涉及店數', '跨越週數',
@@ -3708,6 +3746,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(s.buyer),
       sanitizeExcelFormulaCell(s.mch1),
       sanitizeExcelFormulaCell(s.sku_status),
+      sanitizeExcelFormulaCell(s.supply_source),
       s.retail_price !== null ? s.retail_price : '',
       sanitizeExcelFormulaCell(s.price_band),
       s.s27 ? sanitizeExcelFormulaCell(s.s27.report_date) : '',
@@ -3730,7 +3769,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(s.latest_week),
     ]);
   });
-  [8, 16, 18, 34, 16, 16, 14, 11, 14, 12, 14, 16, 14, 12, 12, 11, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
+  [8, 16, 18, 34, 16, 16, 14, 14, 11, 14, 12, 14, 16, 14, 12, 12, 11, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
     ws1.getColumn(i + 1).width = w;
   });
 

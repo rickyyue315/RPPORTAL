@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
+<body class="decl-page">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-head">
@@ -45,126 +45,173 @@
     </div>
   </header>
 
-  <div class="announce-banner" role="alert">
-    Urgent Order的處理時間為星期一至五，星期六、日或假期的申請會順延至下一個工作天的早上處理。
-  </div>
-
   <main class="container">
-    <div class="card">
-      <h2>Urgent Order 網頁申報</h2>
-      <section class="urgent-review" aria-labelledby="urgent_review_title">
-        <h3 id="urgent_review_title">RP Team 審核安排</h3>
-        <p>RP Team 將會評估<b>合理落貨數量</b>及 <b>D001 庫存量</b>而作出調整或取消，詳情如下：</p>
-        <p class="urgent-review-peak" id="urgent_limit_peak" hidden></p>
-        <div class="table-scroll">
-          <table class="urgent-review-table urgent-review-table--limit">
-            <thead>
-              <tr>
-                <th scope="col">D001 庫存量</th>
-                <th scope="col">Limit Qty</th>
-              </tr>
-            </thead>
-            <tbody id="urgent_limit_body">
-              <tr><td>&gt; 10,000</td><td>≤ 492</td></tr>
-              <tr><td>&gt; 5,000</td><td>≤ 192</td></tr>
-              <tr><td>&gt; 1,000</td><td>≤ 96</td></tr>
-              <tr><td>&gt; 500</td><td>≤ 24</td></tr>
-              <tr><td>≤ 500</td><td>≤ 12</td></tr>
-            </tbody>
-          </table>
+    <section class="card decl-head-card" aria-labelledby="decl_urgent_title">
+      <div class="decl-head-top">
+        <div class="decl-head-title-wrap">
+          <div class="decl-head-title-line">
+            <h2 id="decl_urgent_title">Urgent Order 申報</h2>
+            <span class="decl-status-pill decl-status-pill--timed">每日 00:00–14:30 收單</span>
+          </div>
+          <p class="decl-head-desc">緊急補貨預設為 <b>T+1</b>（星期一至五處理；週末或假期申請順延至下一個工作天早上），非緊急需求請使用 SAP 打 PR 單。</p>
         </div>
-        <p class="hint" style="margin-top:8px">申報數量大於對應的 Limit Qty 時，RP Team 會按上表調整至 Limit Qty 或取消申請，最終安排以 RP Team 處理為準。</p>
-      </section>
-      <p class="hint">可一次填寫 <b>1 至 5 個 SKU</b>。每個 SKU 都必須填寫 <b>SKU</b>、<b>QTY</b>（1 至 <span id="urgent_qty_max_hint">1000</span> 的整數）及 <b>Urgent Reason</b>；選擇「9. 其他」時必須填寫 Other Reason。</p>
-      <div class="alert warning" style="margin-top:0">
-        所有 Urgent Order 申請都預設為 <b>T+1</b>，非緊急 Order 請使用 SAP 打 PR 單。<br>
-        每筆 Urgent Order 數量上限為 <b id="urgent_qty_max_text">1000 件</b>（會按上表及旺季設定調整）。超出 <span id="urgent_qty_max_over">1000</span> 件的需求，請改以電郵向相關 Buyer 申請，不在此平台處理。<br>
-        店舖每日提交 SKU 不應超過 <b>20 隻 SKU</b>，請盡量使用 SAP 的 PR 打單。<br>
-        提交時段：每日 <b>00:00 至 14:30</b>（香港時間），<b>14:30 後暫停收單</b>。
+        <div class="decl-head-actions">
+          <button class="zs-guide-toggle" type="button" aria-expanded="false" aria-controls="urgent_guide_drawer" data-decl-drawer="urgent_guide_drawer">
+            RP Team 審核與限額表 <span class="zs-guide-arrow" aria-hidden="true">▾</span>
+          </button>
+          <a class="btn ghost btn-sm" href="/help.html#urgent">圖文說明</a>
+        </div>
       </div>
-      <div id="window_banner" class="alert error" style="display:none; margin-top:0"></div>
-      <div id="cutdown_box" class="alert info" role="timer" style="margin-top:0">
-        <span id="cutdown_label">距離今日截單時間（14:30 香港時間）尚有：</span>
-        <b id="cutdown">--:--:--</b>
-        <div class="hint" style="margin-top:4px">實際收單以伺服器時間為準，此倒數僅供參考。</div>
-      </div>
-      <div id="form_error"></div>
-      <form id="apply_form">
-        <div class="form-grid">
-          <div>
-            <label for="site_code">Site Code <span class="optional">（必填，輸入一次後自動認店並鎖定）</span></label>
-            <input type="text" id="site_code" autocomplete="off" placeholder="例如 HA02">
-            <div class="hint">只填一次，套用到本批次所有 SKU。與「90日零銷售回覆」共用同一認店，其他頁面會自動認到係你嘅店舖。</div>
-          </div>
-          <div>
-            <label>門店資訊</label>
-            <div id="store_info" class="hint" style="padding-top:9px">—</div>
-          </div>
-          <div>
-            <label for="item_count">SKU 數量 <span class="optional">（1 至 5）</span></label>
-            <select id="item_count">
-              <option value="1">1 個 SKU</option>
-              <option value="2">2 個 SKU</option>
-              <option value="3">3 個 SKU</option>
-              <option value="4">4 個 SKU</option>
-              <option value="5">5 個 SKU</option>
-            </select>
-          </div>
-          <div>
-            <label>需要填寫</label>
-            <div class="hint" id="count_hint" style="padding-top:9px">—</div>
-          </div>
-        </div>
-        <div id="items_container"></div>
-        <div class="btn-row">
-          <button type="submit" class="btn" id="btn_submit">提交 Urgent Order</button>
-          <button type="button" class="btn secondary" id="btn_preview">預覽</button>
-        </div>
-      </form>
 
-      <div id="preview_box" style="display:none">
-        <hr>
-        <h3>提交預覽</h3>
-        <div class="table-scroll">
-          <table id="preview_table">
-            <thead><tr><th>#</th><th>SKU</th><th>QTY</th><th>Urgent Reason</th><th>Other Reason</th></tr></thead>
-            <tbody></tbody>
-          </table>
+      <div class="decl-meta-strip">
+        <span class="decl-meta-chip decl-meta-chip--warn">單筆上限：<b id="urgent_qty_max_text">1000 件</b>（超出 <span id="urgent_qty_max_over">1000</span> 件請電郵 Buyer）</span>
+        <span class="decl-meta-chip">每日上限：<b>20 隻 SKU</b></span>
+        <span class="decl-meta-chip">網頁一次可填：<b>1 至 5 個 SKU</b></span>
+      </div>
+
+      <div id="window_banner" class="alert error" style="display:none; margin-top:12px"></div>
+      <div id="cutdown_box" class="decl-cutdown-bar" role="timer">
+        <div class="decl-cutdown-main">
+          <span id="cutdown_label">距離今日截單時間（14:30 香港時間）尚有：</span>
+          <b id="cutdown">--:--:--</b>
         </div>
-        <div class="hint" style="margin:12px 0 0">確認提交成功後會顯示每個 SKU 的「申請編號」，請立即記低／複製，日後查詢或修改需要用到。</div>
+        <div class="decl-cutdown-note">實際收單以伺服器時間為準，14:30 後暫停收單及修改。</div>
+      </div>
+
+      <div class="decl-drawer" id="urgent_guide_drawer" hidden>
+        <section class="urgent-review" aria-labelledby="urgent_review_title" style="margin-top:0">
+          <h3 id="urgent_review_title">RP Team 審核安排</h3>
+          <p>RP Team 將會評估<b>合理落貨數量</b>及 <b>D001 庫存量</b>而作出調整或取消，詳情如下：</p>
+          <p class="urgent-review-peak" id="urgent_limit_peak" hidden></p>
+          <div class="table-scroll">
+            <table class="urgent-review-table urgent-review-table--limit">
+              <thead>
+                <tr>
+                  <th scope="col">D001 庫存量</th>
+                  <th scope="col">Limit Qty</th>
+                </tr>
+              </thead>
+              <tbody id="urgent_limit_body">
+                <tr><td>&gt; 10,000</td><td>≤ 492</td></tr>
+                <tr><td>&gt; 5,000</td><td>≤ 192</td></tr>
+                <tr><td>&gt; 1,000</td><td>≤ 96</td></tr>
+                <tr><td>&gt; 500</td><td>≤ 24</td></tr>
+                <tr><td>≤ 500</td><td>≤ 12</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin-top:8px">申報數量大於對應的 Limit Qty 時，RP Team 會按上表調整至 Limit Qty 或取消申請，最終安排以 RP Team 處理為準。</p>
+        </section>
+      </div>
+    </section>
+
+    <div class="decl-tabs" role="tablist" aria-label="Urgent 申報方式" data-decl-tabs>
+      <button class="decl-tab is-active" type="button" role="tab" id="tab_urgent_web"
+              aria-selected="true" aria-controls="decl_panel_urgent_web" data-decl-panel="decl_panel_urgent_web">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">網頁申報（1–5 SKU）</span>
+          <span class="decl-tab-sub">一次最多填 5 個 SKU，預覽確認後即時取得編號</span>
+        </span>
+        <span class="decl-tab-pill">即時提交</span>
+      </button>
+      <button class="decl-tab" type="button" role="tab" id="tab_urgent_excel"
+              aria-selected="false" aria-controls="decl_panel_urgent_excel" data-decl-panel="decl_panel_urgent_excel" tabindex="-1">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">Excel 一次過上載</span>
+          <span class="decl-tab-sub">固定模板 .xlsx，整檔驗證後批次匯入</span>
+        </span>
+        <span class="decl-tab-pill">多筆批次</span>
+      </button>
+    </div>
+
+    <div class="decl-panel" id="decl_panel_urgent_web" role="tabpanel" aria-labelledby="tab_urgent_web">
+      <div class="card">
+        <div class="decl-section-head">
+          <h2>Urgent Order 網頁申報</h2>
+          <span class="hint" style="margin:0">每個 SKU 必填 <b>SKU</b>、<b>QTY</b>（1–<span id="urgent_qty_max_hint">1000</span>）及 <b>Urgent Reason</b></span>
+        </div>
+        <div id="form_error"></div>
+        <form id="apply_form">
+          <div class="form-grid">
+            <div>
+              <label for="site_code">Site Code <span class="optional">（必填，自動認店並鎖定）</span></label>
+              <input type="text" id="site_code" autocomplete="off" placeholder="例如 HA02">
+              <div class="hint">只填一次，套用到本批次所有 SKU。與其他店舖頁共用同一登入。</div>
+            </div>
+            <div>
+              <label>門店資訊</label>
+              <div id="store_info" class="hint" style="padding-top:9px">—</div>
+            </div>
+            <div>
+              <label for="item_count">SKU 數量 <span class="optional">（1 至 5）</span></label>
+              <select id="item_count">
+                <option value="1">1 個 SKU</option>
+                <option value="2">2 個 SKU</option>
+                <option value="3">3 個 SKU</option>
+                <option value="4">4 個 SKU</option>
+                <option value="5">5 個 SKU</option>
+              </select>
+            </div>
+            <div>
+              <label>需要填寫</label>
+              <div class="hint" id="count_hint" style="padding-top:9px">—</div>
+            </div>
+          </div>
+          <div id="items_container"></div>
+          <div class="btn-row">
+            <button type="submit" class="btn" id="btn_submit">提交 Urgent Order</button>
+            <button type="button" class="btn secondary" id="btn_preview">預覽</button>
+          </div>
+        </form>
+
+        <div id="preview_box" style="display:none">
+          <hr>
+          <h3>提交預覽</h3>
+          <div class="table-scroll">
+            <table id="preview_table">
+              <thead><tr><th>#</th><th>SKU</th><th>QTY</th><th>Urgent Reason</th><th>Other Reason</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="hint" style="margin:12px 0 0">確認提交成功後會顯示每個 SKU 的「申請編號」，請立即記低／複製，日後查詢或修改需要用到。</div>
+          <div class="btn-row">
+            <button class="btn" id="btn_confirm">確認提交</button>
+            <button class="btn secondary" id="btn_cancel_preview">返回修改</button>
+          </div>
+          <div id="confirm_error"></div>
+        </div>
+      </div>
+
+      <div class="card" id="result_card" style="display:none">
+        <h2>已收件</h2>
+        <div class="result-box">
+          <div class="result-banner">✓ 申報已成功收件</div>
+          <div>申請時間：<b id="res_time"></b></div>
+          <div class="table-scroll" style="margin-top:12px">
+            <table id="res_table">
+              <thead><tr><th>#</th><th>SKU</th><th>QTY</th><th>Urgent Reason</th><th>申請編號</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="alert warning" style="margin-top:12px">
+            <b>⚠️ 請務必抄低／截圖所有「申請編號」</b> — 之後如需修改或追蹤，必須於「<a href="/lookup.html">查詢／修改</a>」頁輸入「<b>申請編號 + Site Code</b>」先搵得返紀錄。<b>冇編號就無法自行修改</b>。每個 SKU 使用獨立申請編號，可單獨複製；每日 <b>14:30</b> 前可修改，同日不可重複申報相同 SKU；匯出後鎖定不能再改。
+          </div>
+        </div>
         <div class="btn-row">
-          <button class="btn" id="btn_confirm">確認提交</button>
-          <button class="btn secondary" id="btn_cancel_preview">返回修改</button>
+          <button class="btn" id="btn_again">再提交一筆</button>
         </div>
-        <div id="confirm_error"></div>
       </div>
     </div>
 
-    <div class="card" id="result_card" style="display:none">
-      <h2>已收件</h2>
-      <div class="result-box">
-        <div class="result-banner">✓ 申報已成功收件</div>
-        <div>申請時間：<b id="res_time"></b></div>
-        <div class="table-scroll" style="margin-top:12px">
-          <table id="res_table">
-            <thead><tr><th>#</th><th>SKU</th><th>QTY</th><th>Urgent Reason</th><th>申請編號</th><th></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="alert warning" style="margin-top:12px">
-          <b>⚠️ 請務必抄低／截圖所有「申請編號」</b> — 之後如需修改或追蹤，必須於「<a href="/lookup.html">查詢／修改</a>」頁輸入「<b>申請編號 + Site Code</b>」先搵得返紀錄。<b>冇編號就無法自行修改</b>。每個 SKU 使用獨立申請編號，可單獨複製；每日 <b>14:30</b> 前可修改，同日不可重複申報相同 SKU；匯出後鎖定不能再改。
-        </div>
+    <section class="card decl-panel" id="decl_panel_urgent_excel" role="tabpanel" aria-labelledby="tab_urgent_excel" hidden>
+      <div class="decl-section-head">
+        <h2>Urgent Order Excel 一次過上載</h2>
+        <a class="btn ghost btn-sm" href="/api/public/urgent/template">下載模板 (.xlsx)</a>
       </div>
-      <div class="btn-row">
-        <button class="btn" id="btn_again">再提交一筆</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Urgent Order Excel 一次過上載</h2>
-      <p class="hint">使用固定模板（工作表 <b>Urgent Order</b>），欄位為 <b>Site Code</b>、<b>SKU</b>、<b>QTY</b>、<b>Urgent Reason</b>、<b>Other Reason</b>。只接受 Excel 活頁簿（<b>.xlsx</b>），支援 Excel 2007 或更新版本（包括 Excel 2019、Excel 2021、Excel 2024 及 Microsoft 365）。每行必須選擇一個申請原因；選擇「9. 其他」時必須填寫 Other Reason。整份檔案會先完整驗證，任何錯誤都不會寫入資料。</p>
-      <div class="btn-row" style="margin-top:0">
-        <a class="btn ghost" href="/api/public/urgent/template">下載模板 (.xlsx)</a>
+      <div class="decl-upload-steps">
+        <div class="decl-upload-step"><strong>1. 下載模板</strong>保留工作表 <b>Urgent Order</b>（Site Code、SKU、QTY、Urgent Reason、Other Reason）。</div>
+        <div class="decl-upload-step"><strong>2. 填寫原因</strong>每行必須選擇一個申請原因；選「9. 其他」時必須填寫 Other Reason。</div>
+        <div class="decl-upload-step"><strong>3. 上載驗證</strong>只接受 <b>.xlsx</b>；整檔驗證無誤後才會寫入並提供匯入記錄。</div>
       </div>
       <div class="file-drop" id="file_drop">
         <div id="file_label">拖曳 .xlsx 檔案到此處，或按一下選擇檔案</div>
@@ -174,11 +221,13 @@
         <button class="btn" id="btn_import">上載並匯入</button>
       </div>
       <div id="import_result"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>需要幫助？</h2>
-      <p class="hint" style="margin-top:0">第一次使用？請到獨立的<a href="/help.html#urgent">圖文使用說明</a>，按照圖片逐步完成 Urgent Order 申報。</p>
+    <div class="card decl-foot-card">
+      <div class="decl-foot-row">
+        <p class="hint" style="margin:0">需要修改剛提交的 Urgent Order？於每日 14:30 前到「<a href="/lookup.html">查詢／修改</a>」處理，或查看<a href="/help.html#urgent">圖文使用說明</a>。</p>
+        <a class="btn ghost btn-sm" href="/lookup.html">前往查詢／修改</a>
+      </div>
     </div>
   </main>
 
@@ -186,6 +235,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/site-gate.js"></script>
   <script src="/js/urgent.js"></script>
+  <script src="/js/decl-tabs.js"></script>
   <script src="/js/service-suspension.js"></script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>

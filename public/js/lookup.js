@@ -80,15 +80,18 @@
   });
 
   const recoverBox = $('recover_box');
-  $('btn_toggle_recover').addEventListener('click', () => {
-    const hidden = recoverBox.style.display === 'none';
-    recoverBox.style.display = hidden ? '' : 'none';
-    if (hidden) {
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' });
-      if (!$('r_from').value) $('r_from').value = today;
-      if (!$('r_to').value) $('r_to').value = today;
-    }
-  });
+  const toggleRecoverBtn = $('btn_toggle_recover');
+  if (toggleRecoverBtn && recoverBox) {
+    toggleRecoverBtn.addEventListener('click', () => {
+      const hidden = recoverBox.style.display === 'none';
+      recoverBox.style.display = hidden ? '' : 'none';
+      if (hidden) {
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hong_Kong' });
+        if (!$('r_from').value) $('r_from').value = today;
+        if (!$('r_to').value) $('r_to').value = today;
+      }
+    });
+  }
 
   $('recover_form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -134,7 +137,7 @@
             ev.preventDefault();
             $('q_no').value = link.dataset.no;
             $('q_site').value = site;
-            recoverBox.style.display = 'none';
+            if (toggleRecoverBtn && recoverBox) recoverBox.style.display = 'none';
             $('search_form').requestSubmit();
           });
         });

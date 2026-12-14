@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/portal/css/portal.css">
 </head>
-<body>
+<body class="decl-page">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-head">
@@ -47,19 +47,85 @@
   </header>
 
   <main class="container portal-main">
-    <div class="card">
-      <h2>單筆申報</h2>
-      <p class="hint">此帳戶已綁定 Site Code（<b id="site_code_display"></b>），不需也不能輸入其他 Site Code。</p>
+    <section class="card decl-head-card" aria-labelledby="decl_store_title">
+      <div class="decl-head-top">
+        <div class="decl-head-title-wrap">
+          <div class="decl-head-title-line">
+            <h2 id="decl_store_title">一般 NDRF 申報</h2>
+            <span class="decl-status-pill decl-status-pill--open">開放收單中</span>
+            <span class="decl-store-pill">已綁定店舖：<b id="site_code_display">—</b></span>
+          </div>
+          <p class="decl-head-desc">提交 ND、RF 或調整 Safety Stock 申請；帳戶已自動綁定本店 Site Code，提交後可於下方「我的申請」即時追蹤審批狀態。</p>
+        </div>
+        <div class="decl-head-actions">
+          <button class="zs-guide-toggle" type="button" aria-expanded="false" aria-controls="store_guide_drawer" data-decl-drawer="store_guide_drawer">
+            填寫規則 <span class="zs-guide-arrow" aria-hidden="true">▾</span>
+          </button>
+          <a class="btn ghost btn-sm" href="/help.html#normal">圖文說明</a>
+        </div>
+      </div>
+
+      <div class="decl-meta-strip">
+        <span class="decl-meta-chip"><b>RF</b>：必填大於 0 的 Safety stock（指定店舖須填 Remark）</span>
+        <span class="decl-meta-chip"><b>ND</b>：必填 ND Code（ND20 / 21 / 22 / 23 / 29）</span>
+        <span class="decl-meta-chip"><b>同日限制</b>：同一 SKU 每日只可申報一次</span>
+      </div>
+
+      <div class="decl-drawer" id="store_guide_drawer" hidden>
+        <div class="decl-drawer-grid">
+          <div class="decl-drawer-box">
+            <h3>單筆與批次填寫要點</h3>
+            <ul>
+              <li>每個申請只可填寫<b>一個 SKU</b>（7 位或 12 位數字）。</li>
+              <li>只想更改 Safety stock 時，RP Type 同樣選 <b>RF</b> 並填入新數值。</li>
+              <li>Excel 上載只接受固定模板（工作表 <b>RP Team</b>），<b>Shop Code</b> 必須全為本店 Site Code。</li>
+            </ul>
+          </div>
+          <div class="decl-drawer-box">
+            <h3>審批與追蹤</h3>
+            <ul>
+              <li>ND 申請交由相關 Buyer 審批；指定店舖 RF 申請交由 SCT 審批。</li>
+              <li>匯出前或審批進度可於本頁下方「我的申請」按「詳情」查看完整時間線。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="decl-tabs" role="tablist" aria-label="申報方式" data-decl-tabs>
+      <button class="decl-tab is-active" type="button" role="tab" id="tab_store_single"
+              aria-selected="true" aria-controls="decl_panel_single" data-decl-panel="decl_panel_single">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">單筆網上申報</span>
+          <span class="decl-tab-sub">逐個 SKU 填寫 ND／RF 或改 Safety</span>
+        </span>
+        <span class="decl-tab-pill">即時提交</span>
+      </button>
+      <button class="decl-tab" type="button" role="tab" id="tab_store_excel"
+              aria-selected="false" aria-controls="decl_panel_excel" data-decl-panel="decl_panel_excel" tabindex="-1">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">Excel 一次過上載</span>
+          <span class="decl-tab-sub">固定模板 .xlsx，整檔驗證後批次匯入</span>
+        </span>
+        <span class="decl-tab-pill">多筆批次</span>
+      </button>
+    </div>
+
+    <section class="card decl-panel" id="decl_panel_single" role="tabpanel" aria-labelledby="tab_store_single">
+      <div class="decl-section-head">
+        <h2>單筆申報</h2>
+        <span class="hint" style="margin:0">不需也不能輸入其他店舖的 Site Code</span>
+      </div>
       <div id="form_error"></div>
       <form id="apply_form">
         <div class="form-grid">
           <div>
             <label for="brand">Brand</label>
-            <input type="text" id="brand">
+            <input type="text" id="brand" placeholder="選填">
           </div>
           <div>
             <label for="sku">SKU <span class="optional">（必填）</span></label>
-            <input type="text" id="sku">
+            <input type="text" id="sku" placeholder="7 位或 12 位數字">
             <div class="hint">只可輸入一個 SKU（7 位或 12 位數字）。</div>
           </div>
           <div>
@@ -68,30 +134,34 @@
           </div>
           <div id="safety_stock_wrap">
             <label for="safety_stock">Safety stock</label>
-            <input type="text" id="safety_stock">
+            <input type="text" id="safety_stock" placeholder="選擇 RF 時填寫大於 0 的數字">
           </div>
           <div id="nd_code_wrap">
             <label for="nd_code">ND Code</label>
-            <input type="text" id="nd_code" list="nd_code_list">
+            <input type="text" id="nd_code" list="nd_code_list" placeholder="例如 ND20">
             <datalist id="nd_code_list"></datalist>
           </div>
           <div class="full">
             <label for="remark">Remark</label>
-            <input type="text" id="remark">
+            <input type="text" id="remark" placeholder="指定店舖選 RF 時必填，其他情況選填">
           </div>
         </div>
         <div class="btn-row">
-          <button type="submit" class="btn">提交</button>
+          <button type="submit" class="btn">提交申報</button>
         </div>
       </form>
       <div id="submit_result" style="margin-top:12px"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Excel 一次過上載</h2>
-      <p class="hint">固定模板（工作表 <b>RP Team</b>）。上載檔案中的 <b>Shop Code</b> 必須為本店 Site Code，其他店舖的行會被整批拒絕。</p>
-      <div class="btn-row" style="margin-top:0">
-        <a class="btn ghost" href="/api/portal/store/template">下載模板 (.xlsx)</a>
+    <section class="card decl-panel" id="decl_panel_excel" role="tabpanel" aria-labelledby="tab_store_excel" hidden>
+      <div class="decl-section-head">
+        <h2>Excel 一次過上載</h2>
+        <a class="btn ghost btn-sm" href="/api/portal/store/template">下載模板 (.xlsx)</a>
+      </div>
+      <div class="decl-upload-steps">
+        <div class="decl-upload-step"><strong>1. 下載模板</strong>保留工作表名稱 <b>RP Team</b> 及第一行欄名。</div>
+        <div class="decl-upload-step"><strong>2. 填寫本店資料</strong><b>Shop Code</b> 必須為本店 Site Code，否則整批拒絕。</div>
+        <div class="decl-upload-step"><strong>3. 上載驗證</strong>只接受 <b>.xlsx</b>；整檔通過後才會寫入並提供匯入記錄。</div>
       </div>
       <div class="file-drop" id="file_drop">
         <div id="file_label">拖曳 .xlsx 檔案到此處，或按一下選擇檔案</div>
@@ -101,15 +171,21 @@
         <button class="btn" id="btn_import">上載並匯入</button>
       </div>
       <div id="import_result"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>我的申請</h2>
+    <section class="card">
+      <div class="decl-section-head">
+        <h2>我的申請</h2>
+        <span class="hint" style="margin:0">按「詳情」可查看審批狀態及時間線</span>
+      </div>
       <div id="submission_list"><div class="loading">載入中…</div></div>
-    </div>
+    </section>
 
     <div class="card" id="detail_card" style="display:none">
-      <h2>申請詳情 <button class="btn ghost" id="btn_close_detail">關閉</button></h2>
+      <div class="decl-section-head">
+        <h2>申請詳情</h2>
+        <button class="btn ghost btn-sm" id="btn_close_detail">關閉</button>
+      </div>
       <div id="detail_body"></div>
     </div>
   </main>
@@ -118,6 +194,7 @@
   <script src="/js/api.js"></script>
   <script src="/portal/js/portal.js"></script>
   <script src="/portal/js/store.js"></script>
+  <script src="/js/decl-tabs.js"></script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>
   <script src="/js/version.js"></script>

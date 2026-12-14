@@ -2394,3 +2394,440 @@ table.zs-table.zs-table--store tbody tr.zs-archived .zs-sku-desc { color: #64748
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ==========================================================================
+   新一代店舖申報工作區（一般 NDRF / Urgent / 突發性銷售 / 查詢與修改）
+   與 90日零銷售回覆頁共用同一套設計語言（tokens.css）
+   ========================================================================== */
+.decl-page main.container {
+  max-width: 1080px;
+}
+
+.decl-head-card {
+  position: relative;
+  overflow: hidden;
+  border-top: 3px solid var(--brand);
+  background: linear-gradient(180deg, #fafdff 0%, var(--surface) 76px);
+}
+
+.decl-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.decl-head-title-wrap {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.decl-head-title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.decl-head-title-line h2 {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.decl-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.decl-status-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.decl-status-pill--open {
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid var(--success-border);
+}
+
+.decl-status-pill--open::before {
+  background: var(--success);
+}
+
+.decl-status-pill--timed {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
+}
+
+.decl-status-pill--timed::before {
+  background: #d99a06;
+}
+
+.decl-status-pill--info {
+  background: var(--surface-brand);
+  color: var(--brand);
+  border: 1px solid var(--border-accent);
+}
+
+.decl-status-pill--info::before {
+  background: var(--brand);
+}
+
+.decl-head-desc {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--body);
+}
+
+.decl-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.decl-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.decl-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--r-md);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--body);
+  line-height: 1.4;
+}
+
+.decl-meta-chip b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.decl-meta-chip--warn {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning);
+}
+
+.decl-meta-chip--warn b {
+  color: #6b4506;
+}
+
+/* 規則／審核抽屜 */
+.decl-drawer {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-accent);
+}
+
+.decl-drawer[hidden] {
+  display: none;
+}
+
+.decl-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.decl-drawer-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+}
+
+.decl-drawer-box h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.decl-drawer-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--body);
+}
+
+.decl-drawer-box li + li {
+  margin-top: 4px;
+}
+
+/* 新一代模式切換分頁（網頁申報 vs Excel 上載 / 單號查詢 vs 搵返單號） */
+.decl-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.decl-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--body);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease, transform .12s ease;
+}
+
+.decl-tab:hover {
+  border-color: var(--border-accent);
+  background: #fafdff;
+}
+
+.decl-tab.is-active {
+  border-color: var(--brand);
+  background: linear-gradient(180deg, #f3f9ff 0%, #ffffff 100%);
+  box-shadow: 0 0 0 2px rgba(15, 92, 156, 0.14), var(--shadow-sm);
+}
+
+.decl-tab-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.decl-tab-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.decl-tab-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.decl-tab-pill {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--surface-muted);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.decl-tab.is-active .decl-tab-pill {
+  background: var(--surface-brand);
+  color: var(--brand);
+  border: 1px solid var(--border-accent);
+}
+
+.decl-panel[hidden] {
+  display: none;
+}
+
+/* Urgent 截單倒數條（緊湊現代風格） */
+.decl-cutdown-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-brand);
+  border: 1px solid var(--border-accent);
+  color: var(--ink);
+}
+
+.decl-cutdown-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+}
+
+.decl-cutdown-main b {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--brand-deep);
+  letter-spacing: 0.5px;
+}
+
+.decl-cutdown-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Urgent 頁內審核限額精簡卡 */
+.decl-page .urgent-review {
+  margin: 14px 0 0;
+  padding: 13px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.decl-page .urgent-review h3 {
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.decl-page .urgent-review p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--body);
+}
+
+/* 表單區塊與 SKU 項目卡片現代化 */
+.decl-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.decl-section-head h2 {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.decl-store-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--r-pill);
+  background: var(--surface-brand);
+  border: 1px solid var(--border-accent);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.decl-page .urgent-item {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--r-md);
+  background: var(--surface-soft);
+  padding: 14px 16px;
+  margin-top: 12px;
+}
+
+.decl-page .urgent-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.decl-page .file-drop {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-soft);
+  padding: 28px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.decl-page .file-drop:hover,
+.decl-page .file-drop.dragover {
+  border-color: var(--brand);
+  background: var(--surface-brand);
+}
+
+.decl-upload-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.decl-upload-step {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--body);
+  line-height: 1.5;
+}
+
+.decl-upload-step strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.decl-foot-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  padding: 14px 18px;
+}
+
+.decl-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .decl-tabs,
+  .decl-drawer-grid,
+  .decl-upload-steps {
+    grid-template-columns: 1fr;
+  }
+  .decl-head-title-line h2 {
+    font-size: 18px;
+  }
+}

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
+<body class="decl-page">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-head">
@@ -46,68 +46,114 @@
   </header>
 
   <main class="container">
-    <div class="card">
-      <h2>突發性銷售申報</h2>
-      <p class="hint">只需填寫 <b>Site Code</b> 及 <b>SKU</b>。本申報沒有提交時間限制。</p>
-      <div id="form_error"></div>
-      <form id="apply_form">
-        <div class="form-grid">
-          <div>
-            <label for="site_code">Site Code <span class="optional">（必填，輸入一次後自動認店並鎖定）</span></label>
-            <input type="text" id="site_code" autocomplete="off" placeholder="例如 HA02">
-            <div class="hint">輸入後自動驗證門店。與「90日零銷售回覆」共用同一認店，其他頁面會自動認到係你嘅店舖。</div>
+    <section class="card decl-head-card" aria-labelledby="decl_sales_title">
+      <div class="decl-head-top">
+        <div class="decl-head-title-wrap">
+          <div class="decl-head-title-line">
+            <h2 id="decl_sales_title">突發性銷售申報</h2>
+            <span class="decl-status-pill decl-status-pill--open">開放收單 · 不限時段</span>
           </div>
-          <div>
-            <label>門店資訊</label>
-            <div id="store_info" class="hint" style="padding-top:9px">—</div>
-          </div>
-          <div class="full">
-            <label for="sku">SKU <span class="optional">（必填）</span></label>
-            <input type="text" id="sku" autocomplete="off">
-            <div class="hint">只可輸入一個 SKU（7 位或 12 位數字）。</div>
-          </div>
+          <p class="decl-head-desc">只需填寫 <b>Site Code</b> 及 <b>SKU</b> 即可提交，沒有每日截止時間限制；匯出前可隨時到「查詢／修改」更正。</p>
         </div>
-        <div class="btn-row">
-          <button type="submit" class="btn" id="btn_submit">提交</button>
-          <button type="button" class="btn secondary" id="btn_preview">預覽</button>
+        <div class="decl-head-actions">
+          <a class="btn ghost btn-sm" href="/help.html#sales">圖文說明</a>
         </div>
-      </form>
+      </div>
+      <div class="decl-meta-strip">
+        <span class="decl-meta-chip"><b>必填欄位</b>：Site Code + 單一 SKU（7 位或 12 位數字）</span>
+        <span class="decl-meta-chip"><b>同日限制</b>：同一 Site Code + SKU 每日只可申報一次</span>
+      </div>
+    </section>
 
-      <div id="preview_box" style="display:none">
-        <hr>
-        <h3>提交預覽</h3>
-        <div class="dl" id="preview_body"></div>
-        <div class="hint" style="margin:12px 0 0">確認提交成功後會顯示「申請編號」，請立即記低／複製，日後查詢或修改需要用到。</div>
-        <div class="btn-row">
-          <button class="btn" id="btn_confirm">確認提交</button>
-          <button class="btn secondary" id="btn_cancel_preview">返回修改</button>
+    <div class="decl-tabs" role="tablist" aria-label="突發性銷售申報方式" data-decl-tabs>
+      <button class="decl-tab is-active" type="button" role="tab" id="tab_sales_single"
+              aria-selected="true" aria-controls="decl_panel_sales_single" data-decl-panel="decl_panel_sales_single">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">單筆網上申報</span>
+          <span class="decl-tab-sub">填寫 SKU，預覽確認後即時取得申請編號</span>
+        </span>
+        <span class="decl-tab-pill">即時提交</span>
+      </button>
+      <button class="decl-tab" type="button" role="tab" id="tab_sales_excel"
+              aria-selected="false" aria-controls="decl_panel_sales_excel" data-decl-panel="decl_panel_sales_excel" tabindex="-1">
+        <span class="decl-tab-main">
+          <span class="decl-tab-title">Excel 一次過上載</span>
+          <span class="decl-tab-sub">固定 2 欄模板 .xlsx，整檔驗證後批次匯入</span>
+        </span>
+        <span class="decl-tab-pill">多筆批次</span>
+      </button>
+    </div>
+
+    <div class="decl-panel" id="decl_panel_sales_single" role="tabpanel" aria-labelledby="tab_sales_single">
+      <div class="card">
+        <div class="decl-section-head">
+          <h2>突發性銷售單筆申報</h2>
+          <span class="hint" style="margin:0">登入後自動認店並鎖定 Site Code</span>
         </div>
-        <div id="confirm_error"></div>
+        <div id="form_error"></div>
+        <form id="apply_form">
+          <div class="form-grid">
+            <div>
+              <label for="site_code">Site Code <span class="optional">（必填，自動認店並鎖定）</span></label>
+              <input type="text" id="site_code" autocomplete="off" placeholder="例如 HA02">
+              <div class="hint">與其他店舖頁共用同一登入，不需重複輸入。</div>
+            </div>
+            <div>
+              <label>門店資訊</label>
+              <div id="store_info" class="hint" style="padding-top:9px">—</div>
+            </div>
+            <div class="full">
+              <label for="sku">SKU <span class="optional">（必填）</span></label>
+              <input type="text" id="sku" autocomplete="off" placeholder="7 位或 12 位數字">
+              <div class="hint">只可輸入一個 SKU（7 位或 12 位數字）。</div>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn" id="btn_submit">提交申報</button>
+            <button type="button" class="btn secondary" id="btn_preview">預覽</button>
+          </div>
+        </form>
+
+        <div id="preview_box" style="display:none">
+          <hr>
+          <h3>提交預覽</h3>
+          <div class="dl" id="preview_body"></div>
+          <div class="hint" style="margin:12px 0 0">確認提交成功後會顯示「申請編號」，請立即記低／複製，日後查詢或修改需要用到。</div>
+          <div class="btn-row">
+            <button class="btn" id="btn_confirm">確認提交</button>
+            <button class="btn secondary" id="btn_cancel_preview">返回修改</button>
+          </div>
+          <div id="confirm_error"></div>
+        </div>
+      </div>
+
+      <div class="card" id="result_card" style="display:none">
+        <h2>已收件</h2>
+        <div class="result-box">
+          <div class="result-banner">✓ 申報已成功收件</div>
+          <div>申請時間：<b id="res_time"></b></div>
+          <div class="app-no-label" style="margin-top:8px">申請編號：</div>
+          <div class="app-no-row">
+            <div class="app-no" id="res_no"></div>
+            <button type="button" class="btn ghost btn-copy" id="btn_copy_no" data-copy-target="res_no">複製</button>
+          </div>
+          <div class="alert warning" style="margin-top:12px"><b>⚠️ 請務必抄低／截圖此申請編號</b> — 之後如需修改，必須於「<a href="/lookup.html">查詢／修改</a>」頁輸入「<b>申請編號 + Site Code</b>」先搵得返紀錄。<b>冇編號就無法自行修改</b>，請即按「複製」或截圖備存（匯出後會鎖定，不能再改）。</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="btn_again">再提交一筆</button>
+        </div>
       </div>
     </div>
 
-    <div class="card" id="result_card" style="display:none">
-      <h2>已收件</h2>
-      <div class="result-box">
-        <div class="result-banner">✓ 申報已成功收件</div>
-        <div>申請時間：<b id="res_time"></b></div>
-        <div class="app-no-label" style="margin-top:8px">申請編號：</div>
-        <div class="app-no-row">
-          <div class="app-no" id="res_no"></div>
-          <button type="button" class="btn ghost btn-copy" id="btn_copy_no" data-copy-target="res_no">複製</button>
-        </div>
-        <div class="alert warning" style="margin-top:12px"><b>⚠️ 請務必抄低／截圖此申請編號</b> — 之後如需修改，必須於「<a href="/lookup.html">查詢／修改</a>」頁輸入「<b>申請編號 + Site Code</b>」先搵得返紀錄。<b>冇編號就無法自行修改</b>，請即按「複製」或截圖備存（匯出後會鎖定，不能再改）。</div>
+    <section class="card decl-panel" id="decl_panel_sales_excel" role="tabpanel" aria-labelledby="tab_sales_excel" hidden>
+      <div class="decl-section-head">
+        <h2>Excel 一次過上載</h2>
+        <a class="btn ghost btn-sm" href="/api/public/sales/template">下載模板 (.xlsx)</a>
       </div>
-      <div class="btn-row">
-        <button class="btn" id="btn_again">再提交一筆</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Excel 一次過上載</h2>
-      <p class="hint">下載獨立模板，在 <b>突發性銷售申報</b> 工作表填寫 <b>Site Code</b>、<b>SKU</b> 兩欄。只接受 Excel 活頁簿（<b>.xlsx</b>），支援 Excel 2007 或更新版本（包括 Excel 2019、Excel 2021、Excel 2024 及 Microsoft 365）。整份檔案會先完整驗證，任何錯誤都不會寫入資料。</p>
-      <div class="btn-row" style="margin-top:0">
-        <a class="btn ghost" href="/api/public/sales/template">下載模板 (.xlsx)</a>
+      <div class="decl-upload-steps">
+        <div class="decl-upload-step"><strong>1. 下載模板</strong>保留工作表名稱 <b>突發性銷售申報</b>。</div>
+        <div class="decl-upload-step"><strong>2. 填寫兩欄</strong>逐行填寫 <b>Site Code</b> 及 <b>SKU</b>（7 位或 12 位數字）。</div>
+        <div class="decl-upload-step"><strong>3. 上載驗證</strong>只接受 <b>.xlsx</b>；整檔驗證無誤後寫入並提供匯入記錄。</div>
       </div>
       <div class="file-drop" id="file_drop">
         <div id="file_label">拖曳 .xlsx 檔案到此處，或按一下選擇檔案</div>
@@ -117,11 +163,13 @@
         <button class="btn" id="btn_import">上載並匯入</button>
       </div>
       <div id="import_result"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>需要幫助？</h2>
-      <p class="hint" style="margin-top:0">請到<a href="/help.html#sales">圖文使用說明</a>查看突發性銷售申報及 Excel 一次過上載步驟。</p>
+    <div class="card decl-foot-card">
+      <div class="decl-foot-row">
+        <p class="hint" style="margin:0">需要修改剛提交的突發性銷售申報？匯出前可隨時到「<a href="/lookup.html">查詢／修改</a>」更改 SKU，或查看<a href="/help.html#sales">圖文使用說明</a>。</p>
+        <a class="btn ghost btn-sm" href="/lookup.html">前往查詢／修改</a>
+      </div>
     </div>
   </main>
 
@@ -129,6 +177,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/site-gate.js"></script>
   <script src="/js/sales.js"></script>
+  <script src="/js/decl-tabs.js"></script>
   <script src="/js/service-suspension.js"></script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>

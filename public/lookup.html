@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-require-store-login="true">
+<body class="decl-page" data-require-store-login="true">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-head">
@@ -46,62 +46,109 @@
   </header>
 
   <main class="container">
-    <div class="card" id="search_card">
-      <h2>查詢申報</h2>
-      <p class="hint">請先登入店舖帳戶。此頁適用於 <b>URGENT-</b>、<b>SALES-</b> 及 <b>RETURN-</b> 開頭的申請；一般 NDRF 請登入 <a href="/portal/">RP 連繫網</a> 於「我的申請」查看。</p>
-      <div id="search_error"></div>
-      <form id="search_form">
-        <div class="form-grid">
-          <div>
-            <label for="q_no">申請編號</label>
-            <input type="text" id="q_no" placeholder="URGENT-...、SALES-... 或 RETURN-...">
+    <section class="card decl-head-card" aria-labelledby="decl_lookup_title">
+      <div class="decl-head-top">
+        <div class="decl-head-title-wrap">
+          <div class="decl-head-title-line">
+            <h2 id="decl_lookup_title">查詢／修改申報</h2>
+            <span class="decl-status-pill decl-status-pill--info">僅顯示已登入店舖</span>
           </div>
-          <div>
-            <label for="q_site">Site Code（已登入店舖）</label>
-            <input type="text" id="q_site" readonly placeholder="登入後自動填入">
-          </div>
+          <p class="decl-head-desc">適用於 <b>URGENT-</b>、<b>SALES-</b> 及 <b>RETURN-</b> 開頭的申請；一般 NDRF 請於「<a href="/portal/store.html">一般 NDRF 申報</a>」頁的「我的申請」查看。</p>
         </div>
-        <div class="btn-row">
-          <button type="submit" class="btn">查詢</button>
+        <div class="decl-head-actions">
+          <a class="btn ghost btn-sm" href="/help.html#lookup">圖文說明</a>
         </div>
-      </form>
-      <div class="btn-row" style="margin-top:8px">
-        <button type="button" class="btn ghost" id="btn_toggle_recover">唔記得申請編號？</button>
       </div>
-      <div id="recover_box" style="display:none">
-        <hr>
-        <h3>搵返申請編號</h3>
-         <p class="hint">輸入日期範圍（預設為今日）及可選 SKU，系統會列出已登入店舖嘅申請編號，撳申請編號即可前往查詢／修改。只會顯示自己店舖的申請。</p>
-        <div id="recover_error"></div>
-        <form id="recover_form">
+      <div class="decl-meta-strip">
+        <span class="decl-meta-chip"><b>Urgent</b>：每日 14:30 前且匯出前可修改</span>
+        <span class="decl-meta-chip"><b>突發性銷售</b>：不限時段，匯出前可修改</span>
+        <span class="decl-meta-chip"><b>行貨退貨</b>：維持只讀查詢</span>
+      </div>
+    </section>
+
+    <div id="search_card">
+      <div class="decl-tabs" role="tablist" aria-label="查詢方式" data-decl-tabs>
+        <button class="decl-tab is-active" type="button" role="tab" id="tab_lookup_no"
+                aria-selected="true" aria-controls="decl_panel_lookup" data-decl-panel="decl_panel_lookup">
+          <span class="decl-tab-main">
+            <span class="decl-tab-title">以申請編號查詢</span>
+            <span class="decl-tab-sub">輸入 URGENT- / SALES- / RETURN- 編號直接查閱或修改</span>
+          </span>
+          <span class="decl-tab-pill">直接查詢</span>
+        </button>
+        <button class="decl-tab" type="button" role="tab" id="tab_lookup_recover"
+                aria-selected="false" aria-controls="decl_panel_recover" data-decl-panel="decl_panel_recover" tabindex="-1">
+          <span class="decl-tab-main">
+            <span class="decl-tab-title">唔記得申請編號？</span>
+            <span class="decl-tab-sub">按日期範圍及 SKU 列出本店申請，一撳直達</span>
+          </span>
+          <span class="decl-tab-pill">搵返編號</span>
+        </button>
+      </div>
+
+      <section class="card decl-panel" id="decl_panel_lookup" role="tabpanel" aria-labelledby="tab_lookup_no">
+        <div class="decl-section-head">
+          <h2>輸入申請編號查詢</h2>
+          <span class="hint" style="margin:0">Site Code 會自動帶入已登入店舖</span>
+        </div>
+        <div id="search_error"></div>
+        <form id="search_form">
           <div class="form-grid">
             <div>
-              <label for="r_site">Site Code（已登入店舖）</label>
-              <input type="text" id="r_site" readonly placeholder="登入後自動填入">
-            </div>
-            <div class="full">
-              <label for="r_sku">SKU <span class="optional">（可選）</span></label>
-              <input type="text" id="r_sku" autocomplete="off" placeholder="7 位或 12 位數字，可留空">
+              <label for="q_no">申請編號</label>
+              <input type="text" id="q_no" placeholder="例如 URGENT-...、SALES-... 或 RETURN-...">
             </div>
             <div>
-              <label for="r_from">由 (日期)</label>
-              <input type="date" id="r_from">
-            </div>
-            <div>
-              <label for="r_to">至 (日期)</label>
-              <input type="date" id="r_to">
+              <label for="q_site">Site Code（已登入店舖）</label>
+              <input type="text" id="q_site" readonly placeholder="登入後自動填入">
             </div>
           </div>
           <div class="btn-row">
-            <button type="submit" class="btn" id="btn_recover">搵返申請編號</button>
+            <button type="submit" class="btn">查詢申報</button>
           </div>
         </form>
-        <div id="recover_result"></div>
-      </div>
+      </section>
+
+      <section class="card decl-panel" id="decl_panel_recover" role="tabpanel" aria-labelledby="tab_lookup_recover" hidden>
+        <div id="recover_box">
+          <div class="decl-section-head">
+            <h2>搵返申請編號</h2>
+            <span class="hint" style="margin:0">預設列出今日紀錄，撳申請編號即可前往查詢／修改</span>
+          </div>
+          <div id="recover_error"></div>
+          <form id="recover_form">
+            <div class="form-grid">
+              <div>
+                <label for="r_site">Site Code（已登入店舖）</label>
+                <input type="text" id="r_site" readonly placeholder="登入後自動填入">
+              </div>
+              <div>
+                <label for="r_sku">SKU <span class="optional">（可選）</span></label>
+                <input type="text" id="r_sku" autocomplete="off" placeholder="7 位或 12 位數字，可留空">
+              </div>
+              <div>
+                <label for="r_from">由 (日期)</label>
+                <input type="date" id="r_from">
+              </div>
+              <div>
+                <label for="r_to">至 (日期)</label>
+                <input type="date" id="r_to">
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn" id="btn_recover">搵返申請編號</button>
+            </div>
+          </form>
+          <div id="recover_result"></div>
+        </div>
+      </section>
     </div>
 
     <div class="card" id="detail_card" style="display:none">
-      <h2>申報詳情</h2>
+      <div class="decl-section-head">
+        <h2>申報詳情</h2>
+        <button class="btn ghost btn-sm" id="btn_back" type="button">← 返回查詢</button>
+      </div>
       <div id="lock_banner"></div>
       <div class="dl" id="detail_header"></div>
 
@@ -175,15 +222,13 @@
       </div>
 
       <h3>版本歷史</h3>
-      <table id="versions_table">
-        <thead>
-          <tr><th>版本</th><th>修改日期時間 (HK)</th><th>操作者</th><th>修改來源</th><th>更改內容</th></tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-
-      <div class="btn-row">
-        <button class="btn secondary" id="btn_back">返回查詢</button>
+      <div class="table-scroll">
+        <table id="versions_table">
+          <thead>
+            <tr><th>版本</th><th>修改日期時間 (HK)</th><th>操作者</th><th>修改來源</th><th>更改內容</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
     </div>
   </main>
@@ -192,6 +237,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/site-gate.js"></script>
   <script src="/js/lookup.js"></script>
+  <script src="/js/decl-tabs.js"></script>
   <script src="/js/service-suspension.js"></script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>

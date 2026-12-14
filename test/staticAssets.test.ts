@@ -962,6 +962,15 @@ describe('動態 SVG 圖表與匯出保護', () => {
     expect(read('public/js/admin-stock.js')).toContain('stk-share-col');
     expect(read('public/portal/js/om.js')).toContain('om-share-col');
   });
+
+  it('Exec 頁首副標兩個角色分支都保留 meta_period_text（否則 loadOverview 會中斷，總覽全空白）', () => {
+    const execJs = read('public/portal/js/exec.js');
+    const branches = [...execJs.matchAll(/'(<span>RP Connect · (?:Buyer|Executive) Portal[\s\S]*?)'/g)].map((m) => m[1]);
+    expect(branches).toHaveLength(2);
+    for (const branch of branches) {
+      expect(branch).toContain('id="meta_period_text"');
+    }
+  });
 });
 
 describe('店舖版面優化與零死鏈／死圖保護', () => {

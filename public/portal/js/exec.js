@@ -6,6 +6,8 @@
   let state = {
     actor: null,
     overview: null,
+    // 總覽是否已成功渲染；渲染中途出錯時保持 false，切換分頁會自動重試
+    overviewRendered: false,
     selectedDate: '',
     trendMetric: 'gmroi',
     trendGmroiDim: 'company',
@@ -243,8 +245,10 @@
         : '全公司 SKU 組合與 GMROI 管理層儀表板';
     }
     if ($('exec_header_sub')) {
+      // 兩個分支都必須有 meta_period_text：loadOverview() 會寫入報表期數，
+      // 缺咗會喺 loadOverview 中途拋錯，令總覽所有圖表空白（Buyer 版面無反應）。
       $('exec_header_sub').innerHTML = buyerMode
-        ? '<span>RP Connect · Buyer Portal</span><span>·</span><span>唯讀檢視</span>'
+        ? '<span>RP Connect · Buyer Portal</span><span>·</span><span>唯讀檢視</span><span>·</span><span id="meta_period_text">載入中…</span>'
         : '<span>RP Connect · Executive Portal</span><span>·</span><span id="meta_period_text">載入中…</span><span>·</span><span>僅計 1 字頭 Retail Buyer</span>';
     }
   }
@@ -272,7 +276,7 @@
         item.classList.toggle('active', item.dataset.gmroiTab === tabId);
       });
       $('week_picker_wrap')?.classList.toggle('hidden', !isGmroiTab);
-      if (isGmroiTab && !state.overview) {
+      if (isGmroiTab && !state.overviewRendered) {
         void loadOverview();
       }
     }
@@ -319,6 +323,7 @@
 
   async function loadOverview(dateParam = '') {
     const qs = dateParam ? `?date=${encodeURIComponent(dateParam)}` : '';
+    state.overviewRendered = false;
     const data = await apiFetch(`/api/portal/exec/s27/overview${qs}`);
     state.overview = data;
 
@@ -326,7 +331,7 @@
       $('empty_state').classList.remove('hidden');
       $('dashboard_content').classList.add('hidden');
       $('week_selector').innerHTML = '<option value="">尚無期數</option>';
-      $('meta_period_text').textContent = '尚未上載報表';
+      if ($('meta_period_text')) $('meta_period_text').textContent = '尚未上載報表';
       return;
     }
 
@@ -349,12 +354,13 @@
     const pText = data.selected.period_label
       ? `滾動 12M：${data.selected.period_label}${data.selected.recent_3m_label ? `（近 3M：${data.selected.recent_3m_label}）` : ''}`
       : `報表基準日：${data.selected.report_date}`;
-    $('meta_period_text').textContent = pText;
+    if ($('meta_period_text')) $('meta_period_text').textContent = pText;
     $('sku_period_badge').textContent = state.selectedDate;
 
     populateCateDropdown(data.summary.cates || []);
     populateBuyerAndAdjSstDropdowns(data.summary.buyers || [], data.summary.adjSst || []);
     renderOverviewPanels();
+    state.overviewRendered = true;
     state.skuPage = 1;
     await Promise.all([loadSkus(), loadGmroiAttribution({ preset: '1m' })]);
   }

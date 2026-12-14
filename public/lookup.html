@@ -27,15 +27,15 @@
       <nav aria-label="主要導覽">
         <a href="/portal/zero-sales.html">零銷售回覆</a>
         <a href="/portal/designated-sku.html">指定SKU回覆</a>
-        <a href="/portal/store.html">一般NDRF</a>
-        <a href="/urgent.html">Urgent</a>
-        <a href="/sales.html">突發性銷售</a>
-        <a href="/lookup.html" class="active" aria-current="page">查詢／修改</a>
-        <details class="nav-more">
+        <details class="nav-more is-current">
           <summary class="nav-more-btn">暫停服務<span class="nav-more-caret" aria-hidden="true">▾</span></summary>
           <div class="nav-more-menu">
-            <div class="nav-more-hint">以下服務暫停收單，仍可進入查看</div>
+            <div class="nav-more-hint">以下服務已改用公司 Portal，仍可進入查看舊紀錄</div>
+            <a href="/portal/store.html" class="nav-paused" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
+            <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
+            <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
             <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
+            <a href="/lookup.html" class="active nav-paused" aria-current="page" title="暫停收單，仍可進入查看">查詢／修改</a>
           </div>
         </details>
         <a href="/help.html">使用說明</a>
@@ -51,7 +51,7 @@
         <div class="decl-head-title-wrap">
           <div class="decl-head-title-line">
             <h2 id="decl_lookup_title">查詢／修改申報</h2>
-            <span class="decl-status-pill decl-status-pill--info">僅顯示已登入店舖</span>
+            <span class="decl-status-pill decl-status-pill--timed">暫停修改 · 僅供查詢</span>
           </div>
           <p class="decl-head-desc">適用於 <b>URGENT-</b>、<b>SALES-</b> 及 <b>RETURN-</b> 開頭的申請；一般 NDRF 請於「<a href="/portal/store.html">一般 NDRF 申報</a>」頁的「我的申請」查看。</p>
         </div>
@@ -60,9 +60,7 @@
         </div>
       </div>
       <div class="decl-meta-strip">
-        <span class="decl-meta-chip"><b>Urgent</b>：每日 14:30 前且匯出前可修改</span>
-        <span class="decl-meta-chip"><b>突發性銷售</b>：不限時段，匯出前可修改</span>
-        <span class="decl-meta-chip"><b>行貨退貨</b>：維持只讀查詢</span>
+        <span class="decl-meta-chip"><b>目前狀態</b>：申報服務已暫停，現時僅供查詢舊紀錄</span>
       </div>
     </section>
 

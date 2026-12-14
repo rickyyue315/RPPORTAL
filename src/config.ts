@@ -155,10 +155,9 @@ export const config = {
   timezone: process.env.APP_TIMEZONE ?? 'Asia/Hong_Kong',
   publicWriteSuspensionEnabled: bool('PUBLIC_WRITE_SUSPENSION_ENABLED', true),
   publicWriteSuspensionAt: isoDate('PUBLIC_WRITE_SUSPENSION_AT', '2026-08-11T23:59:59+08:00'),
-  // 臨時重開 Urgent Order 及突發性銷售申報（公司 Portal 故障期間）；
-  // 行貨退貨維持暫停。日後如要再停用，可於環境變數設為 false。
-  publicUrgentWritesReopened: bool('PUBLIC_URGENT_WRITES_REOPENED', true),
-  publicSalesWritesReopened: bool('PUBLIC_SALES_WRITES_REOPENED', true),
+  // 獨立重開開關（預設 false，維持暫停）；日後公司 Portal 故障時可設為 true 臨時重開。
+  publicUrgentWritesReopened: bool('PUBLIC_URGENT_WRITES_REOPENED', false),
+  publicSalesWritesReopened: bool('PUBLIC_SALES_WRITES_REOPENED', false),
   ipRetentionDays: int('IP_RETENTION_DAYS', 365),
   maxUploadBytes: int('MAX_UPLOAD_MB', 5) * 1024 * 1024,
   s27MaxUploadBytes: Math.max(5, int('S27_MAX_UPLOAD_MB', 25)) * 1024 * 1024,

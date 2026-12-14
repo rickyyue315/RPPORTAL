@@ -21,15 +21,15 @@
       <nav aria-label="主要導覽">
         <a href="/portal/zero-sales.html">零銷售回覆</a>
         <a href="/portal/designated-sku.html">指定SKU回覆</a>
-        <a href="/portal/store.html">一般NDRF</a>
-        <a href="/urgent.html">Urgent</a>
-        <a href="/sales.html">突發性銷售</a>
-        <a href="/lookup.html">查詢／修改</a>
         <details class="nav-more">
           <summary class="nav-more-btn">暫停服務<span class="nav-more-caret" aria-hidden="true">▾</span></summary>
           <div class="nav-more-menu">
-            <div class="nav-more-hint">以下服務暫停收單，仍可進入查看</div>
+            <div class="nav-more-hint">以下服務已改用公司 Portal，仍可進入查看舊紀錄</div>
+            <a href="/portal/store.html" class="nav-paused" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
+            <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
+            <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
             <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
+            <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
           </div>
         </details>
         <a href="/help.html">使用說明</a>
@@ -52,8 +52,8 @@
     </section>
 
     <div class="alert warning" role="alert" style="margin:0 0 16px">
-      因公司 Portal 故障，<b>一般NDRF</b>、<b>Urgent Order</b> 及 <b>突發性銷售</b>已於本平台臨時重開收單；行貨退貨維持暫停（仍須使用公司 Portal：
-      <a href="http://portal.sasa.com/PIS/app?page=Calendar&amp;service=page" target="_blank" rel="noopener noreferrer">http://portal.sasa.com/PIS/app?page=Calendar&amp;service=page</a>）。
+      店舖申報的項目（一般NDRF、Urgent、突發性銷售、行貨退貨）需要使用公司 Portal 提交：
+      <a href="http://portal.sasa.com/PIS/app?page=Calendar&amp;service=page" target="_blank" rel="noopener noreferrer">http://portal.sasa.com/PIS/app?page=Calendar&amp;service=page</a>
     </div>
 
     <div class="home-grid">
@@ -74,29 +74,29 @@
         </div>
       </div>
 
-      <div class="card">
-        <h2><span class="home-card__icon" aria-hidden="true">N</span>一般NDRF申報</h2>
-        <p class="hint" style="margin-top:0">ND／RF／改 Safety。支援單筆提交、Excel 一次過上載及查看「我的申請」審批狀態。</p>
+      <div class="card home-card--paused">
+        <h2><span class="home-card__icon" aria-hidden="true">N</span>一般NDRF申報<span class="badge-paused">暫停收單</span></h2>
+        <p class="hint" style="margin-top:0">ND／RF／改 Safety。仍可進入查看「我的申請」舊紀錄及審批狀態。</p>
         <div class="btn-row">
-          <a class="btn ghost btn-sm" href="/portal/store.html">進入申報</a>
+          <a class="btn ghost btn-sm" href="/portal/store.html">進入查看</a>
           <a class="card-link" href="/help.html#normal">說明 →</a>
         </div>
       </div>
 
-      <div class="card">
-        <h2><span class="home-card__icon" aria-hidden="true">!</span>Urgent Order</h2>
-        <p class="hint" style="margin-top:0">緊急補貨（每日 14:30 截止）。支援 1 至 5 個 SKU 網頁提交及 Excel 一次過上載。</p>
+      <div class="card home-card--paused">
+        <h2><span class="home-card__icon" aria-hidden="true">!</span>Urgent Order<span class="badge-paused">暫停收單</span></h2>
+        <p class="hint" style="margin-top:0">緊急補貨。仍可進入查看頁面及說明。</p>
         <div class="btn-row">
-          <a class="btn ghost btn-sm" href="/urgent.html">進入申報</a>
+          <a class="btn ghost btn-sm" href="/urgent.html">進入查看</a>
           <a class="card-link" href="/help.html#urgent">說明 →</a>
         </div>
       </div>
 
-      <div class="card">
-        <h2><span class="home-card__icon" aria-hidden="true">%</span>突發性銷售</h2>
-        <p class="hint" style="margin-top:0">只填 Site Code 及 SKU，不限提交時間。支援單筆提交及 Excel 一次過上載。</p>
+      <div class="card home-card--paused">
+        <h2><span class="home-card__icon" aria-hidden="true">%</span>突發性銷售<span class="badge-paused">暫停收單</span></h2>
+        <p class="hint" style="margin-top:0">只填 Site Code 及 SKU。仍可進入查看頁面及說明。</p>
         <div class="btn-row">
-          <a class="btn ghost btn-sm" href="/sales.html">進入申報</a>
+          <a class="btn ghost btn-sm" href="/sales.html">進入查看</a>
           <a class="card-link" href="/help.html#sales">說明 →</a>
         </div>
       </div>

@@ -28,15 +28,15 @@
       <nav aria-label="主要導覽">
         <a href="/portal/zero-sales.html">零銷售回覆</a>
         <a href="/portal/designated-sku.html">指定SKU回覆</a>
-        <a href="/portal/store.html" class="active" aria-current="page">一般NDRF</a>
-        <a href="/urgent.html">Urgent</a>
-        <a href="/sales.html">突發性銷售</a>
-        <a href="/lookup.html">查詢／修改</a>
-        <details class="nav-more">
+        <details class="nav-more is-current">
           <summary class="nav-more-btn">暫停服務<span class="nav-more-caret" aria-hidden="true">▾</span></summary>
           <div class="nav-more-menu">
-            <div class="nav-more-hint">以下服務暫停收單，仍可進入查看</div>
+            <div class="nav-more-hint">以下服務已改用公司 Portal，仍可進入查看舊紀錄</div>
+            <a href="/portal/store.html" class="active nav-paused" aria-current="page" title="暫停收單，仍可進入查看">一般NDRF · 暫停</a>
+            <a href="/urgent.html" class="nav-paused" title="暫停收單，仍可進入查看">Urgent · 暫停</a>
+            <a href="/sales.html" class="nav-paused" title="暫停收單，仍可進入查看">突發性銷售 · 暫停</a>
             <a href="/return.html" class="nav-paused" title="暫停收單，仍可進入查看">行貨退貨 · 暫停</a>
+            <a href="/lookup.html" class="nav-paused" title="暫停收單，仍可進入查看">查詢／修改</a>
           </div>
         </details>
         <a href="/help.html">使用說明</a>
@@ -51,11 +51,11 @@
       <div class="decl-head-top">
         <div class="decl-head-title-wrap">
           <div class="decl-head-title-line">
-            <h2 id="decl_store_title">一般 NDRF 申報</h2>
-            <span class="decl-status-pill decl-status-pill--open">開放收單中</span>
+            <h2 id="decl_store_title">一般 NDRF 申報（暫停）</h2>
+            <span class="decl-status-pill decl-status-pill--timed">暫停收單</span>
             <span class="decl-store-pill">已綁定店舖：<b id="site_code_display">—</b></span>
           </div>
-          <p class="decl-head-desc">提交 ND、RF 或調整 Safety Stock 申請；帳戶已自動綁定本店 Site Code，提交後可於下方「我的申請」即時追蹤審批狀態。</p>
+          <p class="decl-head-desc">一般 NDRF 申報服務已暫停，新提交及 Excel 上載已隱藏。現時請使用公司 Portal 提交；下方「我的申請」仍可查看舊紀錄及審批狀態。</p>
         </div>
         <div class="decl-head-actions">
           <button class="zs-guide-toggle" type="button" aria-expanded="false" aria-controls="store_guide_drawer" data-decl-drawer="store_guide_drawer">
@@ -92,7 +92,7 @@
       </div>
     </section>
 
-    <div class="decl-tabs" role="tablist" aria-label="申報方式" data-decl-tabs>
+    <div class="decl-tabs" role="tablist" aria-label="申報方式" data-decl-tabs style="display:none">
       <button class="decl-tab is-active" type="button" role="tab" id="tab_store_single"
               aria-selected="true" aria-controls="decl_panel_single" data-decl-panel="decl_panel_single">
         <span class="decl-tab-main">
@@ -111,7 +111,7 @@
       </button>
     </div>
 
-    <section class="card decl-panel" id="decl_panel_single" role="tabpanel" aria-labelledby="tab_store_single">
+    <section class="card decl-panel" id="decl_panel_single" role="tabpanel" aria-labelledby="tab_store_single" style="display:none">
       <div class="decl-section-head">
         <h2>單筆申報</h2>
         <span class="hint" style="margin:0">不需也不能輸入其他店舖的 Site Code</span>
@@ -153,7 +153,7 @@
       <div id="submit_result" style="margin-top:12px"></div>
     </section>
 
-    <section class="card decl-panel" id="decl_panel_excel" role="tabpanel" aria-labelledby="tab_store_excel" hidden>
+    <section class="card decl-panel" id="decl_panel_excel" role="tabpanel" aria-labelledby="tab_store_excel" hidden style="display:none">
       <div class="decl-section-head">
         <h2>Excel 一次過上載</h2>
         <a class="btn ghost btn-sm" href="/api/portal/store/template">下載模板 (.xlsx)</a>
@@ -195,6 +195,7 @@
   <script src="/portal/js/portal.js"></script>
   <script src="/portal/js/store.js"></script>
   <script src="/js/decl-tabs.js"></script>
+  <script src="/js/service-suspension.js"></script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>
   <script src="/js/version.js"></script>

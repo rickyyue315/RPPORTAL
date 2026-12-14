@@ -3,8 +3,8 @@
     // 後端設定未能載入時，仍以目前的停用時間作安全 fallback。
     enabled: true,
     suspendAt: '2026-08-11T23:59:59+08:00',
-    urgentReopened: true,
-    salesReopened: true,
+    urgentReopened: false,
+    salesReopened: false,
   };
 
   const page = location.pathname.replace(/\/+$/, '');

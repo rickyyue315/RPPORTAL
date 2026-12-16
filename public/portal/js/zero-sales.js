@@ -144,7 +144,7 @@
     if (!supply) return '';
     const v = supply.toLowerCase();
     if (v.includes('warehouse')) {
-      return `<span class="zs-chip-wh zs-prop zs-prop-wh" title="${p.escapeHtml(supply)}：中央倉貨品，可考慮安排回倉或調撥">倉貨（可回倉）</span>`;
+      return `<span class="zs-chip-wh zs-prop zs-prop-wh" title="${p.escapeHtml(supply)}：中央倉貨品">倉貨</span>`;
     }
     if (v.includes('vendor')) {
       return `<span class="zs-chip-vd zs-prop zs-prop-vd" title="${p.escapeHtml(supply)}：供應商直接供貨">供應商直供</span>`;
@@ -382,7 +382,7 @@
           + `<span class="zs-stat-sub">建議優先促銷或處理</span>`
         + `</button>`,
         `<button type="button" class="zs-stat-card${onlyWh ? ' is-selected' : ''}" data-stat-filter="wh">`
-          + `<span class="zs-stat-label zs-stat-label--wh">倉貨（可回倉）</span>`
+          + `<span class="zs-stat-label zs-stat-label--wh">倉貨</span>`
           + `<span class="zs-stat-num">${whN}<span class="zs-stat-unit">隻</span></span>`
           + `<span class="zs-stat-sub">點此一鍵篩出中央倉貨</span>`
         + `</button>`,
@@ -639,7 +639,7 @@
           it.payload && it.payload['Brand'],
           it.payload && it.payload['SKU Desc'],
           sup,
-          sup.toLowerCase().includes('warehouse') ? '倉貨 可回倉' : (sup.toLowerCase().includes('vendor') ? '供應商' : ''),
+          sup.toLowerCase().includes('warehouse') ? '倉貨' : (sup.toLowerCase().includes('vendor') ? '供應商' : ''),
           rp,
           rp.toUpperCase() === 'RF' ? '自動補貨' : (rp.toUpperCase() === 'ND' ? '不補貨' : ''),
         ].filter(Boolean).join(' ').toUpperCase();

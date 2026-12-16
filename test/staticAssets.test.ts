@@ -976,7 +976,7 @@ describe('動態 SVG 圖表與匯出保護', () => {
 describe('店舖版面優化與零死鏈／死圖保護', () => {
   const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 
-  it('店舖 90日零銷售具備可折疊規則、4 狀態摘要篩選卡、可回倉篩選、手機卡片與結構化回覆視窗', () => {
+  it('店舖 90日零銷售具備可折疊規則、4 狀態摘要篩選卡、倉貨篩選、手機卡片與結構化回覆視窗', () => {
     const html = read('public/portal/zero-sales.html');
     const js = read('public/portal/js/zero-sales.js');
     const css = read('public/css/style.css');
@@ -989,13 +989,13 @@ describe('店舖版面優化與零死鏈／死圖保護', () => {
     expect(html).toContain('id="zs_guide_drawer"');
     expect(html).toContain('id="zs_stat_cards"');
     expect(html).toContain('id="f_only_wh"');
-    expect(html).toContain('只看倉貨（可回倉）');
+    expect(html).toContain('只看倉貨');
     expect(html).toContain('id="zs_cards"');
     expect(html).toContain('id="reply_sku_card"');
     expect(html).toContain('id="dash_verdict"');
     expect(html).toContain('id="miss_verdict"');
 
-    expect(js).toContain('倉貨（可回倉）');
+    expect(js).toContain('>倉貨</span>');
     expect(js).toContain('renderStatCards');
     expect(js).toContain('renderReplySkuCard');
     expect(js).toContain('zs-table--store');

@@ -2064,10 +2064,6 @@
     const latestDate = companyDates.length
       ? companyDates[companyDates.length - 1]
       : (sameSeries.length ? String(sameSeries[sameSeries.length - 1].report_date || '').slice(0, 10) : '');
-    const cutoff = latestDate ? monthsBefore(latestDate, chartMonths) : '';
-    const visibleCompany = cutoff
-      ? companyAll.filter((row) => String(row.report_date || '').slice(0, 10) >= cutoff)
-      : companyAll;
     const yearCutoff = chartMonths > 12 ? monthsBefore(latestDate, 12) : '';
 
     const chartApi = globalThis.ChartLite;
@@ -2103,17 +2099,7 @@
       return;
     }
 
-    const companyPoints = isRatio
-      ? visibleCompany.filter(def.filterRow).map((row) => ({
-        date: row.report_date,
-        value: def.companyPick(row),
-        tip: def.companyTip ? def.companyTip(row) : '',
-      }))
-      : [];
-    const companyUsable = companyPoints.filter((p) => p.value !== null);
-    const yRange = isRatio
-      ? trendYRange([...usable, ...companyUsable].map((p) => p.value))
-      : {};
+    const yRange = isRatio ? trendYRange(usable.map((p) => p.value)) : {};
 
     const sameLabel = hasYearPart
       ? `最近 12 個月（同店 ${sameStoreCount} 間）`
@@ -2122,7 +2108,6 @@
     if (legend) {
       legend.innerHTML = `<span class="stk-legend-item"><i style="background:${def.color}"></i>${esc(sameLabel)}</span>`
         + (hasYearPart ? `<span class="stk-legend-item"><i style="background:${def.beforeColor}"></i>12 個月前（去年）</span>` : '')
-        + (isRatio && companyUsable.length ? `<span class="stk-legend-item"><i class="stk-legend-dash" style="border-color:${COLOR_REF}"></i>全公司（加權）</span>` : '')
         + (def.subLabelNote ? `<span class="stk-legend-item stk-legend-note">點上標示：上排佔比 % · ${def.subLabelNote}</span>` : '')
         + (def.showShopTop ? '<span class="stk-legend-item stk-legend-note">圖頂數字＝店舖數</span>' : '');
     }
@@ -2141,15 +2126,6 @@
       colorBefore: def.beforeColor,
       points,
     }];
-    if (isRatio && companyUsable.length) {
-      chartSeries.push({
-        key: 'company_ref',
-        label: '全公司（加權）',
-        color: COLOR_REF,
-        dashed: true,
-        points: companyPoints,
-      });
-    }
 
     const lastVal = usable[usable.length - 1].value;
     chartApi.renderLine(el, {
@@ -2183,7 +2159,6 @@
       ];
       if (yRange.yMin > 0) parts.push(`Y 軸由 ${fmtRatio(yRange.yMin)} 起（放大波動，不是 0 起點）。`);
       if (gaps) parts.push(`有 ${gaps} 期缺值（或存貨值為 0），該期斷線，不會當成 0。`);
-      else if (isRatio && companyUsable.length) parts.push('虛線為全公司（加權）作對照；點或懸停圖表可看該期數值。');
       else parts.push('點或懸停圖表可看該期數值。');
       if (def.key === 'ovs_carry') {
         parts.push('分子 = No. of Overstock SKU (P90D 0 Sales)，分母 = No. of SKU Carry（RF + ND with Stock）；RF 轉 ND 而貨未清走時比率不變。');

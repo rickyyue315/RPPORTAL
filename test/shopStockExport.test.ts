@@ -841,12 +841,25 @@ describe('buildShopStockMonthlyZeroSkuBuffer', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer as never);
     expect(wb.worksheets.map((w) => w.name)).toEqual([
-      'By OM ($0 SKU佔比)',
-      'By Shop ($0 SKU佔比)',
+      'By OM (0銷售佔比)',
+      'By Shop (0銷售佔比)',
       '匯出說明',
     ]);
 
-    const omSheet = wb.getWorksheet('By OM ($0 SKU佔比)')!;
+    const omSheet = wb.getWorksheet('By OM (0銷售佔比)')!;
+    expect(omSheet.getRow(1).values).toEqual([
+      undefined,
+      '月份',
+      '報表日期',
+      'OM',
+      '店數',
+      '0銷售貨值佔比',
+      '0銷售SKU數佔比',
+      '0銷售存貨值',
+      '店舖存貨值 (CM)',
+      '0銷售SKU數',
+      'SKU Carry',
+    ]);
     // CANDY 排先過 EVA（A→Z）
     expect(omSheet.getRow(2).getCell(3).value).toBe('CANDY');
     expect(omSheet.getRow(2).getCell(4).value).toBe(2);
@@ -865,7 +878,11 @@ describe('buildShopStockMonthlyZeroSkuBuffer', () => {
     expect(omSheet.getRow(4).getCell(5).value).toBeCloseTo(0.1, 10);
     expect(omSheet.getRow(4).getCell(6).value).toBeCloseTo(400 / 3000, 10);
 
-    const shopSheet = wb.getWorksheet('By Shop ($0 SKU佔比)')!;
+    const shopSheet = wb.getWorksheet('By Shop (0銷售佔比)')!;
+    expect(shopSheet.getRow(1).getCell(7).value).toBe('0銷售貨值佔比');
+    expect(shopSheet.getRow(1).getCell(8).value).toBe('0銷售SKU數佔比');
+    expect(shopSheet.getRow(1).getCell(9).value).toBe('0銷售存貨值');
+    expect(shopSheet.getRow(1).getCell(11).value).toBe('0銷售SKU數');
     expect(shopSheet.getRow(2).getCell(3).value).toBe('CANDY');
     expect(shopSheet.getRow(2).getCell(4).value).toBe('HA01');
     expect(shopSheet.getRow(2).getCell(5).value).toBe('上水');
@@ -891,23 +908,23 @@ describe('buildShopStockMonthlyZeroSkuBuffer', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer as never);
     expect(wb.worksheets.map((w) => w.name)).toEqual([
-      'By OM ($0 SKU佔比)',
-      'By Shop ($0 SKU佔比)',
-      'By Shop 跨月對比',
+      'By OM (0銷售佔比)',
+      'By Shop (0銷售佔比)',
+      'By Shop 0銷售跨月對比',
       '匯出說明',
     ]);
 
-    const pivot = wb.getWorksheet('By Shop 跨月對比')!;
+    const pivot = wb.getWorksheet('By Shop 0銷售跨月對比')!;
     expect(pivot.getRow(1).values).toEqual([
       undefined,
       'OM',
       'Site',
       'Shop',
       'Shop Nature',
-      '2026-09 VALUE佔比',
-      '2026-09 NO佔比',
-      '2026-10 VALUE佔比',
-      '2026-10 NO佔比',
+      '2026-09 0銷售貨值佔比',
+      '2026-09 0銷售SKU數佔比',
+      '2026-10 0銷售貨值佔比',
+      '2026-10 0銷售SKU數佔比',
     ]);
     expect(pivot.getRow(2).getCell(5).value).toBeCloseTo(0.08, 10);
     expect(pivot.getRow(2).getCell(6).value).toBeCloseTo(0.12, 10);

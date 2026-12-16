@@ -3124,11 +3124,11 @@
       </div>
 
       <p class="text-secondary small mt-2 mb-0">
-        匯出檔包含 <b>By OM ($0 SKU佔比)</b> 及 <b>By Shop ($0 SKU佔比)</b>（多於 1 個月會自動附 <b>By Shop 跨月對比</b>），並列 <b>$0 SKU VALUE佔比</b> 與 <b>$0 SKU NO佔比</b>，方便直接填表。
+        匯出檔包含 <b>By OM (0銷售佔比)</b> 及 <b>By Shop (0銷售佔比)</b>（多於 1 個月會自動附 <b>By Shop 0銷售跨月對比</b>），並列 <b>0銷售貨值佔比</b> 與 <b>0銷售SKU數佔比</b>，方便直接填表。
       </p>`;
 
     await openDialog({
-      title: '匯出月結 $0 SKU 佔比（By Month / By Shop）',
+      title: '匯出月結 0銷售佔比（By Month / By Shop）',
       bodyHtml,
       okLabel: '匯出 Excel',
       cancelLabel: '取消',
@@ -3296,7 +3296,7 @@
           `Zero_SKU_Ratio_MonthEnd_${monthsParam[monthsParam.length - 1]}.xlsx`,
           'btn_stk_monthly_export',
           'stk_monthly_export_result',
-          `已匯出月結 $0 SKU 佔比：${scopeParts}（含 By OM 及 By Shop 工作表）。`,
+          `已匯出月結 0銷售佔比：${scopeParts}（含 By OM 及 By Shop 工作表）。`,
         );
         return true;
       },

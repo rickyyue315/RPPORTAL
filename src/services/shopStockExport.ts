@@ -1170,15 +1170,15 @@ const MONTHLY_OM_HEADERS = [
   '報表日期',
   'OM',
   '店數',
-  '$0 SKU VALUE佔比',
-  '$0 SKU NO佔比',
-  '不良存貨值 (0 Sale)',
+  '0銷售貨值佔比',
+  '0銷售SKU數佔比',
+  '0銷售存貨值',
   '店舖存貨值 (CM)',
-  '0 Sale SKU 數',
+  '0銷售SKU數',
   'SKU Carry',
 ] as const;
 
-const MONTHLY_OM_WIDTHS = [11, 13, 14, 8, 18, 16, 20, 18, 15, 13];
+const MONTHLY_OM_WIDTHS = [11, 13, 14, 8, 18, 18, 18, 18, 15, 13];
 
 const MONTHLY_OM_FORMATS: Record<number, string> = {
   4: '#,##0',
@@ -1197,16 +1197,16 @@ const MONTHLY_SHOP_HEADERS = [
   'Site',
   'Shop',
   'Shop Nature',
-  '$0 SKU VALUE佔比',
-  '$0 SKU NO佔比',
-  '不良存貨值 (0 Sale)',
+  '0銷售貨值佔比',
+  '0銷售SKU數佔比',
+  '0銷售存貨值',
   '店舖存貨值 (CM)',
-  '0 Sale SKU 數',
+  '0銷售SKU數',
   'SKU Carry',
   '狀態',
 ] as const;
 
-const MONTHLY_SHOP_WIDTHS = [11, 13, 12, 10, 22, 12, 18, 16, 20, 18, 15, 13, 14];
+const MONTHLY_SHOP_WIDTHS = [11, 13, 12, 10, 22, 12, 18, 18, 18, 18, 15, 13, 14];
 
 const MONTHLY_SHOP_FORMATS: Record<number, string> = {
   7: '0.00%',
@@ -1233,10 +1233,10 @@ function compareShopRowsForExport(a: ShopStockWeekRow, b: ShopStockWeekRow): num
 }
 
 /**
- * 月結（Month End）$0 SKU 佔比匯出：
- *   1. By OM ($0 SKU佔比)   — 每月每位 OM 加權佔比（$0 SKU VALUE佔比、$0 SKU NO佔比）＋合計列
- *   2. By Shop ($0 SKU佔比) — 每月每間店佔比（按 OM → 店名排序，可直接對照填表）
- *   3. By Shop 跨月對比      — 多於 1 個月時自動附上，每店一列並排各月 VALUE / NO 佔比
+ * 月結（Month End）0銷售佔比匯出：
+ *   1. By OM (0銷售佔比)     — 每月每位 OM 加權佔比（0銷售貨值佔比、0銷售SKU數佔比）＋合計列
+ *   2. By Shop (0銷售佔比)   — 每月每間店佔比（按 OM → 店名排序，可直接對照填表）
+ *   3. By Shop 0銷售跨月對比 — 多於 1 個月時自動附上，每店一列並排各月 0銷售貨值佔比 / 0銷售SKU數佔比
  *   4. 匯出說明             — 期別、篩選、計算口徑、產生時間
  */
 export async function buildShopStockMonthlyZeroSkuBuffer(
@@ -1252,8 +1252,8 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
     rows: filterMonthlyPeriodRows(period.week.rows, input.filters).sort(compareShopRowsForExport),
   }));
 
-  /* ---------- 1. By OM ($0 SKU佔比) ---------- */
-  const omSheet = workbook.addWorksheet('By OM ($0 SKU佔比)');
+  /* ---------- 1. By OM (0銷售佔比) ---------- */
+  const omSheet = workbook.addWorksheet('By OM (0銷售佔比)');
   omSheet.addRow([...MONTHLY_OM_HEADERS]);
   styleHeaderRow(omSheet, MONTHLY_OM_HEADERS.length);
 
@@ -1308,8 +1308,8 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
     };
   }
 
-  /* ---------- 2. By Shop ($0 SKU佔比) ---------- */
-  const shopSheet = workbook.addWorksheet('By Shop ($0 SKU佔比)');
+  /* ---------- 2. By Shop (0銷售佔比) ---------- */
+  const shopSheet = workbook.addWorksheet('By Shop (0銷售佔比)');
   shopSheet.addRow([...MONTHLY_SHOP_HEADERS]);
   styleHeaderRow(shopSheet, MONTHLY_SHOP_HEADERS.length);
 
@@ -1353,12 +1353,12 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
     };
   }
 
-  /* ---------- 3. By Shop 跨月對比（多於 1 個月時提供） ---------- */
+  /* ---------- 3. By Shop 0銷售跨月對比（多於 1 個月時提供） ---------- */
   if (filteredPeriods.length > 1) {
-    const pivotSheet = workbook.addWorksheet('By Shop 跨月對比');
+    const pivotSheet = workbook.addWorksheet('By Shop 0銷售跨月對比');
     const pivotHeaders: string[] = ['OM', 'Site', 'Shop', 'Shop Nature'];
     for (const { period } of filteredPeriods) {
-      pivotHeaders.push(`${period.month} VALUE佔比`, `${period.month} NO佔比`);
+      pivotHeaders.push(`${period.month} 0銷售貨值佔比`, `${period.month} 0銷售SKU數佔比`);
     }
     pivotSheet.addRow(pivotHeaders);
     styleHeaderRow(pivotSheet, pivotHeaders.length);
@@ -1404,7 +1404,7 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
     pivotSheet.getColumn(4).width = 12;
     for (let i = 0; i < filteredPeriods.length * 2; i += 1) {
       const col = pivotSheet.getColumn(5 + i);
-      col.width = 16;
+      col.width = 22;
       col.numFmt = '0.00%';
     }
     pivotSheet.views = [{ state: 'frozen', xSplit: 4, ySplit: 1 }];
@@ -1425,14 +1425,14 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
     .join('、');
   const totalShopRows = filteredPeriods.reduce((sum, item) => sum + item.rows.length, 0);
   const infoRows: Array<[string, string | number | null]> = [
-    ['報表用途', '月結 $0 SKU 佔比匯出（By Month / By OM / By Shop，方便填寫 OM 產品推動執行力）'],
+    ['報表用途', '月結 0銷售佔比匯出（By Month / By OM / By Shop，方便填寫 OM 產品推動執行力）'],
     ['匯出月份及報表日期', periodSummary || '—'],
     ['只限月結標記', input.filters.monthEndOnly ? '是（只包含 report_kind = month_end）' : '否（優先月結，該月未有月結標記時自動用該月最後一期）'],
     ['OM 篩選', input.filters.om || '全部 OM'],
     ['店舖篩選', input.filters.sites.length > 0 ? `${input.filters.sites.length} 間（${input.filters.sites.join(', ')}）` : '全部店舖'],
     ['匯出筆數（By Shop）', totalShopRows],
-    ['$0 SKU VALUE佔比', '不良存貨值 (Excess Stock Value P90D 0 Sales) ÷ 店舖存貨值 (Shop Stock Value CM)；By OM 為加權合計（Σ不良存貨值 ÷ Σ店舖存貨值）'],
-    ['$0 SKU NO佔比', '0 Sale SKU 數 (No. of Overstock SKU P90D 0 Sales) ÷ SKU Carry (No. of SKU Carry)；By OM 為加權合計（Σ0 Sale SKU ÷ ΣSKU Carry）'],
+    ['0銷售貨值佔比', '0銷售存貨值 (Excess Stock Value P90D 0 Sales) ÷ 店舖存貨值 (Shop Stock Value CM)；By OM 為加權合計（Σ0銷售存貨值 ÷ Σ店舖存貨值）'],
+    ['0銷售SKU數佔比', '0銷售SKU數 (No. of Overstock SKU P90D 0 Sales) ÷ SKU Carry (No. of SKU Carry)；By OM 為加權合計（Σ0銷售SKU數 ÷ ΣSKU Carry）'],
     ['空白值說明', '分母為 0 或缺值時比率留空（不是 0%）'],
     ['產生時間（HK）', input.generatedAt],
   ];

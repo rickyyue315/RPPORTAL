@@ -1659,11 +1659,11 @@ describe.skipIf(!config.adminPassword)('shopStock admin routes (logged in)', () 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(expRes.body as never);
     expect(wb.worksheets.map((w) => w.name)).toEqual([
-      'By OM ($0 SKU佔比)',
-      'By Shop ($0 SKU佔比)',
+      'By OM (0銷售佔比)',
+      'By Shop (0銷售佔比)',
       '匯出說明',
     ]);
-    const shopSheet = wb.getWorksheet('By Shop ($0 SKU佔比)')!;
+    const shopSheet = wb.getWorksheet('By Shop (0銷售佔比)')!;
     expect(shopSheet.rowCount).toBe(2); // 表頭 + HA02 一間店
     expect(shopSheet.getRow(2).getCell(1).value).toBe('2027-06');
     expect(shopSheet.getRow(2).getCell(2).value).toBe('2027-06-30');

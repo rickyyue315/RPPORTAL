@@ -1,10 +1,39 @@
+function readCsrfCookie() {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function ensureApiCsrfToken() {
+  let token = readCsrfCookie();
+  if (!token) {
+    try {
+      const res = await fetch('/api/csrf', { credentials: 'same-origin' });
+      if (res.ok) {
+        const body = await res.json();
+        token = body?.token || readCsrfCookie();
+      }
+    } catch {}
+  }
+  return token;
+}
+
 async function api(url, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const headers = {
+    ...(options.headers || {}),
+    ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+  };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const hasCsrf = Object.keys(headers).some((k) => k.toLowerCase() === 'x-csrf-token');
+    if (!hasCsrf) {
+      const token = await ensureApiCsrfToken();
+      if (token) headers['x-csrf-token'] = token;
+    }
+  }
   const res = await fetch(url, {
     ...options,
-    headers: {
-      ...(options.headers || {}),
-      ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
-    },
+    headers,
   });
   let data = null;
   try {
@@ -58,9 +87,12 @@ async function downloadImportRecord(path, batchId, idempotencyKey, fallbackName)
   URL.revokeObjectURL(url);
 }
 function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str ?? '';
-  return div.innerHTML;
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 const VERSION_FIELD_LABELS = {

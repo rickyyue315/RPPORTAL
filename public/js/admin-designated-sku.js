@@ -10,9 +10,12 @@
   const MAX_LINES = 20;
 
   function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s ?? '';
-    return d.innerHTML;
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function setBox(id, html) {
@@ -733,15 +736,21 @@
       <button class="btn dsku-remove" type="button" aria-label="移除這一個年期">✕</button>`;
     wrap.appendChild(row);
     row.querySelector('.dsku-remove').addEventListener('click', () => {
+      const section = wrap.closest('[data-item]');
       if (wrap.querySelectorAll('[data-line]').length <= 1) {
         row.querySelector('.dsku-year').value = '';
         row.querySelector('.dsku-qty').value = '';
       } else {
         row.remove();
       }
-      updateAdminTotal();
+      if (section) updateSectionTotal(section);
+      else updateAdminTotal();
     });
-    row.querySelectorAll('input').forEach((input) => input.addEventListener('input', updateAdminTotal));
+    row.querySelectorAll('input').forEach((input) => input.addEventListener('input', () => {
+      const section = wrap.closest('[data-item]');
+      if (section) updateSectionTotal(section);
+      else updateAdminTotal();
+    }));
   }
 
   function sectionLines(section) {

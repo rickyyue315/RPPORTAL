@@ -177,7 +177,7 @@ describe('GET /api/admin/backup/latest', () => {
     await insertRun({ status: 'success', hoursAgo: 2, objectKey: DUMP_KEY, dumpBytes: DUMP_BODY.length });
 
     const agent = await adminAgent();
-    const res = await agent.get('/api/admin/backup/latest');
+    const res = await agent.get('/api/admin/backup/latest').set('x-csrf-token', agent._csrf!);
     expect(res.status).toBe(503);
   });
 
@@ -189,7 +189,7 @@ describe('GET /api/admin/backup/latest', () => {
     await insertRun({ status: 'failed', hoursAgo: 1, error: 'failed at dump' });
 
     const agent = await adminAgent();
-    const res = await agent.get('/api/admin/backup/latest');
+    const res = await agent.get('/api/admin/backup/latest').set('x-csrf-token', agent._csrf!);
     expect(res.status).toBe(404);
   });
 
@@ -207,7 +207,11 @@ describe('GET /api/admin/backup/latest', () => {
     });
 
     const agent = await adminAgent();
-    const res = await agent.get('/api/admin/backup/latest').buffer(true).parse((r, cb) => {
+    const res = await agent
+      .get('/api/admin/backup/latest')
+      .set('x-csrf-token', agent._csrf!)
+      .buffer(true)
+      .parse((r, cb) => {
       const chunks: Buffer[] = [];
       r.on('data', (c: Buffer) => chunks.push(c));
       r.on('end', () => cb(null, Buffer.concat(chunks)));
@@ -240,7 +244,7 @@ describe('GET /api/admin/backup/latest', () => {
     });
 
     const agent = await adminAgent();
-    const res = await agent.get('/api/admin/backup/latest');
+    const res = await agent.get('/api/admin/backup/latest').set('x-csrf-token', agent._csrf!);
     expect(res.status).toBe(404);
     expect(res.body.error).toContain('保留期');
   });

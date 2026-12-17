@@ -1602,15 +1602,15 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
     }
   }
 
-  const ratioRows = snapshots.filter((row) => row.ratio !== null);
-  const totalExcess = ratioRows.reduce((sum, row) => sum + (row.excess_value_0sale ?? 0), 0);
-  const totalSoh = ratioRows.reduce((sum, row) => sum + (row.shop_stock_value_cm ?? 0), 0);
+  const sohRows = snapshots.filter((row) => (row.shop_stock_value_cm ?? 0) > 0);
+  const totalExcess = sohRows.reduce((sum, row) => sum + (row.excess_value_0sale ?? 0), 0);
+  const totalSoh = sohRows.reduce((sum, row) => sum + (row.shop_stock_value_cm ?? 0), 0);
   const companyRatio = ratioOf(totalExcess, totalSoh);
   const totalDItemQty = hasDItem
-    ? ratioRows.reduce((sum, row) => sum + (row.d_item_qty ?? 0), 0)
+    ? sohRows.reduce((sum, row) => sum + (row.d_item_qty ?? 0), 0)
     : null;
   const totalDItemValue = hasDItem
-    ? ratioRows.reduce((sum, row) => sum + (row.d_item_value ?? 0), 0)
+    ? sohRows.reduce((sum, row) => sum + (row.d_item_value ?? 0), 0)
     : null;
   const companyDItemRatio = hasDItem ? ratioOf(totalDItemValue, totalSoh) : null;
   const companyShopTurnday = weightedTurnday(

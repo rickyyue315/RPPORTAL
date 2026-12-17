@@ -50,7 +50,7 @@
   function showPreview() {
     const data = readForm();
     const errors = validateForm();
-    showAlert($('form_error'), 'error', errors.map((error) => `<div>${escapeHtml(error)}</div>`).join(''));
+    showAlert($('form_error'), errors.length ? 'error' : '', errors.map((error) => `<div>${escapeHtml(error)}</div>`).join(''));
     if (errors.length) return;
     previewData = data;
     submitKey = createIdempotencyKey();

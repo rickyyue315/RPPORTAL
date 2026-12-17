@@ -428,7 +428,10 @@ describe('admin password API', () => {
 
   it('exports issued passwords as CSV', async () => {
     const admin = await adminAgent();
-    const res = await admin.get('/api/admin/portal/users/passwords/export');
+    const csrfRes = await admin.get('/api/csrf');
+    const res = await admin
+      .get('/api/admin/portal/users/passwords/export')
+      .set('x-csrf-token', csrfRes.body.token as string);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.text).toContain(STORE_ISSUED);

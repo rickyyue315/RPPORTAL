@@ -50,6 +50,10 @@
     const rpSelect = $('rp_type');
     rpSelect.innerHTML = '<option value="">—</option>'
       + globalThis.NDRF_OPTIONS.rpTypes.map((code) => `<option value="${code}">${code}</option>`).join('');
+    if (!rpSelect.dataset.boundChange) {
+      rpSelect.dataset.boundChange = '1';
+      rpSelect.addEventListener('change', syncRpTypeFields);
+    }
     populateNdCodeDatalists();
     syncRpTypeFields();
   }
@@ -189,7 +193,11 @@
       $('file_input').value = '';
       $('file_label').textContent = '拖曳 .xlsx 檔案到此處，或按一下選擇檔案';
       document.getElementById('btn_dl_record').addEventListener('click', async () => {
-        await downloadImportRecord('/api/portal/store/import/record', batchId, batchKey, 'NDRF_Import_Record.xlsx');
+        try {
+          await downloadImportRecord('/api/portal/store/import/record', batchId, batchKey, 'NDRF_Import_Record.xlsx');
+        } catch (err) {
+          $('import_result').innerHTML = `<div class="alert error">${p.escapeHtml(err.message)}</div>`;
+        }
       });
       await loadList();
     } catch (err) {

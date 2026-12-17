@@ -1100,13 +1100,9 @@ export async function getS27GmroiAttribution(
 
   // Ensure chronological order if user picked reversed dates
   if (fromBatch.report_date > toBatch.report_date) {
-    const tmp = fromBatch;
-    fromBatch = toBatch;
-    // eslint-disable-next-line no-param-reassign
-    filters = { ...filters };
     return getS27GmroiAttribution({
       ...filters,
-      fromDate: tmp.report_date,
+      fromDate: toBatch.report_date,
       toDate: fromBatch.report_date,
     });
   }

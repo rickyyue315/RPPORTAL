@@ -1178,7 +1178,9 @@
     btn.textContent = '下載中…';
     showAlert($('backup_result'), '', '');
     try {
-      const res = await fetch('/api/admin/backup/latest');
+      const res = await fetch('/api/admin/backup/latest', {
+        headers: { 'x-csrf-token': await getCsrf() },
+      });
       if (!res.ok) {
         let message = `下載失敗 (${res.status})`;
         try {
@@ -1495,8 +1497,8 @@
           link.click();
           link.remove();
           showAlert($('portal_users_result'), 'success', copied
-            ? `已嘗試開啟郵件程式（${email}）。如沒有彈出，郵件全文已複製，貼到任何郵箱即可寄出。`
-            : `已嘗試開啟郵件程式（${email}）。`);
+            ? `已嘗試開啟郵件程式（${escapeHtml(email)}）。如沒有彈出，郵件全文已複製，貼到任何郵箱即可寄出。`
+            : `已嘗試開啟郵件程式（${escapeHtml(email)}）。`);
         });
       });
       tbody.querySelectorAll('.btn-pu-notified-row').forEach((btn) => {
@@ -1766,7 +1768,10 @@
     const btn = $('btn_pu_export_passwords');
     btn.disabled = true;
     try {
-      const res = await fetch('/api/admin/portal/users/passwords/export', { credentials: 'include' });
+      const res = await fetch('/api/admin/portal/users/passwords/export', {
+        credentials: 'include',
+        headers: { 'x-csrf-token': await getCsrf() },
+      });
       if (!res.ok) throw new Error('匯出失敗，請重試');
       const blob = await res.blob();
       const a = document.createElement('a');
@@ -2246,7 +2251,7 @@
     const remark = document.querySelector(`input[data-route-site="${CSS.escape(site)}"][data-route-field="remark"]`)?.checked ?? false;
     adminFetch('/api/admin/store-routes', { method: 'PUT', body: JSON.stringify({ site_code: site, sct_review_required: sct, remark_required: remark }) })
       .then(() => {
-        showAlert($('store_routes_result'), 'success', `「${site}」路由設定已更新。`);
+        showAlert($('store_routes_result'), 'success', `「${escapeHtml(site)}」路由設定已更新。`);
         loadStoreRoutes();
       })
       .catch((err) => showAlert($('store_routes_result'), 'error', escapeHtml(err.message)));
@@ -2265,7 +2270,7 @@
         method: 'PUT',
         body: JSON.stringify({ site_code: site, sct_review_required: true, remark_required: true }),
       });
-      showAlert($('store_routes_result'), 'success', `「${site}」已加入指定店（SCT 審批 + Remark 必填），只影響新申請。`);
+      showAlert($('store_routes_result'), 'success', `「${escapeHtml(site)}」已加入指定店（SCT 審批 + Remark 必填），只影響新申請。`);
       $('route_site_new').value = '';
       loadStoreRoutes();
     } catch (err) {
@@ -2280,7 +2285,7 @@
     if (!ok) return;
     adminFetch(`/api/admin/store-routes/${encodeURIComponent(site)}`, { method: 'DELETE' })
       .then(() => {
-        showAlert($('store_routes_result'), 'success', `「${site}」已移出指定店。`);
+        showAlert($('store_routes_result'), 'success', `「${escapeHtml(site)}」已移出指定店。`);
         loadStoreRoutes();
       })
       .catch((err) => showAlert($('store_routes_result'), 'error', escapeHtml(err.message)));
@@ -2299,13 +2304,18 @@
         <td>${r.sort_order}</td>
         <td>${r.active ? '<span class="status-badge received">啟用</span>' : '<span class="status-badge locked">停用</span>'}</td>
         <td>${escapeHtml(r.updated_by || '—')}</td>
-        <td><button class="btn ghost btn-rr-toggle" data-code="${escapeHtml(r.code)}" data-active="${r.active}">${r.active ? '停用' : '啟用'}</button></td>
+        <td><button class="btn ghost btn-rr-toggle" data-code="${escapeHtml(r.code)}" data-label="${escapeHtml(r.label)}" data-sort="${escapeHtml(String(r.sort_order ?? 0))}" data-active="${r.active}">${r.active ? '停用' : '啟用'}</button></td>
       </tr>`).join('');
       tbody.querySelectorAll('.btn-rr-toggle').forEach((btn) => {
         btn.addEventListener('click', () => {
           adminFetch('/api/admin/rejection-reasons', {
             method: 'PUT',
-            body: JSON.stringify({ code: btn.dataset.code, label: '', sort_order: 0, active: btn.dataset.active === 'false' }),
+            body: JSON.stringify({
+              code: btn.dataset.code,
+              label: btn.dataset.label || '',
+              sort_order: Number(btn.dataset.sort) || 0,
+              active: btn.dataset.active === 'false',
+            }),
           }).then(() => { showAlert($('rejection_result'), 'success', '已更新。'); loadRejectionReasons(); }).catch((err) => showAlert($('rejection_result'), 'error', escapeHtml(err.message)));
         });
       });

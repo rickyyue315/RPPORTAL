@@ -306,7 +306,11 @@ async function createReturnSubmission(input: CreateSubmissionInput): Promise<Sub
     confirmerPhone: normalizeText(input.returnConfirmerPhone),
   };
   const fieldErrors = validateReturnFields(returnFields);
-  if (fieldErrors.length) throw new Error(fieldErrors[0]!.message);
+  if (fieldErrors.length) {
+    const err = new Error(fieldErrors[0]!.message) as Error & { field?: string };
+    err.field = fieldErrors[0]!.field;
+    throw err;
+  }
   const reason = resolveReturnReasonCode(returnFields.reason);
 
   return withTransaction(async (client) => {
@@ -818,7 +822,11 @@ export async function modifyReturnSubmission(input: ModifyReturnSubmissionInput)
     confirmerName: input.confirmerName,
     confirmerPhone: input.confirmerPhone,
   });
-  if (fieldErrors.length) throw new Error(fieldErrors[0]!.message);
+  if (fieldErrors.length) {
+    const err = new Error(fieldErrors[0]!.message) as Error & { field?: string };
+    err.field = fieldErrors[0]!.field;
+    throw err;
+  }
   const reason = resolveReturnReasonCode(input.reason);
 
   return withTransaction(async (client) => {
@@ -1170,7 +1178,11 @@ export async function adminUpdateReturnSubmission(input: {
     confirmerName: input.confirmerName,
     confirmerPhone: input.confirmerPhone,
   });
-  if (fieldErrors.length) throw new Error(fieldErrors[0]!.message);
+  if (fieldErrors.length) {
+    const err = new Error(fieldErrors[0]!.message) as Error & { field?: string };
+    err.field = fieldErrors[0]!.field;
+    throw err;
+  }
   const reason = resolveReturnReasonCode(input.reason);
   return withTransaction(async (client) => {
     const rowResult = await client.query<SubmissionRow>('SELECT * FROM submissions WHERE id = $1 FOR UPDATE', [input.id]);

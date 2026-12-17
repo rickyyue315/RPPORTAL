@@ -13,9 +13,12 @@
   let notices = [];
 
   function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s ?? '';
-    return d.innerHTML;
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function alertHtml(type, message) {
@@ -172,13 +175,14 @@
     const btn = $('btn_notice_save');
     btn.disabled = true;
     try {
-      const url = editingId ? `/api/admin/notices/${editingId}` : '/api/admin/notices';
+      const wasEditing = Boolean(editingId);
+      const url = wasEditing ? `/api/admin/notices/${editingId}` : '/api/admin/notices';
       await aFetch(url, {
-        method: editingId ? 'PUT' : 'POST',
+        method: wasEditing ? 'PUT' : 'POST',
         body: JSON.stringify(payload),
       });
       closeEditor();
-      $('notice_result').innerHTML = alertHtml('success', editingId ? '已更新通告。' : '已新增通告，店舖下次開頁即見。');
+      $('notice_result').innerHTML = alertHtml('success', wasEditing ? '已更新通告。' : '已新增通告，店舖下次開頁即見。');
       await loadNotices();
     } catch (err) {
       $('notice_result').innerHTML = alertHtml('danger', err.message);

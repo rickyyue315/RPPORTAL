@@ -3073,7 +3073,10 @@ export async function getZeroSalesReplyHistory(
   const source: ZeroSalesReplyHistorySource = filter.source === 'manual' ? 'manual' : 'all';
   const sort: ZeroSalesReplyHistorySort =
     filter.sort === 'stores' || filter.sort === 'weeks' || filter.sort === 'notes' ? filter.sort : 'count';
-  const limit = Math.min(500, Math.max(10, Math.floor(filter.limit ?? 200) || 200));
+  const limit =
+    filter.limit === Infinity
+      ? Infinity
+      : Math.min(500, Math.max(10, Math.floor(filter.limit ?? 200) || 200));
 
   const { totalBatches, rows: rawRows, reasonOrder, storeNameBySite, omBySite } = await loadRawReplyHistory({ range });
 
@@ -3413,7 +3416,7 @@ export async function getZeroSalesReplyHistory(
     return b.reply_count - a.reply_count || b.store_count - a.store_count || a.sku.localeCompare(b.sku);
   });
 
-  const visibleSkus = allSkus.slice(0, limit);
+  const visibleSkus = Number.isFinite(limit) ? allSkus.slice(0, limit) : allSkus;
   const visibleMatched = visibleSkus.filter((s) => s.s27 !== null).length;
   const visibleS27Meta: ZeroSalesS27Meta | null = s27Snap.meta
     ? { report_date: s27Snap.meta.report_date, matched: visibleMatched, requested: visibleSkus.length }
@@ -3646,7 +3649,7 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
   const range: ZeroSalesReplyHistoryRange =
     filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
   const [report, rawLoaded] = await Promise.all([
-    getZeroSalesReplyHistory({ ...filter, limit: 500 }),
+    getZeroSalesReplyHistory({ ...filter, limit: Infinity }),
     loadRawReplyHistory({ range }),
   ]);
   const allRawSkus = [...new Set(rawLoaded.rows.map((r) => r.sku))];

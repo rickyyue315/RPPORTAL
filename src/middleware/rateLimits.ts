@@ -4,7 +4,8 @@ import { PostgresRateLimitStore } from './postgresRateLimitStore.js';
 
 const keyGenerator = (req: Request): string => {
   const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-  return `${ip}:${req.path}`;
+  const routePath = typeof req.route?.path === 'string' ? `${req.baseUrl}${req.route.path}` : `${req.baseUrl}${req.path}`;
+  return `${ip}:${routePath}`;
 };
 
 function createLimiter(windowMs: number, limit: number, message: string) {

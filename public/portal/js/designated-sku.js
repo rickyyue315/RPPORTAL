@@ -235,13 +235,14 @@
       <button class="ds-remove" type="button" aria-label="移除這一個年期">✕</button>`;
     wrap.appendChild(row);
     row.querySelector('.ds-remove').addEventListener('click', () => {
+      const section = row.closest('[data-item]');
       if (wrap.querySelectorAll('[data-line]').length <= 1) {
         row.querySelector('.ds-year').value = '';
         row.querySelector('.ds-qty').value = '';
       } else {
         row.remove();
       }
-      updateSectionTotal(row.closest('[data-item]'));
+      updateSectionTotal(section);
     });
     row.querySelectorAll('input').forEach((input) => input.addEventListener('input', () => updateSectionTotal(row.closest('[data-item]'))));
   }

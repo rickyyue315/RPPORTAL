@@ -666,7 +666,7 @@ export async function getSummary(): Promise<DesignatedSkuSummary> {
      )
      SELECT
        (SELECT count(*)::text FROM designated_sku_batches) AS batch_count,
-       (SELECT count(*)::text FROM designated_sku_batches WHERE closed_at IS NULL) AS open_batch_count,
+       (SELECT count(*)::text FROM designated_sku_batches WHERE closed_at IS NULL AND (due_at IS NULL OR due_at > now())) AS open_batch_count,
        count(*)::text AS matter_count,
        COALESCE(sum(item_count), 0)::text AS item_count,
        COALESCE(sum(replied_items), 0)::text AS replied_item_count,
@@ -1106,6 +1106,16 @@ async function replaceLines(client: PoolClient, itemId: string, lines: Designate
 
 export async function submitMatterReply(input: SubmitMatterReplyInput): Promise<DesignatedSkuMatter> {
   await withTransaction(async (client) => {
+    const lookup = await client.query<{ id: string; batch_id: string }>(
+      `SELECT id, batch_id FROM designated_sku_matters WHERE matter_code = $1`,
+      [input.matterCode],
+    );
+    const matterRef = lookup.rows[0];
+    if (!matterRef) throw new DesignatedSkuNotFoundError('找不到此事項，可能已被刪除');
+
+    // Deterministic lock order: batches -> matters -> items (matches updateItem)
+    await client.query('SELECT 1 FROM designated_sku_batches WHERE id = $1 FOR UPDATE', [matterRef.batch_id]);
+
     const r = await client.query<{
       id: string;
       site_code: string;
@@ -1120,9 +1130,9 @@ export async function submitMatterReply(input: SubmitMatterReplyInput): Promise<
               (b.due_at IS NOT NULL AND b.due_at <= now()) AS overdue
          FROM designated_sku_matters m
          JOIN designated_sku_batches b ON b.id = m.batch_id
-        WHERE m.matter_code = $1
-        FOR UPDATE OF m, b`,
-      [input.matterCode],
+        WHERE m.id = $1
+        FOR UPDATE OF m`,
+      [matterRef.id],
     );
     const matter = r.rows[0];
     if (!matter) throw new DesignatedSkuNotFoundError('找不到此事項，可能已被刪除');
@@ -1502,6 +1512,18 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
   moved: boolean;
 }> {
   return withTransaction(async (client) => {
+    // Deterministic lock order: batches -> matters -> items (matches submitMatterReply)
+    const batch = await client.query<{ closed_at: string | null; reply_scope: string }>(
+      'SELECT closed_at, reply_scope FROM designated_sku_batches WHERE id = $1 FOR UPDATE',
+      [input.batchId],
+    );
+    const batchRow = batch.rows[0];
+    if (!batchRow) throw new DesignatedSkuNotFoundError('找不到批次，可能已被刪除');
+    if (batchRow.closed_at) throw new DesignatedSkuError('批次已封存，請先「重開」再修改');
+    if (batchRow.reply_scope === 'matter') {
+      throw new DesignatedSkuError('此批次為「全店回覆一次」，沒有個別 SKU 可修改');
+    }
+
     const itemRes = await client.query<{
       id: string;
       matter_id: string;
@@ -1521,17 +1543,6 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
     );
     const item = itemRes.rows[0];
     if (!item) throw new DesignatedSkuNotFoundError('找不到此 SKU，可能已被刪除');
-
-    const batch = await client.query<{ closed_at: string | null; reply_scope: string }>(
-      'SELECT closed_at, reply_scope FROM designated_sku_batches WHERE id = $1 FOR UPDATE',
-      [input.batchId],
-    );
-    const batchRow = batch.rows[0];
-    if (!batchRow) throw new DesignatedSkuNotFoundError('找不到批次，可能已被刪除');
-    if (batchRow.closed_at) throw new DesignatedSkuError('批次已封存，請先「重開」再修改');
-    if (batchRow.reply_scope === 'matter') {
-      throw new DesignatedSkuError('此批次為「全店回覆一次」，沒有個別 SKU 可修改');
-    }
 
     const nextStock = input.stockQty === undefined ? item.stock_qty : input.stockQty;
     if (nextStock !== null && nextStock !== undefined && item.status === 'replied') {

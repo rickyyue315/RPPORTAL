@@ -38,9 +38,12 @@
   }
 
   function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s ?? '';
-    return d.innerHTML;
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   /**
@@ -284,13 +287,16 @@
     renderLockBar(site, shop);
     // Excel hint: rows must belong to the locked shop.
     const drop = document.getElementById('file_drop');
-    if (drop && site && !document.getElementById('site_excel_hint')) {
-      const hint = document.createElement('div');
-      hint.id = 'site_excel_hint';
-      hint.className = 'hint';
-      hint.style.marginTop = '8px';
+    if (drop && site) {
+      let hint = document.getElementById('site_excel_hint');
+      if (!hint) {
+        hint = document.createElement('div');
+        hint.id = 'site_excel_hint';
+        hint.className = 'hint';
+        hint.style.marginTop = '8px';
+        drop.parentElement.insertBefore(hint, drop);
+      }
       hint.innerHTML = `已鎖定店舖 <b>${esc(site)}</b>，Excel 內所有 Site Code 須為同一店舖。`;
-      drop.parentElement.insertBefore(hint, drop);
     }
   }
 

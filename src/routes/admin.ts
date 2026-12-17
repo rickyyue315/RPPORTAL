@@ -38,7 +38,7 @@ import {
   type WorkflowRow,
 } from '../services/ndrfWorkflow.js';
 import {
-  createNormalSubmissionBatch,
+  insertNormalWorkflowRow,
   type CreateNormalSubmissionInput,
 } from '../services/ndrfWorkflow.js';
 import {
@@ -1006,9 +1006,37 @@ adminRouter.post(
       actor: req.adminUsername!,
       shopName: '',
     }));
-    let rows: WorkflowRow[];
+    let results: { batchId: string; rows: Array<Record<string, unknown>>; successCount: number };
     try {
-      rows = await createNormalSubmissionBatch(items);
+      results = await withTransaction(async (client) => {
+        const rows: WorkflowRow[] = [];
+        for (const item of items) {
+          rows.push(await insertNormalWorkflowRow(client, item));
+        }
+        const rowsOut = rows.map((row, index) => ({
+          row: parsed.rows![index]!.rowNumber,
+          application_no: row.application_no,
+          site_code: row.site_code,
+          sku: row.sku,
+          rp_type: row.rp_type ?? '',
+          safety_stock: row.safety_stock ?? '',
+          nd_code: row.nd_code ?? '',
+          remark: row.remark ?? '',
+          submitted_at: toHKString(row.submitted_at),
+        }));
+        const batchId = await createImportBatch(client, {
+          filename: file.originalname,
+          sheetName: parsed.sheetName ?? '',
+          rowCount: parsed.totalRows,
+          successCount: rowsOut.length,
+          failedCount: 0,
+          results: rowsOut,
+          contentHash: parsed.contentHash ?? '',
+          createdBy: req.adminUsername!,
+          submissionType: 'normal',
+        });
+        return { batchId, rows: rowsOut, successCount: rowsOut.length };
+      });
     } catch (err) {
       if (err instanceof WorkflowConfigurationError || err instanceof ActiveSubmissionConflictError || err instanceof CooldownActiveError) {
         res.status(409).json({ error: err.message });
@@ -1020,31 +1048,6 @@ adminRouter.post(
       }
       throw err;
     }
-    const rowsOut = rows.map((row, index) => ({
-      row: parsed.rows![index]!.rowNumber,
-      application_no: row.application_no,
-      site_code: row.site_code,
-      sku: row.sku,
-      rp_type: row.rp_type ?? '',
-      safety_stock: row.safety_stock ?? '',
-      nd_code: row.nd_code ?? '',
-      remark: row.remark ?? '',
-      submitted_at: toHKString(row.submitted_at),
-    }));
-    const results = await withTransaction(async (client) => {
-      const batchId = await createImportBatch(client, {
-        filename: file.originalname,
-        sheetName: parsed.sheetName ?? '',
-        rowCount: parsed.totalRows,
-        successCount: rowsOut.length,
-        failedCount: 0,
-        results: rowsOut,
-        contentHash: parsed.contentHash ?? '',
-        createdBy: req.adminUsername!,
-        submissionType: 'normal',
-      });
-      return { batchId, rows: rowsOut, successCount: rowsOut.length };
-    });
 
     await writeAuditEvent({
       eventType: 'excel_import',
@@ -1436,9 +1439,9 @@ adminRouter.get(
               CASE WHEN created_at > now() - ($1::int * interval '1 day') THEN ip ELSE NULL END AS ip,
               metadata, created_at
          FROM audit_events
-        WHERE created_at > now() - ($1::int * interval '1 day')
+        WHERE created_at > now() - ($2::int * interval '1 day')
         ORDER BY created_at ASC`,
-      [config.auditRetentionDays],
+      [config.ipRetentionDays, config.auditRetentionDays],
     );
     const reviewEvents = await query<{
       application_no: string | null;
@@ -1459,9 +1462,9 @@ adminRouter.get(
               e.created_at
          FROM ndrf_review_events e
          JOIN submissions s ON s.id = e.submission_id
-        WHERE e.created_at > now() - ($1::int * interval '1 day')
+        WHERE e.created_at > now() - ($2::int * interval '1 day')
         ORDER BY e.created_at ASC`,
-      [config.ipRetentionDays],
+      [config.ipRetentionDays, config.auditRetentionDays],
     );
     const buffer = await buildAuditExportBuffer(auditRows.rows as never, auditEvents.rows, reviewEvents.rows);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -2097,6 +2100,7 @@ adminRouter.post(
 adminRouter.get(
   '/portal/users/passwords/export',
   requireAdmin,
+  requireCsrf,
   excelExportLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const result = await query<{
@@ -2306,7 +2310,15 @@ adminRouter.put(
     }
     sets.push(`updated_at = now()`);
     params.push(userId);
-    await query(`UPDATE portal_users SET ${sets.join(', ')} WHERE id = $${idx}`, params);
+    try {
+      await query(`UPDATE portal_users SET ${sets.join(', ')} WHERE id = $${idx}`, params);
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        res.status(409).json({ error: '系統只能有一個啟用中的 SCT 審核帳號，請先停用原有 SCT 帳號' });
+        return;
+      }
+      throw err;
+    }
     if (parsed.data.active === false) {
       await query('DELETE FROM portal_sessions WHERE user_id = $1', [userId]);
     }
@@ -3022,7 +3034,7 @@ adminRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { batch_id, om } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
-    if (batchId && !/^[0-9a-fA-F-]{36}$/.test(batchId)) {
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
       return;
     }
@@ -3284,7 +3296,7 @@ adminRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { batch_id, site_code, status, reason_code } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
-    if (batchId && !/^[0-9a-fA-F-]{36}$/.test(batchId)) {
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
       return;
     }
@@ -5454,7 +5466,7 @@ adminRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { batch_id, om } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
-    if (batchId && !/^[0-9a-fA-F-]{36}$/.test(batchId)) {
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
       return;
     }
@@ -5496,7 +5508,7 @@ adminRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { batch_id, site_code, status } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
-    if (batchId && !/^[0-9a-fA-F-]{36}$/.test(batchId)) {
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
       return;
     }
@@ -5730,6 +5742,7 @@ adminRouter.get(
 adminRouter.get(
   '/backup/latest',
   requireAdmin,
+  requireCsrf,
   adminActionLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     if (!isBackupStorageConfigured()) {

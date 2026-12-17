@@ -15,6 +15,24 @@
 
   const MAX_LINES = 20;
   const MAX_QTY = 9999;
+  const SAFETY_AGREE = '同意';
+  const SAFETY_DISAGREE = '不同意';
+
+  function numText(v, decimals = 0) {
+    if (v === null || v === undefined || v === '') return '—';
+    const n = Number(v);
+    if (!Number.isFinite(n)) return '—';
+    return decimals > 0 ? n.toFixed(decimals) : String(Math.round(n));
+  }
+
+  function safetyDelta(v) {
+    if (v === null || v === undefined || v === '') return { text: '—', cls: '' };
+    const n = Number(v);
+    if (!Number.isFinite(n)) return { text: '—', cls: '' };
+    if (n > 0) return { text: `+${Math.round(n)}`, cls: 'ds-sf-delta--up' };
+    if (n < 0) return { text: String(Math.round(n)), cls: 'ds-sf-delta--down' };
+    return { text: '0', cls: '' };
+  }
 
   /** 目前開啟事項的回覆設定（由批次帶落嚟） */
   let currentFields = [];
@@ -26,7 +44,7 @@
   }
 
   function showError(message) {
-    om()?.showAlert($('om_ds_error'), 'error', message);
+    om()?.showAlert($('om_ds_error'), 'error', esc(message));
   }
 
   function matterStatusBadge(matter) {
@@ -44,6 +62,16 @@
     if (item.status !== 'replied') return '<span class="ds-line-pending">未回覆</span>';
     const mode = (matter && matter.reply_mode) || 'stock_year';
     const fields = (matter && matter.reply_fields) || [];
+    if (mode === 'safety') {
+      const values = item.reply_values || {};
+      if (values.f1 === SAFETY_DISAGREE) {
+        const bits = ['<span class="ds-sf-chip ds-sf-chip--no">不同意</span>'];
+        if (values.f2) bits.push(`<span class="ds-cf-chip">原因 <b>${esc(values.f2)}</b></span>`);
+        if (values.f3) bits.push(`<span class="ds-cf-chip">新 Safety <b>${esc(values.f3)}</b></span>`);
+        return bits.join(' ');
+      }
+      return '<span class="ds-sf-chip ds-sf-chip--yes">同意</span>';
+    }
     if (mode === 'custom') {
       const values = item.reply_values || {};
       const parts = fields
@@ -184,13 +212,14 @@
       <button class="ds-remove" type="button" aria-label="移除這一個年期">✕</button>`;
     wrap.appendChild(row);
     row.querySelector('.ds-remove').addEventListener('click', () => {
+      const section = row.closest('[data-item]');
       if (wrap.querySelectorAll('[data-line]').length <= 1) {
         row.querySelector('.ds-year').value = '';
         row.querySelector('.ds-qty').value = '';
       } else {
         row.remove();
       }
-      updateSectionTotal(row.closest('[data-item]'));
+      updateSectionTotal(section);
     });
     row.querySelectorAll('input').forEach((input) => input.addEventListener('input', () => updateSectionTotal(row.closest('[data-item]'))));
   }
@@ -374,6 +403,164 @@
     return section;
   }
 
+  /* ---------------- Safety 調整：逐行同意／不同意 ---------------- */
+
+  function safetyRowHtml(item) {
+    const s = item.safety || {};
+    const values = item.reply_values || {};
+    const decision = values.f1 || '';
+    const delta = safetyDelta(s.safety_change);
+    let replyCell;
+    if (readOnly) {
+      if (!decision) {
+        replyCell = '<span class="ds-line-pending">未回覆（已截止）</span>';
+      } else if (decision === SAFETY_DISAGREE) {
+        replyCell = '<div class="ds-sf-readonly"><span class="ds-sf-chip ds-sf-chip--no">不同意</span>'
+          + (values.f2 ? `<div class="ds-sf-ro-line">原因：${esc(values.f2)}</div>` : '')
+          + (values.f3 ? `<div class="ds-sf-ro-line">新 Safety：<b>${esc(values.f3)}</b></div>` : '')
+          + '</div>';
+      } else {
+        replyCell = '<span class="ds-sf-chip ds-sf-chip--yes">同意</span>';
+      }
+    } else {
+      replyCell = `<div class="ds-sf-btns" role="group" aria-label="SKU ${esc(item.sku)} 回覆">
+          <button type="button" class="ds-sf-btn ds-sf-btn--yes${decision === SAFETY_AGREE ? ' is-on' : ''}" data-decision="${SAFETY_AGREE}" aria-pressed="${decision === SAFETY_AGREE}">${SAFETY_AGREE}</button>
+          <button type="button" class="ds-sf-btn ds-sf-btn--no${decision === SAFETY_DISAGREE ? ' is-on' : ''}" data-decision="${SAFETY_DISAGREE}" aria-pressed="${decision === SAFETY_DISAGREE}">${SAFETY_DISAGREE}</button>
+        </div>
+        <div class="ds-sf-extra"${decision === SAFETY_DISAGREE ? '' : ' hidden'}>
+          <input class="ds-sf-reason" type="text" maxlength="300" autocomplete="off" placeholder="原因（選填）" aria-label="SKU ${esc(item.sku)} 不同意原因" value="${esc(values.f2 || '')}">
+          <label class="ds-sf-new"><span>新 Safety</span>
+            <input class="ds-sf-newsafety" type="number" min="0" max="99999" step="1" inputmode="numeric" placeholder="選填" aria-label="SKU ${esc(item.sku)} 新 Safety 件數" value="${esc(values.f3 || '')}">
+          </label>
+        </div>`;
+    }
+    return `<tr data-sf-row data-item="${esc(item.id)}" data-sku="${esc(item.sku)}" data-decision="${esc(decision)}" class="${decision ? 'is-answered' : ''}${readOnly && !decision ? ' is-unanswered' : ''}">
+      <td class="ds-sf-c-brand" title="${esc(s.brand || '')}">${esc(s.brand || '')}</td>
+      <td class="ds-sf-c-sku"><b class="ds-code">${esc(item.sku)}</b></td>
+      <td class="ds-sf-c-desc">${esc(s.description || item.description || '')}</td>
+      <td class="ds-sf-c-issue"><span class="ds-sf-tag">${esc(s.issue_type || '—')}</span></td>
+      <td class="ds-sf-c-method" title="${esc(s.suggestion || '')}"><div class="ds-sf-clamp">${esc(s.suggestion || '—')}</div></td>
+      <td class="ds-sf-num">${numText(s.stock_qty)}</td>
+      <td class="ds-sf-num">${numText(s.monthly_sold, 1)}</td>
+      <td class="ds-sf-num">${numText(s.turnday, 1)}</td>
+      <td class="ds-sf-num">${numText(s.safety_current)}</td>
+      <td class="ds-sf-num ds-sf-num--rec">${numText(s.safety_recommend)}</td>
+      <td class="ds-sf-num ${delta.cls}">${delta.text}</td>
+      <td class="ds-sf-reply">${replyCell}</td>
+    </tr>`;
+  }
+
+  function safetyTableHtml(matter) {
+    const items = matter.items || [];
+    return `<div class="ds-sf-wrap">
+      <div class="ds-sf-toolbar">
+        <div class="ds-sf-progress" id="om_ds_sf_progress" role="status"></div>
+        ${readOnly ? '' : '<button type="button" class="btn ghost btn-sm" id="om_ds_sf_all_agree">全部同意</button>'}
+      </div>
+      <div class="ds-sf-scroll">
+        <table class="ds-sf-table">
+          <thead><tr>
+            <th class="ds-sf-c-brand" scope="col">品牌</th>
+            <th class="ds-sf-c-sku" scope="col">SKU</th>
+            <th class="ds-sf-c-desc" scope="col">貨品描述</th>
+            <th class="ds-sf-c-issue" scope="col">問題類型</th>
+            <th class="ds-sf-c-method" scope="col">建議方法</th>
+            <th class="ds-sf-num" scope="col">店舖存貨<br><span>（件）</span></th>
+            <th class="ds-sf-num" scope="col">月均銷量<br><span>（P90D）</span></th>
+            <th class="ds-sf-num" scope="col">可售日數<br><span>（Turnday）</span></th>
+            <th class="ds-sf-num" scope="col">現時<br>Safety</th>
+            <th class="ds-sf-num" scope="col">建議<br>Safety</th>
+            <th class="ds-sf-num" scope="col">Safety<br>增減</th>
+            <th class="ds-sf-reply" scope="col">回覆</th>
+          </tr></thead>
+          <tbody>${items.map(safetyRowHtml).join('')}</tbody>
+        </table>
+      </div>
+    </div>`;
+  }
+
+  function setSafetyDecision(row, decision, silent = false) {
+    if (!row) return;
+    row.dataset.decision = decision;
+    row.classList.remove('is-missing');
+    row.classList.toggle('is-answered', Boolean(decision));
+    row.querySelectorAll('[data-decision]').forEach((btn) => {
+      const on = btn.dataset.decision === decision;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const extra = row.querySelector('.ds-sf-extra');
+    if (extra) extra.hidden = decision !== SAFETY_DISAGREE;
+    if (!silent) updateSafetySummary();
+  }
+
+  function updateSafetySummary() {
+    const wrap = $('om_ds_sections');
+    if (!wrap) return;
+    const rows = Array.from(wrap.querySelectorAll('[data-sf-row]'));
+    const total = rows.length;
+    const agree = rows.filter((r) => r.dataset.decision === SAFETY_AGREE).length;
+    const disagree = rows.filter((r) => r.dataset.decision === SAFETY_DISAGREE).length;
+    const answered = agree + disagree;
+    const prog = $('om_ds_sf_progress');
+    if (prog) {
+      prog.innerHTML = `已選擇 <b>${answered} / ${total}</b> 個 SKU（同意 ${agree}、不同意 ${disagree}）`;
+    }
+    const summary = $('om_ds_summary');
+    if (summary) {
+      summary.innerHTML = answered < total
+        ? `尚有 <b>${total - answered}</b> 個 SKU 未選擇「同意／不同意」`
+        : `全部 <b>${total}</b> 個 SKU 已選擇（同意 ${agree}、不同意 ${disagree}）`;
+    }
+  }
+
+  function bindSafetyTable(wrap) {
+    wrap.querySelectorAll('[data-sf-row] [data-decision]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setSafetyDecision(btn.closest('[data-sf-row]'), btn.dataset.decision);
+      });
+    });
+    const all = $('om_ds_sf_all_agree');
+    if (all) {
+      all.addEventListener('click', () => {
+        wrap.querySelectorAll('[data-sf-row]').forEach((row) => setSafetyDecision(row, SAFETY_AGREE, true));
+        updateSafetySummary();
+      });
+    }
+    wrap.querySelectorAll('.ds-sf-reason, .ds-sf-newsafety').forEach((input) => {
+      input.addEventListener('input', () => input.classList.remove('is-invalid'));
+    });
+  }
+
+  function collectSafetyItems() {
+    const rows = Array.from($('om_ds_sections').querySelectorAll('[data-sf-row]'));
+    const missing = rows.filter((row) => !row.dataset.decision);
+    if (missing.length) {
+      const first = missing[0];
+      first.classList.add('is-missing');
+      first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      throw new Error(`仍有 ${missing.length} 個 SKU 未選擇「同意／不同意」，已跳到第一個未選擇的行`);
+    }
+    return rows.map((row) => {
+      const decision = row.dataset.decision;
+      const sku = row.dataset.sku || '—';
+      const fields = { f1: decision };
+      if (decision === SAFETY_DISAGREE) {
+        const reasonEl = row.querySelector('.ds-sf-reason');
+        const newEl = row.querySelector('.ds-sf-newsafety');
+        const reason = reasonEl ? reasonEl.value.trim() : '';
+        const newSafety = newEl ? newEl.value.trim() : '';
+        if (newSafety && !/^\d+$/.test(newSafety)) {
+          if (newEl) newEl.classList.add('is-invalid');
+          throw new Error(`SKU ${sku}：新 Safety 必須為 0 或以上的整數`);
+        }
+        if (reason) fields.f2 = reason;
+        if (newSafety) fields.f3 = newSafety;
+      }
+      return { item_id: row.dataset.item, lines: [], note: '', no_transfer: false, fields };
+    });
+  }
+
   function openMatter(code) {
     const matter = matters.find((m) => m.matter_code === code);
     if (!matter) return;
@@ -382,6 +569,7 @@
     currentMode = matter.reply_mode || 'stock_year';
     currentScope = matter.reply_scope || 'item';
     readOnly = !matter.is_open;
+    $('om_ds_dialog')?.classList.toggle('ds-dialog--wide', currentMode === 'safety');
     const title = readOnly
       ? `事項回覆（已截止） — ${matter.matter_code}`
       : matter.status === 'replied' ? `修改代覆 — ${matter.matter_code}` : `OM 代覆 — ${matter.matter_code}`;
@@ -416,7 +604,13 @@
     const wrap = $('om_ds_sections');
     if (!wrap) return;
     wrap.innerHTML = '';
-    (matter.items || []).forEach((item) => wrap.appendChild(buildSkuSection(item)));
+    if (currentMode === 'safety') {
+      wrap.innerHTML = safetyTableHtml(matter);
+      if (!readOnly) bindSafetyTable(wrap);
+      updateSafetySummary();
+    } else {
+      (matter.items || []).forEach((item) => wrap.appendChild(buildSkuSection(item)));
+    }
     if ($('om_ds_summary')) $('om_ds_summary').hidden = readOnly;
     if ($('om_ds_save')) {
       $('om_ds_save').hidden = readOnly;
@@ -424,7 +618,7 @@
       $('om_ds_save').textContent = '儲存代覆';
     }
     om().showAlert($('om_ds_reply_error'), '', '');
-    updateOverallTotal();
+    if (currentMode !== 'safety') updateOverallTotal();
     $('om_ds_dialog')?.showModal();
     if (!readOnly) {
       const first = wrap.querySelector('.ds-year') || wrap.querySelector('.ds-cf-input');
@@ -478,6 +672,7 @@
   }
 
   function collectItems() {
+    if (currentMode === 'safety') return collectSafetyItems();
     return Array.from($('om_ds_sections').querySelectorAll('[data-item]')).map((section) => {
       const item = (currentMatter.items || []).find((it) => it.id === section.dataset.item);
       const sku = item ? item.sku : '—';
@@ -519,9 +714,11 @@
       $('om_ds_dialog')?.close();
       await load();
       om().refreshOverview();
-      const summary = data.matter.reply_mode === 'custom'
-        ? (data.matter.reply_scope === 'matter' ? '本店回覆' : `${data.matter.item_count} 個 SKU 已回覆`)
-        : `${data.matter.item_count} 個 SKU，合計 ${data.matter.reply_total} 件`;
+      const summary = data.matter.reply_mode === 'safety'
+        ? `${data.matter.item_count} 個 SKU 已回覆`
+        : data.matter.reply_mode === 'custom'
+          ? (data.matter.reply_scope === 'matter' ? '本店回覆' : `${data.matter.item_count} 個 SKU 已回覆`)
+          : `${data.matter.item_count} 個 SKU，合計 ${data.matter.reply_total} 件`;
       om().showAlert($('om_ds_error'), 'success',
         `已代 ${esc(data.matter.site_code)} 儲存 <b>${esc(data.matter.matter_code)}</b> 的回覆（${summary}）。`);
     } catch (err) {

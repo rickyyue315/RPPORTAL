@@ -96,6 +96,7 @@ async function storeAgent(site: string): Promise<PortalAgent> {
 // cookie; storePost wraps request(app).post(...) and picks the cookie from
 // the body's site_code (or explicitSite for workbook uploads).
 const storeCookieCache = new Map<string, string>();
+const storeCsrfCache = new Map<string, string>();
 
 async function storeCookie(site: string): Promise<string> {
   const key = site.trim().toUpperCase();
@@ -108,8 +109,10 @@ async function storeCookie(site: string): Promise<string> {
     .set('x-csrf-token', token)
     .send({ username: key, password: PORTAL_SHARED_PASSWORD });
   expect(res.status).toBe(200);
-  const cookie = ((res.headers['set-cookie'] ?? []) as string[]).map((c) => c.split(';')[0]).join('; ');
+  const sessionCookie = ((res.headers['set-cookie'] ?? []) as string[]).map((c) => c.split(';')[0]).join('; ');
+  const cookie = `${sessionCookie}; csrf_token=${token}`;
   storeCookieCache.set(key, cookie);
+  storeCsrfCache.set(key, token);
   return cookie;
 }
 
@@ -135,7 +138,9 @@ function storePost(url: string, explicitSite?: string) {
               site = body.site_code.trim().toUpperCase();
             }
             const cookie = storeCookieCache.get(site);
+            const token = storeCsrfCache.get(site);
             if (cookie) target.set('Cookie', cookie);
+            if (token) target.set('x-csrf-token', token);
           }
           const result = value.apply(target, args);
           return result && typeof result === 'object' ? wrap(result) : result;
@@ -563,7 +568,9 @@ describe('public API', () => {
     expect(query.status).toBe(401);
     expect(query.body.code).toBe('STORE_LOGIN_REQUIRED');
 
-    const modify = await request(app).post('/api/public/modify').send({});
+    const agent = request.agent(app) as Agent;
+    const token = await csrf(agent);
+    const modify = await agent.post('/api/public/modify').set('x-csrf-token', token).send({});
     expect(modify.status).toBe(401);
     expect(modify.body.code).toBe('STORE_LOGIN_REQUIRED');
   });
@@ -594,9 +601,12 @@ describe('public API', () => {
 });
 
   it('rejects oversized Excel uploads with 413 instead of 500', async () => {
+    const agent = request.agent(app) as Agent;
+    const token = await csrf(agent);
     const oversized = Buffer.alloc(5 * 1024 * 1024 + 1, 0x41);
-    const res = await request(app)
+    const res = await agent
       .post('/api/public/import')
+      .set('x-csrf-token', token)
       .attach('file', oversized, 'oversized.xlsx');
     expect(res.status).toBe(413);
     expect(res.body.error).toContain('上載大小');
@@ -1533,7 +1543,9 @@ describe('urgent public API', () => {
     expect(res.headers['content-disposition']).toContain('Urgent_Import_Record');
   });
   it('rejects an urgent import record request with empty rows', async () => {
-    const res = await request(app).post('/api/public/urgent/import/record').send({ rows: [] });
+    const agent = request.agent(app) as Agent;
+    const token = await csrf(agent);
+    const res = await agent.post('/api/public/urgent/import/record').set('x-csrf-token', token).send({ rows: [] });
     expect(res.status).toBe(400);
   });
 

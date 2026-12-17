@@ -836,7 +836,8 @@
       return;
     }
     if (isNoReplyBatch(currentBatch) || it.reply_required === false) {
-      p.showAlert($('list_error'), 'info', `「${p.escapeHtml(currentBatch.week_label)}」本週無須回覆，只供參考銷售；如要補充說明，請直接聯絡 RP Team。`);
+      const wkLabel = currentBatch?.week_label || it.week_label || '該週';
+      p.showAlert($('list_error'), 'info', `「${p.escapeHtml(wkLabel)}」本週無須回覆，只供參考銷售；如要補充說明，請直接聯絡 RP Team。`);
       return;
     }
     if (!canEdit(it)) {

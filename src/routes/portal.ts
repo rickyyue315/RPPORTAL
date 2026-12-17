@@ -4,6 +4,7 @@ import multer from 'multer';
 import { asyncHandler, getClientIp, requireUuidParam } from '../middleware/helpers.js';
 import {
   adminActionLimiter,
+  adminLoginLimiter,
   excelExportLimiter,
   excelImportLimiter,
   publicSubmitLimiter,
@@ -202,7 +203,7 @@ async function storeReplaySubmission(
 
 portalRouter.post(
   '/auth/login',
-  adminActionLimiter,
+  adminLoginLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     // Two credential systems share this endpoint:
     //   * buyer / sct  — one company-wide Portal password
@@ -1008,9 +1009,14 @@ portalRouter.get(
   adminActionLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const { status, batch_id } = req.query as Record<string, string | undefined>;
+    const batchId = batch_id?.trim() || undefined;
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
+      res.status(400).json({ error: '批次編號無效' });
+      return;
+    }
     const items = await listMyZeroSalesItems(req.storeSiteCode!, {
       status: status === 'pending' || status === 'replied' ? status : undefined,
-      batchId: batch_id?.trim() || undefined,
+      batchId,
     });
     const store = await getStore(req.storeSiteCode!);
     res.json({ site_code: req.storeSiteCode, shop: store?.shop ?? '', items });
@@ -1026,7 +1032,7 @@ portalRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { status, batch_id, repeat, q } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
-    if (batchId && !/^[0-9a-fA-F-]{36}$/.test(batchId)) {
+    if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
       return;
     }

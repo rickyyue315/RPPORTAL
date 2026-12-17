@@ -109,8 +109,18 @@ export async function getBackupStatus(now: Date = new Date()): Promise<BackupSta
   const recent = rows.map(toView);
 
   // 只認 status='success'：cron 被中斷時會留下永遠停喺 running 的紀錄，
-  // 用「最新一筆」判斷會誤報成「有備份」。
-  const lastSuccess = recent.find((row) => row.status === 'success') ?? null;
+  // 用「最新一筆」判斷會誤報成「有備份」。若最近 10 筆皆失敗，仍需查出歷史最後一次成功紀錄，避免誤報為 'never'。
+  let lastSuccess = recent.find((row) => row.status === 'success') ?? null;
+  if (!lastSuccess) {
+    const fallback = await query<BackupRunRow>(
+      `SELECT id, started_at, finished_at, status, object_key, dump_bytes, duration_ms, error, host
+         FROM backup_runs
+        WHERE status = 'success'
+        ORDER BY finished_at DESC NULLS LAST, started_at DESC
+        LIMIT 1`,
+    );
+    lastSuccess = fallback.rows[0] ? toView(fallback.rows[0]) : null;
+  }
   const lastFailure = recent.find((row) => row.status === 'failed') ?? null;
 
   const ageHours = lastSuccess?.finished_at

@@ -106,15 +106,15 @@
 
     let streakSub;
     if (!finalized) streakSub = '尚未有已封存週次';
-    else if (streak > 0) streakSub = `最近：${s.last_missed_week || '—'}${s.last_missed_date ? `（${dashDate(s.last_missed_date)}）` : ''}`;
-    else if (s.last_missed_week) streakSub = `最近一次：${s.last_missed_week}，之後已回覆`;
+    else if (streak > 0) streakSub = `最近：${p.escapeHtml(s.last_missed_week || '—')}${s.last_missed_date ? `（${p.escapeHtml(dashDate(s.last_missed_date))}）` : ''}`;
+    else if (s.last_missed_week) streakSub = `最近一次：${p.escapeHtml(s.last_missed_week)}，之後已回覆`;
     else streakSub = '一直保持全部回覆';
 
     const rateSub = finalized
       ? `按件數計：已回覆 ÷ 派發 ${fmtInt(itemsRequired)} 件`
       : '尚無已封存週次可計算';
     const rateNote = openWeek
-      ? (openPending > 0 ? `本週（${openWeek}）仍有 ${openPending} 件待回覆` : `本週（${openWeek}）已全部回覆`)
+      ? (openPending > 0 ? `本週（${p.escapeHtml(openWeek)}）仍有 ${openPending} 件待回覆` : `本週（${p.escapeHtml(openWeek)}）已全部回覆`)
       : '';
 
     wrap.innerHTML = [

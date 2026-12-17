@@ -1891,6 +1891,10 @@ publicRouter.post(
           res.status(err instanceof NotSupportedError ? 400 : 404).json({ error: err.message === '找不到申報' ? '找不到相符申報' : err.message });
           return;
         }
+        if (err instanceof Error && (err as Error & { field?: string }).field) {
+          res.status(400).json({ error: err.message, field: (err as Error & { field?: string }).field });
+          return;
+        }
         throw err;
       }
       return;
@@ -1925,6 +1929,10 @@ publicRouter.post(
         }
         if (err instanceof NotSupportedError || (err instanceof Error && err.message === '找不到申報')) {
           res.status(err instanceof NotSupportedError ? 400 : 404).json({ error: err.message === '找不到申報' ? '找不到相符申報' : err.message });
+          return;
+        }
+        if (err instanceof Error && (err as Error & { field?: string }).field) {
+          res.status(400).json({ error: err.message, field: (err as Error & { field?: string }).field });
           return;
         }
         throw err;

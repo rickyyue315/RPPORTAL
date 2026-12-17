@@ -427,6 +427,7 @@ body.drawer-open { overflow: hidden; }
   width: 100%;
   min-width: 0;
 }
+#stk_chart { height: auto; }
 .stk-chart svg { display: block; }
 .stk-legend {
   display: flex;
@@ -638,7 +639,7 @@ body.drawer-open { overflow: hidden; }
 body.stk-modal-open { overflow: hidden; }
 
 @media (max-width: 768px) {
-  .stk-chart { height: 180px; }
+  .stk-chart, #stk_chart { height: 180px; }
   .ct-bar-plot { height: 140px; }
   .stk-kpi-value { font-size: 20px; }
   .stk-bar-row {

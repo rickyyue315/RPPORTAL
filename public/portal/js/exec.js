@@ -233,7 +233,9 @@
           tabsEl.insertBefore(stockBtn, zsBtn.nextSibling);
           if (gmroiBtn) tabsEl.insertBefore(gmroiBtn, stockBtn.nextSibling);
         } else {
-          tabsEl.insertBefore(zsBtn, stockBtn.nextSibling);
+          tabsEl.appendChild(stockBtn);
+          tabsEl.appendChild(zsBtn);
+          if (gmroiBtn) tabsEl.appendChild(gmroiBtn);
         }
       }
     }
@@ -1815,13 +1817,14 @@
     state.skuPage = 1;
   }
 
-  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '', buyer = '', adjSst = '', q = '' }) {
+  function jumpToSkuFilter({ prob = '', quad = '', tier = '', alert = '', buyer = '', cate = '', adjSst = '', q = '' }) {
     resetSkuFilters();
     if (prob) $('sku_prob_filter').value = prob;
     if (quad) $('sku_quad_filter').value = quad;
     if (tier) $('sku_tier_filter').value = tier;
     if (alert) $('sku_alert_filter').value = alert;
     if (buyer) $('sku_buyer_filter').value = buyer;
+    if (cate && $('sku_cate_filter')) $('sku_cate_filter').value = cate;
     if (adjSst) $('sku_adjsst_filter').value = adjSst;
     if (q) $('sku_search').value = q;
     switchTab('drilldown');
@@ -2035,6 +2038,9 @@
 
     $('btn_logout').addEventListener('click', async () => {
       await apiFetch('/api/portal/exec/logout', { method: 'POST' }).catch(() => undefined);
+      state.stockLoaded = false;
+      state.zsReplyLoaded = false;
+      state.overviewRendered = false;
       showLoginView();
     });
 
@@ -3181,30 +3187,52 @@
   }
 
   function populateZrhDropdowns(buyers, reasons, skuStatuses = [], priceBands = []) {
+    let clearedStale = false;
     const bSel = $('zrh_buyer');
     if (bSel) {
       const cur = state.zsReplyBuyer;
       bSel.innerHTML = ['<option value="">全部 Buyer</option>', ...buyers.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`)].join('');
       bSel.value = cur;
+      if (cur && bSel.value !== cur) {
+        bSel.value = '';
+        state.zsReplyBuyer = '';
+        clearedStale = true;
+      }
     }
     const stSel = $('zrh_sku_status');
     if (stSel) {
       const cur = state.zsReplySkuStatus;
       stSel.innerHTML = ['<option value="">全部狀態</option>', ...skuStatuses.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)].join('');
       stSel.value = cur;
+      if (cur && stSel.value !== cur) {
+        stSel.value = '';
+        state.zsReplySkuStatus = '';
+        clearedStale = true;
+      }
     }
     const pbSel = $('zrh_price_band');
     if (pbSel) {
       const cur = state.zsReplyPriceBand;
       pbSel.innerHTML = ['<option value="">全部價格帶</option>', ...priceBands.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`)].join('');
       pbSel.value = cur;
+      if (cur && pbSel.value !== cur) {
+        pbSel.value = '';
+        state.zsReplyPriceBand = '';
+        clearedStale = true;
+      }
     }
     const rSel = $('zrh_reason');
     if (rSel) {
       const cur = state.zsReplyReason;
       rSel.innerHTML = ['<option value="">全部原因</option>', ...reasons.map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`)].join('');
       rSel.value = cur;
+      if (cur && rSel.value !== cur) {
+        rSel.value = '';
+        state.zsReplyReason = '';
+        clearedStale = true;
+      }
     }
+    if (clearedStale) void loadExecZsReplies();
   }
 
   function renderExecZsReplies() {

@@ -179,7 +179,11 @@ describe('portal shared-password login', () => {
        ON CONFLICT (username) DO NOTHING`,
     );
     const agent = request.agent(app) as Agent;
-    const anon = await agent.post('/api/public/sales/submit').send({ site_code: 'GATE01', sku: '1008999' });
+    const token = await csrf(agent);
+    const anon = await agent
+      .post('/api/public/sales/submit')
+      .set('x-csrf-token', token)
+      .send({ site_code: 'GATE01', sku: '1008999' });
     expect(anon.status).toBe(401);
     expect(anon.body.code).toBe('STORE_LOGIN_REQUIRED');
   });
@@ -193,11 +197,17 @@ describe('portal shared-password login', () => {
       .send({ username: 'GATE01', password: 'SASA1234' });
     expect(login.status).toBe(200);
 
-    const ok = await agent.post('/api/public/sales/submit').send({ site_code: 'gate01', sku: '1008999' });
+    const ok = await agent
+      .post('/api/public/sales/submit')
+      .set('x-csrf-token', token)
+      .send({ site_code: 'gate01', sku: '1008999' });
     expect(ok.status).toBe(201);
     expect(ok.body.submission.site_code).toBe('GATE01');
 
-    const mismatch = await agent.post('/api/public/sales/submit').send({ site_code: 'NEW99', sku: '1008999' });
+    const mismatch = await agent
+      .post('/api/public/sales/submit')
+      .set('x-csrf-token', token)
+      .send({ site_code: 'NEW99', sku: '1008999' });
     expect(mismatch.status).toBe(403);
     expect(mismatch.body.code).toBe('STORE_SITE_MISMATCH');
     expect(mismatch.body.field).toBe('site_code');
@@ -220,6 +230,7 @@ describe('portal shared-password login', () => {
     ws.addRow(['NEW99', '1006002']);
     const res = await agent
       .post('/api/public/sales/import')
+      .set('x-csrf-token', token)
       .attach('file', Buffer.from(await wb.xlsx.writeBuffer()), 'sales.xlsx');
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('STORE_SITE_MISMATCH');

@@ -177,7 +177,7 @@ export function createApp() {
     res.json({ token: req.csrfToken });
   });
 
-  app.use('/api/public', publicRouter);
+  app.use('/api/public', csrfProtection, publicRouter);
   app.use('/api/admin', csrfProtection, adminRouter);
   app.use('/api/portal', csrfProtection, portalRouter);
 

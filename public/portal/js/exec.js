@@ -240,7 +240,7 @@
       }
     }
     $('week_picker_wrap')?.classList.toggle('hidden', buyerMode);
-    if ($('exec_brand_logo')) $('exec_brand_logo').textContent = buyerMode ? 'ZS' : 'S27';
+    if ($('exec_scope_badge')) $('exec_scope_badge').textContent = buyerMode ? 'ZS' : 'S27';
     if ($('exec_header_title')) {
       $('exec_header_title').textContent = buyerMode
         ? '90 日零銷售店舖回覆與存貨專頁'

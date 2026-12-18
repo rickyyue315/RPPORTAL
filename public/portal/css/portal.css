@@ -16,6 +16,28 @@
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
 }
 
+.portal-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.portal-login-brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.portal-login-brand h1 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
 .portal-login-card label {
   display: block;
   margin: 12px 0 4px;

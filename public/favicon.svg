@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1173c4"/>
-      <stop offset="1" stop-color="#0a3d69"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <text x="32" y="42" font-family="'Segoe UI', 'Microsoft JhengHei', Arial, sans-serif" font-size="28" font-weight="800" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">RP</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#0f2557"/>
+  <path transform="translate(8.82 41.80) scale(0.01787)" fill="#ffffff" d="M269 -585V-849H775Q839 -849 877.5 -896Q916 -943 917 -1020Q917 -1097 878.5 -1144Q840 -1191 775 -1191H269V-1455H797Q918 -1455 1008.5 -1401Q1099 -1347 1149 -1249Q1199 -1151 1199 -1020Q1199 -889 1148.5 -791Q1098 -693 1008 -639Q918 -585 797 -585ZM160 0V-1455H434V0ZM928 0 575 -630 868 -676 1260 0Z"/>
+  <path transform="translate(30.88 41.80) scale(0.01787)" fill="#ffffff" d="M285 -564V-828H750Q824 -828 870 -877.7Q916 -927.4 916 -1008Q916 -1091 870.6 -1140.5Q825.1 -1190 750 -1190H285V-1454H743Q880.8 -1454 983.4 -1398.5Q1086 -1343 1143 -1243Q1200 -1143 1200 -1008Q1200 -874 1142.8 -774Q1085.6 -674 982.8 -619Q880 -564 743 -564ZM160 0V-1454H434V0Z"/>
+  <rect x="18" y="45.6" width="28" height="4" rx="2" fill="#38bdf8"/>
 </svg>

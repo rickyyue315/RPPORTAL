@@ -465,12 +465,22 @@ export async function parseZeroSalesSkuSummaryWorkbook(
 ): Promise<ZeroSalesSkuSummaryParsed> {
   const contentHash = hashFileContent(buffer);
 
-  // 先試標準 Excel 格式；開唔到（供應商自動匯出）再走寬鬆讀取器。
-  // 兩條路都失敗才報錯，訊息要分清「唔識開呢個檔」與「欄位唔對」。
-  const outcomes = [await readGridViaExcelJs(buffer), await readGridFromExportXml(buffer)];
-  const grid = outcomes.map((o) => ('grid' in o ? o.grid : null)).find((g): g is RawGrid => Boolean(g));
+  // 先試標準 Excel 格式；成功就直接用，避免對同一個大型檔案重複執行 JSZip 解析。
+  // 開唔到（供應商自動匯出）或找不到表頭才走寬鬆讀取器；兩條路都失敗才報錯。
+  const primary = await readGridViaExcelJs(buffer);
+  let grid: RawGrid | undefined;
+  let noHeader = false;
+  if ('grid' in primary) {
+    grid = primary.grid;
+  } else {
+    const fallback = await readGridFromExportXml(buffer);
+    if ('grid' in fallback) {
+      grid = fallback.grid;
+    } else {
+      noHeader = primary.failure === 'no_header' || fallback.failure === 'no_header';
+    }
+  }
   if (!grid) {
-    const noHeader = outcomes.some((o) => 'failure' in o && o.failure === 'no_header');
     if (noHeader) {
       return {
         ok: false, totalRows: 0, contentHash,

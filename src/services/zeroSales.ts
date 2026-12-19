@@ -3070,6 +3070,22 @@ export async function getZeroSalesReplyHistory(
 ): Promise<ZeroSalesReplyHistoryReport> {
   const range: ZeroSalesReplyHistoryRange =
     filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
+  const rawLoaded = await loadRawReplyHistory({ range });
+
+  // 一次過查出目前時間範圍內所有出現過 SKU 嘅最新 S27 快照，供 SKU Status / 價格帶下拉選單、篩選與分類分頁使用
+  const allRawSkus = [...new Set(rawLoaded.rows.map((row) => row.sku))];
+  const s27Snap = await loadLatestS27Snapshot(allRawSkus);
+
+  return computeZeroSalesReplyHistory(filter, rawLoaded, s27Snap).report;
+}
+
+function computeZeroSalesReplyHistory(
+  filter: ZeroSalesReplyHistoryFilter,
+  rawLoaded: Awaited<ReturnType<typeof loadRawReplyHistory>>,
+  s27Snap: Awaited<ReturnType<typeof loadLatestS27Snapshot>>,
+): { report: ZeroSalesReplyHistoryReport; filtered: RawReplyHistoryRow[] } {
+  const range: ZeroSalesReplyHistoryRange =
+    filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
   const source: ZeroSalesReplyHistorySource = filter.source === 'manual' ? 'manual' : 'all';
   const sort: ZeroSalesReplyHistorySort =
     filter.sort === 'stores' || filter.sort === 'weeks' || filter.sort === 'notes' ? filter.sort : 'count';
@@ -3078,11 +3094,7 @@ export async function getZeroSalesReplyHistory(
       ? Infinity
       : Math.min(500, Math.max(10, Math.floor(filter.limit ?? 200) || 200));
 
-  const { totalBatches, rows: rawRows, reasonOrder, storeNameBySite, omBySite } = await loadRawReplyHistory({ range });
-
-  // 一次過查出目前時間範圍內所有出現過 SKU 嘅最新 S27 快照，供 SKU Status / 價格帶下拉選單、篩選與分類分頁使用
-  const allRawSkus = [...new Set(rawRows.map((row) => row.sku))];
-  const s27Snap = await loadLatestS27Snapshot(allRawSkus);
+  const { totalBatches, rows: rawRows, reasonOrder, storeNameBySite, omBySite } = rawLoaded;
 
   // 下拉選單以目前時間範圍內的資料為準（不受已選 buyer / reason / status / priceBand 收窄）
   const buyerSet = new Set<string>();
@@ -3533,40 +3545,43 @@ export async function getZeroSalesReplyHistory(
     .sort((a, b) => b.reply_count - a.reply_count || a.sku_status.localeCompare(b.sku_status, 'zh-Hant'));
 
   return {
-    meta: {
-      from_week: fromWeek,
-      to_week: toWeek,
-      week_count: weekSet.size,
-      total_batches: totalBatches,
-      total_replies: totalReplies,
-      range,
-      source,
+    report: {
+      meta: {
+        from_week: fromWeek,
+        to_week: toWeek,
+        week_count: weekSet.size,
+        total_batches: totalBatches,
+        total_replies: totalReplies,
+        range,
+        source,
+      },
+      kpi: {
+        total_replies: totalReplies,
+        auto_filled_count: autoCount,
+        manual_count: totalReplies - autoCount,
+        unique_skus: skuMap.size,
+        frequent_skus: frequentSkus,
+        top_reason_code: topReasonDist && topReasonDist.count > 0 ? topReasonDist.code : '',
+        top_reason_label: topReasonDist && topReasonDist.count > 0 ? topReasonDist.label : '—',
+        top_reason_count: topReasonDist ? topReasonDist.count : 0,
+        top_reason_pct: topReasonDist ? topReasonDist.pct : 0,
+        note_count: noteCount,
+        note_pct: totalReplies > 0 ? noteCount / totalReplies : 0,
+      },
+      reason_options: reasonOptions,
+      buyer_options: buyerOptions,
+      sku_status_options: skuStatusOptions,
+      price_band_options: priceBandOptions,
+      reason_distribution: reasonDistribution,
+      skus: visibleSkus,
+      total_sku_count: allSkus.length,
+      s27_meta: visibleS27Meta,
+      by_reason: byReason,
+      by_buyer: byBuyer,
+      by_status: byStatus,
+      by_store: byStore,
     },
-    kpi: {
-      total_replies: totalReplies,
-      auto_filled_count: autoCount,
-      manual_count: totalReplies - autoCount,
-      unique_skus: skuMap.size,
-      frequent_skus: frequentSkus,
-      top_reason_code: topReasonDist && topReasonDist.count > 0 ? topReasonDist.code : '',
-      top_reason_label: topReasonDist && topReasonDist.count > 0 ? topReasonDist.label : '—',
-      top_reason_count: topReasonDist ? topReasonDist.count : 0,
-      top_reason_pct: topReasonDist ? topReasonDist.pct : 0,
-      note_count: noteCount,
-      note_pct: totalReplies > 0 ? noteCount / totalReplies : 0,
-    },
-    reason_options: reasonOptions,
-    buyer_options: buyerOptions,
-    sku_status_options: skuStatusOptions,
-    price_band_options: priceBandOptions,
-    reason_distribution: reasonDistribution,
-    skus: visibleSkus,
-    total_sku_count: allSkus.length,
-    s27_meta: visibleS27Meta,
-    by_reason: byReason,
-    by_buyer: byBuyer,
-    by_status: byStatus,
-    by_store: byStore,
+    filtered,
   };
 }
 
@@ -3648,25 +3663,13 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
 ): Promise<{ buffer: Buffer; rowCount: number; skuCount: number }> {
   const range: ZeroSalesReplyHistoryRange =
     filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
-  const [report, rawLoaded] = await Promise.all([
-    getZeroSalesReplyHistory({ ...filter, limit: Infinity }),
-    loadRawReplyHistory({ range }),
-  ]);
+  const rawLoaded = await loadRawReplyHistory({ range });
   const allRawSkus = [...new Set(rawLoaded.rows.map((r) => r.sku))];
   const s27Snap = await loadLatestS27Snapshot(allRawSkus);
-  const detailRows = applyHistoryFilters(
-    rawLoaded.rows,
-    {
-      source: filter.source,
-      buyer: filter.buyer,
-      reason: filter.reason,
-      skuStatus: filter.skuStatus,
-      priceBand: filter.priceBand,
-      q: filter.q,
-    },
-    rawLoaded.storeNameBySite,
-    rawLoaded.omBySite,
-    s27Snap.bySku,
+  const { report, filtered: detailRows } = computeZeroSalesReplyHistory(
+    { ...filter, limit: Infinity },
+    rawLoaded,
+    s27Snap,
   );
 
   const wb = new ExcelJS.Workbook();

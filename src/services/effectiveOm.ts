@@ -1,4 +1,7 @@
+import type pg from 'pg';
 import { query } from '../db/pool.js';
+
+type Queryable = Pick<pg.PoolClient, 'query'>;
 
 /**
  * 「最新上載報表的 OM」對照。
@@ -19,21 +22,24 @@ export interface EffectiveOmInfo {
   source: 'report' | 'stores';
 }
 
-export async function getEffectiveOmBySite(): Promise<Map<string, EffectiveOmInfo>> {
-  const [stores, reports] = await Promise.all([
-    query<{ site_code: string; om: string }>(
-      `SELECT site_code, BTRIM(COALESCE(om, '')) AS om FROM stores`,
-    ),
-    query<{ site_code: string; om: string }>(
-      `SELECT DISTINCT ON (s.site_code)
+export async function getEffectiveOmBySite(executor?: Queryable): Promise<Map<string, EffectiveOmInfo>> {
+  const storesSql = `SELECT site_code, BTRIM(COALESCE(om, '')) AS om FROM stores`;
+  const reportsSql = `SELECT DISTINCT ON (s.site_code)
               s.site_code,
               BTRIM(s.om) AS om
          FROM shop_stock_snapshots s
          JOIN shop_stock_batches b ON b.id = s.batch_id
         WHERE b.data_category = 'p90d_0sales'
-        ORDER BY s.site_code, b.created_at DESC, b.report_date DESC, b.id DESC`,
-    ),
-  ]);
+        ORDER BY s.site_code, b.created_at DESC, b.report_date DESC, b.id DESC`;
+  const [stores, reports] = executor
+    ? [
+        await executor.query<{ site_code: string; om: string }>(storesSql),
+        await executor.query<{ site_code: string; om: string }>(reportsSql),
+      ]
+    : await Promise.all([
+        query<{ site_code: string; om: string }>(storesSql),
+        query<{ site_code: string; om: string }>(reportsSql),
+      ]);
 
   const map = new Map<string, EffectiveOmInfo>();
   for (const row of stores.rows) {

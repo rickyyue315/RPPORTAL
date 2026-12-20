@@ -107,7 +107,7 @@
       return `<tr>
         <td>
           <div class="fw-bold">${esc(n.title)}</div>
-          ${n.body ? `<div class="text-secondary small">${esc(n.body).slice(0, 80)}${n.body.length > 80 ? '…' : ''}</div>` : ''}
+          ${n.body ? `<div class="text-secondary small">${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>` : ''}
         </td>
         <td><span class="badge ${status.cls}">${status.label}</span></td>
         <td class="text-secondary small">${esc(periodOf(n))}</td>

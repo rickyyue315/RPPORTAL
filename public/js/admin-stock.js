@@ -552,7 +552,7 @@
     const unknown = Array.isArray(data.unknown_sites) ? data.unknown_sites : [];
     const rows = firstNum([batch.row_count, data.row_count]);
     const stores = firstNum([batch.store_count, data.store_count]);
-    const skippedTotal = firstNum([skipped.total]);
+    const skippedTotal = (num(skipped.total) || 0) + (num(skipped.blank) || 0) + (num(skipped.footer) || 0);
     const cat = batch.data_category || ($('stk_category') || {}).value || 'p90d_0sales';
 
     const parts = [];
@@ -570,7 +570,7 @@
     setResultHtml('stk_upload_result', unknown.length || warnings.length ? 'warning' : 'success', `${parts.join('，')}。`);
 
     const extra = [];
-    if (warnings.length) extra.push(warnings.join('；'));
+    if (warnings.length) extra.push(warnings.map((w) => esc(String(w))).join('；'));
     if (unknown.length) {
       const list = unknown.slice(0, 20).map((s) => esc(String(s))).join('、');
       extra.push(`以下 ${unknown.length} 個 Site Code 不在門店主檔，已照樣入庫但不會對應店舖帳戶：${list}${unknown.length > 20 ? ' 等' : ''}`);
@@ -650,7 +650,7 @@
     const excess = firstNum([kpi.total_excess, kpi.deadstock_value, kpi.excess_value, last.total_excess]);
     const ratio = firstNum([kpi.ratio, last.ratio]);
     const prevRatio = prev ? firstNum([prev.ratio]) : null;
-    const wow = firstNum([kpi.wow_delta_pt, last.wow_delta_pt]) ?? (ratio !== null && prevRatio !== null ? ratio - prevRatio : null);
+    const wow = firstNum([kpi.wow_delta_pt, last.wow_delta_pt]) ?? (ratio !== null && prevRatio !== null ? (ratio - prevRatio) * 100 : null);
     const stores = firstNum([kpi.store_count, last.store_count]);
 
     const reportDate = String(kpi.report_date || last.report_date || '').slice(0, 10);
@@ -1571,7 +1571,7 @@
     // 剛好對齊到刻度線的話，最高／最低點會壓在框線上 → 加留白再對齊一次
     const roomBelow = (lo - range.min) / (range.max - range.min);
     const roomAbove = (range.max - hi) / (range.max - range.min);
-    if (roomAbove > 0.96 || roomBelow < 0.04) {
+    if (roomAbove < 0.04 || roomBelow < 0.04) {
       range = chartApi.niceRange(
         Math.max(0, lo - span * 0.25),
         hi + Math.max(span * 0.25, hi * 0.002),
@@ -3001,7 +3001,11 @@
     if (rankOm) params.set('om', rankOm);
     if (rankNature) params.set('nature', rankNature);
     const count = filterRankRows(Array.isArray(mtdWeekRows) ? mtdWeekRows : []).length;
-    const metricLabel = groupMetric === 'sku' ? '不良 SKU 佔比' : '不良存貨值佔比';
+    const metricLabel = groupMetric === 'sku'
+      ? '不良 SKU 佔比'
+      : groupMetric === 'd_item'
+        ? 'D item 佔比'
+        : '不良存貨值佔比';
     const scope = [
       rankOm ? `OM ${rankOm}` : '',
       rankNature ? (MTD_NATURE_LABELS[rankNature] || rankNature) : '',

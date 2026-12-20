@@ -15,6 +15,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function isRealIsoDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return false;
   return date.toISOString().slice(0, 10) === value;
 }
 
@@ -82,7 +83,7 @@ const currentYear = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric',
 }).format(new Date());
 if (!RETURN_SCHEDULE.some((window) => window.key.startsWith(`${currentYear}-`))) {
-  throw new Error(`Return schedule has no configured window for current year ${currentYear}`);
+  console.warn(`[return-schedule] No configured window for current year ${currentYear}; return submissions will remain closed until return-schedule.json is updated.`);
 }
 
 export function getReturnWindowByKey(key: string | null | undefined): ReturnWindow | null {

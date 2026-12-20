@@ -13,6 +13,7 @@ import { query } from '../db/pool.js';
 import { writeAuditEvent } from '../lib/audit.js';
 import { getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
 import { parseS27WorkbookFile, S27ParseError } from '../lib/s27Xlsx.js';
+import { isValidIsoDate } from '../lib/validation.js';
 import { deleteS27Batch, importS27Batch, listS27Batches } from '../services/s27Dashboard.js';
 import { toHKString } from '../lib/time.js';
 import {
@@ -64,9 +65,13 @@ adminS27Router.post(
       return;
     }
 
-    const overrideDate = typeof req.body?.report_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.report_date.trim())
-      ? req.body.report_date.trim()
-      : null;
+    const rawOverrideDate = typeof req.body?.report_date === 'string' ? req.body.report_date.trim() : '';
+    if (rawOverrideDate && !isValidIsoDate(rawOverrideDate)) {
+      await unlink(file.path).catch(() => undefined);
+      res.status(400).json({ error: '報表日期無效，格式應為 YYYY-MM-DD' });
+      return;
+    }
+    const overrideDate = rawOverrideDate || null;
 
     const actor = req.adminUsername ?? 'admin';
     const ip = getClientIp(req);
@@ -77,6 +82,12 @@ adminS27Router.post(
       if (!reportDate) {
         res.status(400).json({
           error: '未能從報表「說明」頁或檔名自動識別基準日期，請手動指定報表日期（YYYY-MM-DD）後再試',
+        });
+        return;
+      }
+      if (!isValidIsoDate(reportDate)) {
+        res.status(400).json({
+          error: `識別到的報表日期「${reportDate}」無效，請手動指定正確日期（YYYY-MM-DD）後再試`,
         });
         return;
       }
@@ -104,10 +115,18 @@ adminS27Router.post(
 
       res.json(result);
     } catch (e) {
-      if (!(e instanceof S27ParseError)) {
-        console.error('[s27-import] unexpected error:', e);
+      if (e instanceof S27ParseError) {
+        await writeAuditEvent({
+          eventType: 's27_import_error',
+          actorRole: 'admin',
+          actor,
+          ip,
+          metadata: { filename: file.originalname, error: e.message },
+        });
+        res.status(400).json({ error: e.message });
+        return;
       }
-      const msg = e instanceof S27ParseError ? e.message : '解析 S27 Excel 失敗，請確認檔案格式正確';
+      console.error('[s27-import] unexpected error:', e);
       await writeAuditEvent({
         eventType: 's27_import_error',
         actorRole: 'admin',
@@ -115,7 +134,7 @@ adminS27Router.post(
         ip,
         metadata: { filename: file.originalname, error: e instanceof Error ? e.message : String(e) },
       });
-      res.status(400).json({ error: msg });
+      throw e;
     } finally {
       await unlink(file.path).catch(() => undefined);
     }
@@ -211,13 +230,22 @@ adminS27Router.post(
 
     const password = generateInitialPassword();
     const passwordHash = await hashPassword(password);
-    const ins = await query<{ id: string; username: string; display_name: string; active: boolean; created_at: string }>(
-      `INSERT INTO portal_users
-         (username, display_name, role, site_code, password_hash, initial_password, must_change_password, active, created_by, password_issued_at)
-       VALUES ($1, $2, 'exec', NULL, $3, $4, false, true, $5, now())
-       RETURNING id, username, display_name, active, created_at`,
-      [username, displayName, passwordHash, password, actor],
-    );
+    let ins: { rows: Array<{ id: string; username: string; display_name: string; active: boolean; created_at: string }> };
+    try {
+      ins = await query<{ id: string; username: string; display_name: string; active: boolean; created_at: string }>(
+        `INSERT INTO portal_users
+           (username, display_name, role, site_code, password_hash, initial_password, must_change_password, active, created_by, password_issued_at)
+         VALUES ($1, $2, 'exec', NULL, $3, $4, false, true, $5, now())
+         RETURNING id, username, display_name, active, created_at`,
+        [username, displayName, passwordHash, password, actor],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        res.status(409).json({ error: `帳號 ${username} 已被使用，請改用其他帳號名稱` });
+        return;
+      }
+      throw err;
+    }
 
     await writeAuditEvent({
       eventType: 's27_exec_account_created',
@@ -227,8 +255,14 @@ adminS27Router.post(
       metadata: { username, displayName },
     });
 
+    const created = ins.rows[0]!;
     res.status(201).json({
-      account: { ...ins.rows[0]!, initial_password: password, last_login_at: null },
+      account: {
+        ...created,
+        created_at: toHKString(created.created_at),
+        initial_password: password,
+        last_login_at: null,
+      },
     });
   }),
 );
@@ -266,7 +300,12 @@ adminS27Router.patch(
   requireUuidParam('id'),
   asyncHandler(async (req: Request, res: Response) => {
     const id = req.params.id!;
-    const active = Boolean(req.body?.active);
+    const parsedActive = z.object({ active: z.boolean() }).safeParse(req.body);
+    if (!parsedActive.success) {
+      res.status(400).json({ error: 'active 必須為布林值' });
+      return;
+    }
+    const active = parsedActive.data.active;
     const updated = await query<{ id: string; username: string }>(
       `UPDATE portal_users SET active = $2, updated_at = now()
         WHERE id = $1 AND role = 'exec'

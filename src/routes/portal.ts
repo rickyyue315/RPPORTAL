@@ -459,6 +459,10 @@ portalRouter.post(
           res.status(409).json({ error: new ActiveSubmissionConflictError().message });
           return;
         }
+        if ((err as { constraint?: string }).constraint === 'uq_submissions_idempotency_key') {
+          res.status(409).json({ error: '此重試鍵已被使用，請重新提交' });
+          return;
+        }
       }
       throw err;
     }
@@ -512,7 +516,10 @@ portalRouter.post(
       return;
     }
 
-    const parsed = await parseImportWorkbook(file.buffer, new Set([siteCode]), config.maxImportRows);
+    const routeCfg = await getStoreRouteConfig(siteCode);
+    const parsed = await parseImportWorkbook(file.buffer, new Set([siteCode]), config.maxImportRows, {
+      remarkRequired: routeCfg.remark_required,
+    });
     const idempotencyKey = getIdempotencyKey(req);
     if (hasInvalidIdempotencyKey(req)) {
       res.status(400).json({ error: 'Idempotency-Key 格式無效' });
@@ -671,9 +678,16 @@ portalRouter.post(
       }
       // Two different imports submitting the same rows concurrently: the loser
       // hits the active-submission unique index after the winner commits.
-      if (isPgUniqueViolation(err) && (err as { constraint?: string }).constraint === 'uq_submissions_active_workflow_key') {
-        res.status(409).json({ error: new ActiveSubmissionConflictError().message });
-        return;
+      if (isPgUniqueViolation(err)) {
+        const constraint = (err as { constraint?: string }).constraint;
+        if (constraint === 'uq_submissions_active_workflow_key') {
+          res.status(409).json({ error: new ActiveSubmissionConflictError().message });
+          return;
+        }
+        if (constraint === 'uq_import_batches_type_idempotency_key' || constraint === 'uq_submissions_idempotency_key') {
+          res.status(409).json({ error: '此重試鍵已被使用，請重新提交' });
+          return;
+        }
       }
       throw err;
     }

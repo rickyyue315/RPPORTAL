@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { readFile, stat } from 'node:fs/promises';
+import { isValidIsoDate } from './validation.js';
 
 export class S27ParseError extends Error {
   constructor(message: string) {
@@ -310,7 +311,14 @@ function cellNum(v: unknown, decimals?: number): number | null {
     const obj = v as { result?: unknown };
     if (obj.result !== undefined) return cellNum(obj.result, decimals);
   }
-  const raw = typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim());
+  let raw: number;
+  if (typeof v === 'number') {
+    raw = v;
+  } else {
+    const cleaned = String(v).replace(/,/g, '').trim();
+    if (!cleaned) return null;
+    raw = Number(cleaned);
+  }
   if (!Number.isFinite(raw)) return null;
   if (decimals === undefined) return raw;
   const factor = 10 ** decimals;
@@ -359,12 +367,18 @@ const MONTH_MAP: Record<string, string> = {
 
 export function inferDateFromFilename(filename: string): string | null {
   const iso = filename.match(/(20\d{2})[-_](\d{2})[-_](\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  if (iso) {
+    const candidate = `${iso[1]}-${iso[2]}-${iso[3]}`;
+    return isValidIsoDate(candidate) ? candidate : null;
+  }
   const dmy = filename.match(/(\d{1,2})(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(20\d{2})/i);
   if (dmy) {
     const dd = dmy[1]!.padStart(2, '0');
     const mm = MONTH_MAP[dmy[2]!.toLowerCase()];
-    if (mm) return `${dmy[3]}-${mm}-${dd}`;
+    if (mm) {
+      const candidate = `${dmy[3]}-${mm}-${dd}`;
+      return isValidIsoDate(candidate) ? candidate : null;
+    }
   }
   return null;
 }

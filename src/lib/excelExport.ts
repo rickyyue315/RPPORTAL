@@ -22,8 +22,13 @@ import {
   RETURN_EXPORT_COLUMNS,
   returnReasonLabel,
 } from '../lib/fields.js';
-import { toHKDateString } from '../lib/time.js';
+import { toHKDateString, toHKString } from '../lib/time.js';
 import type { SubmissionRow } from '../services/submissions.js';
+
+function sanitizeExcelCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
 
 type ValidationSheet = ExcelJS.Worksheet & {
   dataValidations: {
@@ -122,12 +127,12 @@ export function buildSapExportBuffer(rows: SubmissionRow[]): Promise<Buffer> {
         toHKDateString(row.application_date),
         row.requested_by_email,
         row.site_code,
-        row.brand,
+        sanitizeExcelCell(row.brand),
         row.sku,
         row.rp_type,
         row.safety_stock,
         row.nd_code,
-        row.remark,
+        sanitizeExcelCell(row.remark),
       ]);
     }
 
@@ -220,7 +225,7 @@ export function buildUrgentExportBuffer(rows: UrgentExportRow[]): Promise<Buffer
         row.sku,
         row.qty,
         urgentReasonLabel(row.urgent_reason),
-        row.urgent_reason_other ?? '',
+        sanitizeExcelCell(row.urgent_reason_other ?? ''),
       ]);
     }
 
@@ -280,9 +285,20 @@ export async function buildImportRecordBuffer(rows: ImportRecordRow[]): Promise<
         r.rp_type ?? '',
         r.safety_stock ?? '',
         r.nd_code ?? '',
-        r.remark ?? '',
+        sanitizeExcelCell(r.remark ?? ''),
         r.submitted_at,
       ]);
+    }
+    widths.forEach((w, i) => {
+      sheet.getColumn(i + 1).width = w;
+    });
+  }
+
+  if (workbook.worksheets.length === 0) {
+    const sheet = workbook.addWorksheet('Import Record');
+    sheet.addRow(headers);
+    for (let c = 1; c <= headers.length; c++) {
+      sheet.getCell(1, c).style = headerStyle;
     }
     widths.forEach((w, i) => {
       sheet.getColumn(i + 1).width = w;
@@ -335,9 +351,20 @@ export async function buildUrgentImportRecordBuffer(rows: UrgentImportRecordRow[
         r.sku,
         r.qty,
         urgentReasonLabel(r.urgent_reason),
-        r.urgent_reason_other ?? '',
+        sanitizeExcelCell(r.urgent_reason_other ?? ''),
         r.submitted_at,
       ]);
+    }
+    widths.forEach((w, i) => {
+      sheet.getColumn(i + 1).width = w;
+    });
+  }
+
+  if (workbook.worksheets.length === 0) {
+    const sheet = workbook.addWorksheet('Import Record');
+    sheet.addRow(headers);
+    for (let c = 1; c <= headers.length; c++) {
+      sheet.getCell(1, c).style = headerStyle;
     }
     widths.forEach((w, i) => {
       sheet.getColumn(i + 1).width = w;
@@ -403,6 +430,12 @@ export async function buildSalesImportRecordBuffer(rows: SalesImportRecordRow[])
     for (const row of bySite.get(site)!) {
       sheet.addRow([row.row, row.application_no, row.site_code, row.sku, row.submitted_at]);
     }
+    [10, 32, 14, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+  }
+  if (workbook.worksheets.length === 0) {
+    const sheet = workbook.addWorksheet('Import Record');
+    sheet.addRow(headers);
+    headers.forEach((_, index) => { sheet.getCell(1, index + 1).style = headerStyle; });
     [10, 32, 14, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
@@ -508,11 +541,17 @@ export async function buildReturnImportRecordBuffer(rows: ReturnImportRecordRow[
         row.sku,
         row.qty,
         returnReasonLabel(row.reason) || row.reason || '',
-        row.confirmer_name,
-        row.confirmer_phone,
+        sanitizeExcelCell(row.confirmer_name),
+        sanitizeExcelCell(row.confirmer_phone),
         row.submitted_at,
       ]);
     }
+    [10, 32, 14, 24, 10, 45, 24, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+  }
+  if (workbook.worksheets.length === 0) {
+    const sheet = workbook.addWorksheet('Import Record');
+    sheet.addRow(headers);
+    headers.forEach((_, index) => { sheet.getCell(1, index + 1).style = headerStyle; });
     [10, 32, 14, 24, 10, 45, 24, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
@@ -548,8 +587,8 @@ export function buildReturnExportBuffer(rows: ReturnExportRow[]): Promise<Buffer
         row.sku,
         row.qty,
         returnReasonLabel(row.reason) || row.reason || '',
-        row.confirmer_name ?? '',
-        row.confirmer_phone ?? '',
+        sanitizeExcelCell(row.confirmer_name ?? ''),
+        sanitizeExcelCell(row.confirmer_phone ?? ''),
       ]);
     }
     [32, 18, 14, 24, 10, 45, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
@@ -623,11 +662,11 @@ export async function buildAuditExportBuffer(
         r.actor ?? '',
         r.ip ?? '',
         r.change_source,
-        toHKDateString(r.changed_at),
+        toHKString(r.changed_at),
         r.export_batch_id ?? '',
         field,
-        before,
-        after,
+        typeof before === 'number' ? before : sanitizeExcelCell(before),
+        typeof after === 'number' ? after : sanitizeExcelCell(after),
       ]);
     }
   }
@@ -649,8 +688,8 @@ export async function buildAuditExportBuffer(
       event.actor ?? '',
       event.application_no ?? '',
       event.ip ?? '',
-      toHKDateString(event.created_at),
-      event.metadata === null || event.metadata === undefined ? '' : JSON.stringify(event.metadata),
+      toHKString(event.created_at),
+      event.metadata === null || event.metadata === undefined ? '' : sanitizeExcelCell(JSON.stringify(event.metadata)),
     ]);
   }
 
@@ -676,11 +715,11 @@ export async function buildAuditExportBuffer(
       event.actor_role,
       event.actor,
       event.ip ?? '',
-      event.reject_reason_label ?? '',
-      event.reject_reason_note ?? '',
-      event.remark ?? '',
-      event.reason ?? '',
-      toHKDateString(event.created_at),
+      sanitizeExcelCell(event.reject_reason_label ?? ''),
+      sanitizeExcelCell(event.reject_reason_note ?? ''),
+      sanitizeExcelCell(event.remark ?? ''),
+      sanitizeExcelCell(event.reason ?? ''),
+      toHKString(event.created_at),
     ]);
   }
 
@@ -746,8 +785,8 @@ export async function buildReviewPendingBuffer(data: {
       item.rp_type ?? '',
       item.safety_stock ?? '',
       item.nd_code ?? '',
-      item.remark ?? '',
-      toHKDateString(item.submitted_at),
+      sanitizeExcelCell(item.remark ?? ''),
+      toHKString(item.submitted_at),
       item.review_round,
     ]);
   }
@@ -756,7 +795,7 @@ export async function buildReviewPendingBuffer(data: {
     const orphanSheet = workbook.addWorksheet('未分配（無 Buyer）');
     orphanSheet.addRow(['Site Code', '申請編號', 'SKU', '提交時間 (HK)']);
     for (const item of data.unassigned) {
-      orphanSheet.addRow([item.site_code, item.application_no, item.sku, toHKDateString(item.submitted_at)]);
+      orphanSheet.addRow([item.site_code, item.application_no, item.sku, toHKString(item.submitted_at)]);
     }
   }
 

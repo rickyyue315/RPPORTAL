@@ -3,6 +3,11 @@ import { normalizeText } from './fields.js';
 import { normalizeSiteCode } from '../services/stores.js';
 import { hashFileContent } from './excelImport.js';
 
+function sanitizeExcelCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 /** 90日零銷售上載欄位 (Admin 派發用，前22欄 + 店舖回覆可空) */
 export const ZERO_SALES_COLUMNS = [
   'Site Code',
@@ -248,7 +253,7 @@ export async function buildZeroSalesExportBuffer(items: ZeroSalesExportItem[], r
       it.batch_label ?? '',
       ...ZERO_SALES_COLUMNS.slice(0, 22).map((c) => it.payload?.[c] ?? (c === 'Site Code' ? it.site_code : c === 'SKU' ? it.sku : '')),
       it.reason_label ?? '',
-      it.reason_note ?? '',
+      sanitizeExcelCell(it.reason_note ?? ''),
       it.status === 'replied'
         ? (it.auto_filled_from_week ? `已回覆（自動套用 ${it.auto_filled_from_week}）` : '已回覆')
         : (it.reply_required === false ? '未回覆（本週無須回覆）' : '未回覆'),
@@ -463,7 +468,7 @@ export async function buildZeroSalesRepeatExportBuffer(
     headers.forEach((_, i) => { sheet.getCell(1, i + 1).style = headerStyle; });
     for (const r of input.pairs) {
       const lastReply = r.last_reason_label
-        ? `${r.last_reason_label}${r.last_reason_note ? `（${r.last_reason_note}）` : ''}`
+        ? sanitizeExcelCell(`${r.last_reason_label}${r.last_reason_note ? `（${r.last_reason_note}）` : ''}`)
         : (r.last_status === 'replied' ? '已回覆' : '未回覆');
       sheet.addRow([
         r.site_code, r.shop, r.om ?? '', r.sku, r.brand, r.sku_desc,
@@ -672,7 +677,7 @@ export async function buildZeroSalesStoreExportBuffer(items: ZeroSalesStoreExpor
       p['Supply Source'] ?? '',
       it.batch_date ?? '',
       statusText,
-      replied ? [it.reason_label || '', it.reason_note || ''].filter(Boolean).join('\n') : '',
+      replied ? sanitizeExcelCell([it.reason_label || '', it.reason_note || ''].filter(Boolean).join('\n')) : '',
       repeatHint(it),
       parseQty(p['Shop Stock Qty (CM)']) ?? p['Shop Stock Qty (CM)'] ?? '',
       p['RP Type'] ?? '',

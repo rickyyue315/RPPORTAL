@@ -115,7 +115,7 @@ export async function syncOmPortalAccounts(createdBy: string): Promise<OmAccount
         ORDER BY 1`,
     );
     // 最新上載的存貨報表可能已把店舖轉給新 OM；一併建立這些 OM 帳戶。
-    const effectiveOm = await getEffectiveOmBySite();
+    const effectiveOm = await getEffectiveOmBySite(client);
     const omNames = new Set(omRows.rows.map((row) => row.om).filter(Boolean));
     for (const info of effectiveOm.values()) {
       if (info.om) omNames.add(info.om);

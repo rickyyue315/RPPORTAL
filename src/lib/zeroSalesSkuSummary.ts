@@ -149,11 +149,19 @@ function cellText(cell: ExcelJS.Cell): string {
 }
 
 /** XML 實體還原（供應商匯出會把 `>` `<` `&` 寫成 `&gt;` `&lt;` `&amp;`） */
+const MAX_UNZIPPED_XML_BYTES = 20 * 1024 * 1024;
+
 function decodeXmlEntities(s: string): string {
   if (!s.includes('&')) return s;
   return s
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_m, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const cp = Number(dec);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
@@ -247,7 +255,7 @@ async function readGridViaExcelJs(buffer: Buffer): Promise<ReadOutcome> {
 
 /** ── 讀取器 2：供應商自動匯出（x: 前綴 namespace + inline string） ──────── */
 const CELL_RE = /<(?:[A-Za-z_][\w.-]*:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?c>)/g;
-const TEXT_RE = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/;
+const TEXT_RUN_RE = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g;
 const VALUE_RE = /<(?:[A-Za-z_][\w.-]*:)?v[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?v>/;
 
 function columnIndexFromRef(ref: string): number | null {
@@ -290,6 +298,9 @@ async function readGridFromExportXml(buffer: Buffer): Promise<ReadOutcome> {
     const part = zip.file('xl/sharedStrings.xml');
     if (!part) return (sharedStrings = []);
     const xml = await part.async('string');
+    if (Buffer.byteLength(xml, 'utf8') > MAX_UNZIPPED_XML_BYTES) {
+      throw new Error('XML_TOO_LARGE');
+    }
     sharedStrings = [...xml.matchAll(/<(?:[A-Za-z_][\w.-]*:)?si>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?si>/g)]
       .map((m) => decodeXmlEntities(
         [...m[1]!.matchAll(/<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t>/g)]
@@ -299,7 +310,7 @@ async function readGridFromExportXml(buffer: Buffer): Promise<ReadOutcome> {
   };
 
   const xml = await sheetFile.async('string');
-  if (!xml) return { failure: 'unreadable' };
+  if (!xml || Buffer.byteLength(xml, 'utf8') > MAX_UNZIPPED_XML_BYTES) return { failure: 'unreadable' };
 
   // 逐列切開；`<row/>` 空列照樣略過，行號用 chunk 序號（≠ 原表行號，只作錯誤訊息參考）
   const rowChunks = xml.split(/<\/(?:[A-Za-z_][\w.-]*:)?row>/);
@@ -324,10 +335,17 @@ async function readGridFromExportXml(buffer: Buffer): Promise<ReadOutcome> {
       const type = attrs.match(/\bt="([^"]*)"/)?.[1] ?? '';
       let text = '';
       if (type === 'inlineStr') {
-        text = decodeXmlEntities(TEXT_RE.exec(inner)?.[1] ?? '');
+        text = decodeXmlEntities(
+          [...inner.matchAll(TEXT_RUN_RE)].map((t) => t[1]!).join(''),
+        );
       } else if (type === 's') {
         const idx = Number(VALUE_RE.exec(inner)?.[1] ?? '');
-        const list = await loadShared();
+        let list: string[];
+        try {
+          list = await loadShared();
+        } catch {
+          return { failure: 'unreadable' };
+        }
         text = (Number.isFinite(idx) ? list[idx] : '') ?? '';
       } else {
         text = decodeXmlEntities(VALUE_RE.exec(inner)?.[1] ?? '');
@@ -349,7 +367,10 @@ async function readGridFromExportXml(buffer: Buffer): Promise<ReadOutcome> {
 
   if (!headers) return { failure: 'no_header' };
   // 補齊欄數：逐列長短不一會令欄索引指到 undefined，統一補空字串
-  const width = Math.max(headers.length, ...rawRows.map((r) => r.length), 0);
+  let width = headers.length;
+  for (const r of rawRows) {
+    if (r.length > width) width = r.length;
+  }
   while (headers.length < width) headers.push('');
   const rows = rawRows.map((r) => {
     const out = r.slice();

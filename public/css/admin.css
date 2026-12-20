@@ -1478,7 +1478,7 @@ body.stk-modal-open { overflow: hidden; }
   padding: 16px;
   background: rgba(0, 0, 0, .45);
 }
-.dsku-overlay[hidden] { display: none; }
+.dsku-overlay[hidden] { display: none !important; }
 .dsku-overlay .modal-box {
   width: 100%;
   max-width: 640px;

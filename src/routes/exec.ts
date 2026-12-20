@@ -6,6 +6,7 @@ import { PORTAL_SESSION_COOKIE } from '../middleware/portalAuth.js';
 import { isBuyerExecUsername, requireExecOrAdmin } from '../middleware/execAuth.js';
 import { config } from '../config.js';
 import { writeAuditEvent } from '../lib/audit.js';
+import { isValidIsoDate } from '../lib/validation.js';
 import {
   createPortalSessionGuarded,
   destroyPortalSession,
@@ -140,7 +141,7 @@ execRouter.get(
   '/s27/overview',
   requireExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
-    const dateParam = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+    const dateParam = typeof req.query.date === 'string' && isValidIsoDate(req.query.date)
       ? req.query.date
       : undefined;
     const data = await getS27Overview(dateParam);
@@ -153,8 +154,8 @@ execRouter.get(
   requireExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;
-    const fromDate = typeof q.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.from) ? q.from : undefined;
-    const toDate = typeof q.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.to) ? q.to : undefined;
+    const fromDate = typeof q.from === 'string' && isValidIsoDate(q.from) ? q.from : undefined;
+    const toDate = typeof q.to === 'string' && isValidIsoDate(q.to) ? q.to : undefined;
     const limit = typeof q.limit === 'string' && /^\d+$/.test(q.limit) ? Number(q.limit) : undefined;
     const data = await getS27GmroiAttribution({
       fromDate,
@@ -174,7 +175,7 @@ execRouter.get(
   requireExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;
-    const reportDate = typeof q.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.date)
+    const reportDate = typeof q.date === 'string' && isValidIsoDate(q.date)
       ? q.date
       : undefined;
     const result = await queryS27Skus({
@@ -202,7 +203,7 @@ execRouter.get(
   excelExportLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const q = req.query;
-    const reportDate = typeof q.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.date)
+    const reportDate = typeof q.date === 'string' && isValidIsoDate(q.date)
       ? q.date
       : undefined;
     const { reportDate: actualDate, rows } = await exportS27SkusForCsv({
@@ -267,7 +268,7 @@ execRouter.get(
   requireExecOrAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     const reportDate = String(req.params.reportDate || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate)) {
+    if (!isValidIsoDate(reportDate)) {
       res.status(400).json({ error: '報表日期格式應為 YYYY-MM-DD' });
       return;
     }

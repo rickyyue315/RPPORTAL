@@ -138,6 +138,8 @@
             $('q_no').value = link.dataset.no;
             $('q_site').value = site;
             if (toggleRecoverBtn && recoverBox) recoverBox.style.display = 'none';
+            const lookupTab = $('tab_lookup_no');
+            if (lookupTab) lookupTab.click();
             $('search_form').requestSubmit();
           });
         });

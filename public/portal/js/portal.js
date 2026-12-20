@@ -121,8 +121,12 @@
     return portalApi('/api/portal/auth/me', { noRedirect: true });
   }
 
+  let pendingEnsureSitePromise = null;
+
   function showSiteGate(preset) {
     return new Promise((resolve) => {
+      const prev = document.getElementById('site_gate');
+      if (prev) prev.remove();
       const overlay = document.createElement('div');
       overlay.id = 'site_gate';
       overlay.style.cssText = 'position:fixed;inset:0;background:rgba(255,255,255,.96);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -223,7 +227,7 @@
    * Site Code + shared password box on the page itself.
    * Resolves with the Site Code.
    */
-  async function ensureStoreSite() {
+  async function ensureStoreSiteInternal() {
     try {
       const me = await portalApi('/api/portal/auth/me', { noRedirect: true });
       if (me.user.role === 'store' && me.user.site_code) {
@@ -265,6 +269,15 @@
       localStorage.removeItem(SITE_KEY);
     } catch {}
     return showSiteGate(presetUsername() || '');
+  }
+
+  function ensureStoreSite() {
+    if (!pendingEnsureSitePromise) {
+      pendingEnsureSitePromise = ensureStoreSiteInternal().finally(() => {
+        pendingEnsureSitePromise = null;
+      });
+    }
+    return pendingEnsureSitePromise;
   }
 
   function goLogin() {

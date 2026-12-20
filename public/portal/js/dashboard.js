@@ -203,7 +203,7 @@
     const ratio = firstNum([kpi.ratio, kpi.latest_ratio, last && last.ratio]);
     const prevRatio = prev ? num(prev.ratio) : null;
     const wow = firstNum([kpi.wow_delta_pt, kpi.wow, last && last.wow_delta_pt])
-      ?? (ratio !== null && prevRatio !== null ? ratio - prevRatio : null);
+      ?? (ratio !== null && prevRatio !== null ? (ratio - prevRatio) * 100 : null);
     // 不良存貨 SKU ÷ 店內貨品 SKU（小數）；分母 No. of SKU Carry = RF + ND with Stock
     const ovsRatio = firstNum([kpi.ovs_carry_ratio, last && last.ovs_carry_ratio]);
     const companyOvs = firstNum([kpi.company_ovs_carry_ratio]);
@@ -683,7 +683,7 @@
     const ratio = firstNum([kpi.ratio, kpi.latest_ratio, lastRow && lastRow.ratio]);
     const compRatio = firstNum([kpi.company_ratio, data && data.company_avg_ratio]);
     const td = firstNum([lastRow && lastRow.shop_turnday, kpi.shop_turnday]);
-    const compTd = firstNum([kpi.company_turnday]);
+    const compTd = firstNum([kpi.company_shop_turnday, kpi.company_turnday]);
 
     const tabBadge = $('tab_badge_stock');
     if (tabBadge && ratio !== null) {

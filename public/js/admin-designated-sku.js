@@ -99,7 +99,8 @@
 
   function itemReply(item, matter) {
     if (item.status !== 'replied') return '<span class="text-danger small">未回覆</span>';
-    if (matter && matter.reply_mode === 'safety') {
+    const mode = (matter && matter.reply_mode) || 'stock_year';
+    if (mode === 'safety') {
       const v = item.reply_values || {};
       if (v.f1 === '不同意') {
         return `<span class="dsku-line-chip">不同意</span>`
@@ -108,8 +109,19 @@
       }
       return '<span class="dsku-line-chip">同意</span>';
     }
-    if (item.no_transfer) return '<span class="text-secondary small">無可調撥</span>';
-    return `${fmtLines(item.lines)}<span class="text-secondary small">合計 ${item.reply_total ?? 0} 件</span>`;
+    if (mode === 'custom') {
+      return customReplySummary(item, matter);
+    }
+    const stockSummary = item.no_transfer
+      ? '<span class="text-secondary small">無可調撥</span>'
+      : `${fmtLines(item.lines)}<span class="text-secondary small">合計 ${item.reply_total ?? 0} 件</span>`;
+    if (mode === 'mixed') {
+      const fields = (matter && matter.reply_fields) || [];
+      const values = item.reply_values || {};
+      const hasCustom = fields.some((f) => values[f.key] !== undefined && values[f.key] !== null && String(values[f.key]) !== '');
+      return hasCustom ? `${customReplySummary(item, matter)} ${stockSummary}` : stockSummary;
+    }
+    return stockSummary;
   }
 
   /** 自定欄位回覆摘要（全店回覆一次時用） */
@@ -1210,6 +1222,7 @@
     const el = $(id);
     if (!el) return;
     el.hidden = true;
+    el.style.display = 'none';
     const errorBox = { dsku_item_overlay: 'dsku_item_error', dsku_batch_overlay: 'dsku_batch_modal_error', dsku_fields_overlay: 'dsku_fields_error' }[id];
     if (errorBox) setBox(errorBox, '');
     unlockBodyScroll();
@@ -1367,7 +1380,12 @@
     if (!currentBatch) return;
     const mode = $('dsku_fields_mode').value;
     const fields = fieldDraft
-      .map((f) => ({ key: f.key, label: String(f.label || '').trim(), type: f.type || 'text', required: !!f.required }))
+      .map((f) => {
+        const out = { key: f.key, label: String(f.label || '').trim(), type: f.type || 'text', required: !!f.required };
+        if (Array.isArray(f.options) && f.options.length) out.options = f.options;
+        if (typeof f.hint === 'string' && f.hint.trim()) out.hint = f.hint.trim();
+        return out;
+      })
       .filter((f) => f.label);
     if (mode !== 'stock_year' && !fields.length) {
       setBox('dsku_fields_error', '回覆內容包含自定欄位時，請至少設定一個欄位');

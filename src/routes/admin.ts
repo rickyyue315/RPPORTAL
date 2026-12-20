@@ -787,6 +787,10 @@ adminRouter.put(
           res.status(409).json({ error: err.message, field: 'sku' });
           return;
         }
+        if (err instanceof Error && (err as Error & { field?: string }).field) {
+          res.status(400).json({ error: err.message, field: (err as Error & { field?: string }).field });
+          return;
+        }
         throw err;
       }
       return;
@@ -2536,7 +2540,7 @@ adminRouter.get(
 );
 
 function parseSkuMasterCsv(content: string): { ok: boolean; rows?: Array<{ sku: string; buyerUsername: string }>; errors?: string[] } {
-  const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length < 2) return { ok: false, errors: ['CSV 沒有資料列'] };
   const header = lines[0]!.split(',').map((h) => h.trim().replace(/^"|"$/g, '').toUpperCase());
   const skuIdx = header.indexOf('SKU');

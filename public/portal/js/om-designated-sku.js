@@ -29,8 +29,8 @@
     if (v === null || v === undefined || v === '') return { text: '—', cls: '' };
     const n = Number(v);
     if (!Number.isFinite(n)) return { text: '—', cls: '' };
-    if (n > 0) return { text: `+${Math.round(n)}`, cls: 'ds-sf-delta--up' };
-    if (n < 0) return { text: String(Math.round(n)), cls: 'ds-sf-delta--down' };
+    if (n > 0) return { text: `+${Math.round(n)}`, cls: 'ds-sf-up' };
+    if (n < 0) return { text: String(Math.round(n)), cls: 'ds-sf-down' };
     return { text: '0', cls: '' };
   }
 

@@ -48,7 +48,7 @@
 
   /** 連結只接受 http(s) 或站內路徑；後端有同樣驗證，這裡再擋一次。 */
   function safeHref(url) {
-    return typeof url === 'string' && /^(https?:\/\/|\/)/i.test(url.trim()) ? url.trim() : null;
+    return typeof url === 'string' && /^(https?:\/\/|\/(?!\/))/i.test(url.trim()) ? url.trim() : null;
   }
 
   function buildNotice(notice) {

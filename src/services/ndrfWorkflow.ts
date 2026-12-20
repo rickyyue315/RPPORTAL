@@ -235,7 +235,7 @@ export async function resolveWorkflowRoute(
 }
 
 function activeKey(siteCode: string, sku: string, rpType: string): string {
-  return `ndrf:active:${normalizeSiteCode(siteCode)}|${normalizeText(sku)}|${rpType}`;
+  return `ndrf:active:${normalizeSiteCode(siteCode)}|${normalizeText(sku)}|${normalizeText(rpType)}`;
 }
 
 /** Serializes the active/cooldown check across concurrent submissions. */
@@ -891,11 +891,13 @@ export async function adminEditWorkflowSubmission(input: AdminEditInput): Promis
       throw new FieldValidationError(fieldErrors[0]!.message, fieldErrors[0]!.field);
     }
     const route = await resolveWorkflowRoute(client, input.fields, siteCode);
-    await lockWorkflowSubmissionKey(client, siteCode, input.fields.sku, input.fields.rp_type || '');
+    const nextSku = normalizeText(input.fields.sku);
+    const nextRpType = normalizeText(input.fields.rp_type);
+    await lockWorkflowSubmissionKey(client, siteCode, nextSku, nextRpType);
     await assertNoActiveOrCooldown(client, {
       siteCode,
-      sku: input.fields.sku,
-      rpType: normalizeText(input.fields.rp_type),
+      sku: nextSku,
+      rpType: nextRpType,
       excludeId: row.id,
     });
 
@@ -913,32 +915,55 @@ export async function adminEditWorkflowSubmission(input: AdminEditInput): Promis
     // previous round's accept/reject/auto_accept event and leave the row
     // permanently pending, and the SLA clock must not carry over either.
     const reopensReview = route.status === 'pending' && row.workflow_status !== 'pending';
+    let reviewerChanged = false;
+    if (!reopensReview && route.status === 'pending' && row.workflow_status === 'pending') {
+      if (route.route !== row.ndrf_route) {
+        reviewerChanged = true;
+      } else if (route.route === 'buyer' && nextSku !== row.sku) {
+        const buyerRows = await client.query<{ sku: string; buyer_user_id: string }>(
+          'SELECT sku, buyer_user_id FROM sku_master WHERE sku = ANY($1::text[])',
+          [[row.sku, nextSku]],
+        );
+        const bySku = new Map(buyerRows.rows.map((r) => [r.sku, r.buyer_user_id]));
+        reviewerChanged = bySku.get(row.sku) !== bySku.get(nextSku);
+      }
+    }
+    const resetReviewClock = reopensReview || reviewerChanged;
     const nextRound = reopensReview ? row.review_round + 1 : row.review_round;
 
-    const updated = await client.query<WorkflowRow>(
-      `UPDATE submissions SET
-         brand = $1, sku = $2, rp_type = $3, safety_stock = $4, nd_code = $5, remark = $6,
-         ndrf_route = $7, workflow_status = $8,
-         review_round = $9,
-         round_started_at = CASE WHEN $10 THEN now() ELSE round_started_at END,
-         current_review_remark = CASE WHEN $10 THEN NULL ELSE current_review_remark END,
-         updated_at = now()
-       WHERE id = $11
-       RETURNING *`,
-      [
-        normalizeText(input.fields.brand) || null,
-        normalizeText(input.fields.sku),
-        normalizeText(input.fields.rp_type) || null,
-        normalizeText(input.fields.safety_stock) || null,
-        normalizeText(input.fields.nd_code) || null,
-        normalizeText(input.fields.remark) || null,
-        route.route,
-        route.status,
-        nextRound,
-        reopensReview,
-        row.id,
-      ],
-    );
+    let updated: { rows: WorkflowRow[] };
+    try {
+      updated = await client.query<WorkflowRow>(
+        `UPDATE submissions SET
+           brand = $1, sku = $2, rp_type = $3, safety_stock = $4, nd_code = $5, remark = $6,
+           ndrf_route = $7, workflow_status = $8,
+           review_round = $9,
+           round_started_at = CASE WHEN $10 THEN now() ELSE round_started_at END,
+           current_review_remark = CASE WHEN $10 THEN NULL ELSE current_review_remark END,
+           updated_at = now()
+         WHERE id = $11
+         RETURNING *`,
+        [
+          normalizeText(input.fields.brand) || null,
+          nextSku,
+          nextRpType || null,
+          normalizeText(input.fields.safety_stock) || null,
+          normalizeText(input.fields.nd_code) || null,
+          normalizeText(input.fields.remark) || null,
+          route.route,
+          route.status,
+          nextRound,
+          resetReviewClock,
+          row.id,
+        ],
+      );
+    } catch (err) {
+      if ((err as { code?: string; constraint?: string }).code === '23505'
+        && (err as { constraint?: string }).constraint === 'uq_submissions_active_workflow_key') {
+        throw new ActiveSubmissionConflictError();
+      }
+      throw err;
+    }
     const newRow = updated.rows[0]!;
     if (reopensReview) {
       await client.query(

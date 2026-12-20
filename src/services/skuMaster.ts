@@ -2,6 +2,7 @@ import { query, withTransaction } from '../db/pool.js';
 import { isValidSku } from '../lib/validation.js';
 import { normalizeText } from '../lib/fields.js';
 import { WorkflowConfigurationError } from './ndrfWorkflow.js';
+import { normalizePortalUsername } from './portalAuth.js';
 
 export interface SkuMasterRow {
   sku: string;
@@ -60,7 +61,7 @@ export async function replaceSkuMaster(
 
   for (const row of input.rows) {
     const sku = normalizeText(row.sku);
-    const buyer = normalizeText(row.buyerUsername);
+    const buyer = normalizePortalUsername(row.buyerUsername);
     if (!isValidSku(sku)) {
       errors.push(`SKU「${sku}」格式無效`);
       continue;
@@ -84,13 +85,13 @@ export async function replaceSkuMaster(
     const buyers = await client.query<{ id: string; username: string; active: boolean }>(
       `SELECT id, username, active FROM portal_users
         WHERE role = 'buyer' AND username = ANY($1::text[])`,
-      [cleaned.map((row) => normalizeText(row.buyerUsername))],
+      [cleaned.map((row) => normalizePortalUsername(row.buyerUsername))],
     );
     const buyersByUsername = new Map(buyers.rows.map((row) => [row.username, row]));
 
     const newMap = new Map<string, string>();
     for (const row of cleaned) {
-      const buyer = buyersByUsername.get(normalizeText(row.buyerUsername));
+      const buyer = buyersByUsername.get(normalizePortalUsername(row.buyerUsername));
       if (!buyer) {
         errors.push(`SKU「${row.sku}」的 Buyer「${row.buyerUsername}」不存在`);
         continue;

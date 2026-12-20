@@ -2,6 +2,11 @@ import ExcelJS from 'exceljs';
 import { toHKString } from './time.js';
 import type { S27SkuRow } from '../services/s27Dashboard.js';
 
+function sanitizeExcelCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 /** 匯出追溯資料：誰、何時、從哪個 IP 匯出。用於頁首水印及檔案屬性。 */
 export interface S27ExportTrace {
   actor: string;
@@ -191,12 +196,12 @@ export async function buildS27SkuExcelBuffer(
     const excelRow = ws.addRow([
       reportDate ?? '',
       r.sku,
-      r.brand,
-      r.desc_text,
-      r.buyer,
+      sanitizeExcelCell(r.brand),
+      sanitizeExcelCell(r.desc_text),
+      sanitizeExcelCell(r.buyer),
       r.is_pl ? '是' : '否',
-      r.mch1,
-      r.mch2,
+      sanitizeExcelCell(r.mch1),
+      sanitizeExcelCell(r.mch2),
       r.tier,
       r.prob_level,
       r.quadrant,
@@ -210,9 +215,9 @@ export async function buildS27SkuExcelBuffer(
       r.turndays,
       r.po_qty,
       r.blocked_qty,
-      r.main_prob,
-      r.alert_tag,
-      String(r.extra_json.advice ?? ''),
+      sanitizeExcelCell(r.main_prob),
+      sanitizeExcelCell(r.alert_tag),
+      sanitizeExcelCell(String(r.extra_json.advice ?? '')),
     ]);
 
     const isEven = idx % 2 === 1;

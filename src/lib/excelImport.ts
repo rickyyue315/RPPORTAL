@@ -77,6 +77,21 @@ function cellValue(cell: ExcelJS.Cell): string {
   return excelValueToText(cell.value);
 }
 
+function effectiveHeaderCount(headerRow: ExcelJS.Row): number {
+  let count = headerRow.cellCount;
+  while (count > 0 && !cellValue(headerRow.getCell(count))) {
+    count -= 1;
+  }
+  return count;
+}
+
+function rowHasAnyValue(row: ExcelJS.Row, colCount: number): boolean {
+  for (let c = 1; c <= colCount; c++) {
+    if (cellValue(row.getCell(c)) !== '') return true;
+  }
+  return false;
+}
+
 function headerErrorReason(expected: readonly string[], headers: string[], headerRow: ExcelJS.Row): string {
   const mismatched = expected.filter((h, i) => headers[i] !== h);
   const extras: string[] = [];
@@ -99,9 +114,9 @@ export async function parseImportWorkbook(
   buffer: Buffer,
   storeCodes: Set<string>,
   maxRows: number,
-  options: { validateSku?: boolean } = {},
+  options: { validateSku?: boolean; remarkRequired?: boolean } = {},
 ): Promise<ParsedImport> {
-  const { validateSku = true } = options;
+  const { validateSku = true, remarkRequired } = options;
   const contentHash = hashFileContent(buffer);
   const workbook = new ExcelJS.Workbook();
   try {
@@ -138,7 +153,7 @@ export async function parseImportWorkbook(
     headers.push(cellValue(headerRow.getCell(c)));
   }
 
-  if (headerRow.cellCount !== EXPECTED_HEADERS.length || headers.some((h, i) => h !== EXPECTED_HEADERS[i])) {
+  if (effectiveHeaderCount(headerRow) !== EXPECTED_HEADERS.length || headers.some((h, i) => h !== EXPECTED_HEADERS[i])) {
     return {
       ok: false,
       sheetName: RP_TEAM_SHEET,
@@ -162,15 +177,7 @@ export async function parseImportWorkbook(
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
     // Ignore fully blank rows.
-    let hasAny = false;
-    for (let c = 1; c <= EXPECTED_HEADERS.length; c++) {
-      const v = row.getCell(c).value;
-      if (v !== null && v !== undefined && String(v).trim() !== '') {
-        hasAny = true;
-        break;
-      }
-    }
-    if (!hasAny) return;
+    if (!rowHasAnyValue(row, EXPECTED_HEADERS.length)) return;
 
     totalRows++;
 
@@ -210,7 +217,7 @@ export async function parseImportWorkbook(
       errors.push({ row: rowNumber, field: 'SKU', reason: SKU_ERROR });
     }
 
-    for (const err of validateBusinessFields(fields, siteCode)) {
+    for (const err of validateBusinessFields(fields, siteCode, remarkRequired === undefined ? undefined : { remarkRequired })) {
       rowError(
         BUSINESS_FIELD_LABELS[err.field as keyof typeof BUSINESS_FIELD_LABELS] ?? err.field,
         err.message,
@@ -261,7 +268,7 @@ function parseQtyCell(raw: ExcelJS.CellValue): number {
   if (typeof raw === 'number') {
     return Number.isInteger(raw) ? raw : NaN;
   }
-  const s = normalizeText(raw as never);
+  const s = excelValueToText(raw);
   if (s === '') return NaN;
   if (!/^\d+$/.test(s)) return NaN;
   const n = Number(s);
@@ -316,7 +323,7 @@ export async function parseUrgentImportWorkbook(
     headers.push(cellValue(headerRow.getCell(c)));
   }
 
-  if (headerRow.cellCount !== EXPECTED_URGENT_HEADERS.length || headers.some((h, i) => h !== EXPECTED_URGENT_HEADERS[i])) {
+  if (effectiveHeaderCount(headerRow) !== EXPECTED_URGENT_HEADERS.length || headers.some((h, i) => h !== EXPECTED_URGENT_HEADERS[i])) {
     return {
       ok: false,
       sheetName: URGENT_SHEET,
@@ -339,15 +346,7 @@ export async function parseUrgentImportWorkbook(
 
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
-    let hasAny = false;
-    for (let c = 1; c <= EXPECTED_URGENT_HEADERS.length; c++) {
-      const v = row.getCell(c).value;
-      if (v !== null && v !== undefined && String(v).trim() !== '') {
-        hasAny = true;
-        break;
-      }
-    }
-    if (!hasAny) return;
+    if (!rowHasAnyValue(row, EXPECTED_URGENT_HEADERS.length)) return;
 
     totalRows++;
 
@@ -436,7 +435,7 @@ export function findDuplicateImportErrors(
 
 function parseReturnQtyCell(raw: ExcelJS.CellValue): number {
   if (typeof raw === 'number') return Number.isInteger(raw) ? raw : NaN;
-  const value = normalizeText(raw as never);
+  const value = excelValueToText(raw);
   if (!/^\d+$/.test(value)) return NaN;
   const qty = Number(value);
   return Number.isSafeInteger(qty) ? qty : NaN;
@@ -470,7 +469,7 @@ export async function parseReturnImportWorkbook(
   }
 
   const headers = RETURN_COLUMNS.map((_, index) => cellValue(sheet.getRow(1).getCell(index + 1)));
-  if (sheet.getRow(1).cellCount !== RETURN_COLUMNS.length || headers.some((header, index) => header !== RETURN_COLUMNS[index])) {
+  if (effectiveHeaderCount(sheet.getRow(1)) !== RETURN_COLUMNS.length || headers.some((header, index) => header !== RETURN_COLUMNS[index])) {
     return {
       ok: false,
       sheetName: RETURN_SHEET,
@@ -490,11 +489,7 @@ export async function parseReturnImportWorkbook(
   let totalRows = 0;
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
-    const hasAny = RETURN_COLUMNS.some((_, index) => {
-      const value = row.getCell(index + 1).value;
-      return value !== null && value !== undefined && String(value).trim() !== '';
-    });
-    if (!hasAny) return;
+    if (!rowHasAnyValue(row, RETURN_COLUMNS.length)) return;
     totalRows++;
 
     const siteCode = normalizeSiteCode(cellValue(row.getCell(1)));
@@ -608,7 +603,7 @@ export async function parseSalesImportWorkbook(
 
   const headerRow = sheet.getRow(1);
   const headers = SALES_COLUMNS.map((_, index) => cellValue(headerRow.getCell(index + 1)));
-  if (headerRow.cellCount !== SALES_COLUMNS.length || headers.some((header, index) => header !== SALES_COLUMNS[index])) {
+  if (effectiveHeaderCount(headerRow) !== SALES_COLUMNS.length || headers.some((header, index) => header !== SALES_COLUMNS[index])) {
     return {
       ok: false,
       sheetName: SALES_SHEET,
@@ -628,11 +623,7 @@ export async function parseSalesImportWorkbook(
   let totalRows = 0;
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
-    const hasAny = SALES_COLUMNS.some((_, index) => {
-      const value = row.getCell(index + 1).value;
-      return value !== null && value !== undefined && String(value).trim() !== '';
-    });
-    if (!hasAny) return;
+    if (!rowHasAnyValue(row, SALES_COLUMNS.length)) return;
 
     totalRows++;
     const siteCode = normalizeSiteCode(cellValue(row.getCell(1)));

@@ -1,6 +1,11 @@
 import ExcelJS from 'exceljs';
 import type { Zero90Kpi, Zero90Point } from './zeroSales90d.js';
 
+function sanitizeExcelCell(v: unknown): string {
+  const s = String(v ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 /**
  * 「90日0銷售（統計）」匯出（PPT 用）。
  *
@@ -104,7 +109,7 @@ export async function buildZero90Buffer(input: Zero90ExportInput): Promise<Buffe
       row.qty_delta,
       row.qty_delta_pct,
       row.sku_per_shop,
-      row.note || null,
+      row.note ? sanitizeExcelCell(row.note) : null,
     ]);
   }
 

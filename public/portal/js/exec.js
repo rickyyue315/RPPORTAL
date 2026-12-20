@@ -3166,12 +3166,23 @@
       const data = await apiFetch(`/api/portal/exec/zero-sales/replies${qs ? `?${qs}` : ''}`);
       state.zsReplyData = data;
       state.zsReplyLoaded = true;
-      populateZrhDropdowns(
+      const clearedStale = populateZrhDropdowns(
         data.buyer_options || [],
         data.reason_options || [],
         data.sku_status_options || [],
         data.price_band_options || [],
       );
+      if (clearedStale) {
+        const retryQs = buildZrhQueryString(true);
+        const retryData = await apiFetch(`/api/portal/exec/zero-sales/replies${retryQs ? `?${retryQs}` : ''}`);
+        state.zsReplyData = retryData;
+        populateZrhDropdowns(
+          retryData.buyer_options || [],
+          retryData.reason_options || [],
+          retryData.sku_status_options || [],
+          retryData.price_band_options || [],
+        );
+      }
       renderExecZsReplies();
     } catch (err) {
       if (errEl) {
@@ -3232,7 +3243,7 @@
         clearedStale = true;
       }
     }
-    if (clearedStale) void loadExecZsReplies();
+    return clearedStale;
   }
 
   function renderExecZsReplies() {

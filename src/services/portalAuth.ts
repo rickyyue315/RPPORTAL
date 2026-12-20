@@ -212,8 +212,8 @@ export async function createPortalSessionGuarded(
         AND u.active = true
         AND u.password_hash = $4
         AND (
-             ($5::text = 'per_user' AND u.initial_password IS NOT NULL)
-          OR ($5::text = 'shared'   AND u.initial_password IS NULL)
+             ($5::text = 'per_user' AND u.initial_password IS NOT NULL AND u.password_hash LIKE 'scrypt$%')
+          OR ($5::text = 'shared'   AND (u.role NOT IN ('store', 'om', 'exec') OR u.initial_password IS NULL OR u.password_hash NOT LIKE 'scrypt$%'))
         )
      RETURNING user_id`,
     [tokenHash, expiresAt.toISOString(), userId, expectedPasswordHash, mode],

@@ -205,6 +205,15 @@ function colLetter(index: number): string {
   return out;
 }
 
+function colNumber(letters: string): number {
+  let n = 0;
+  const upper = letters.toUpperCase();
+  for (let i = 0; i < upper.length; i += 1) {
+    n = n * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return n;
+}
+
 /** 去掉所有 `prefix:` 元素前綴，`xmlns:x=` 改寫成 `xmlns=` */
 function stripElementPrefix(xml: string): string {
   return xml
@@ -234,11 +243,13 @@ function addCellRefs(xml: string): string {
         rowNo += 1;
         return `<row r="${rowNo}"${attrs}${selfClose}>`;
       }
-      colNo += 1;
       const existingCell = /\br="([A-Za-z]{1,3})\d*"/.exec(attrs);
       if (existingCell) {
-        return `<c r="${existingCell[1]}${rowNo}"${attrs}${selfClose}>`;
+        colNo = colNumber(existingCell[1]!);
+        const fixedAttrs = attrs.replace(/\br="[A-Za-z]{1,3}\d*"/, `r="${existingCell[1]}${rowNo}"`);
+        return `<c${fixedAttrs}${selfClose}>`;
       }
+      colNo += 1;
       return `<c r="${colLetter(colNo)}${rowNo}"${attrs}${selfClose}>`;
     },
   );

@@ -393,8 +393,11 @@
       const total = z ? Number(z.total) : 0;
       const pending = z ? Number(z.pending) : 0;
       const rate = total > 0 ? ((total - pending) / total) * 100 : null;
+      const zLabel = z
+        ? (z.reply_required === false ? '（本週無須回覆）' : (z.closed_at ? '（已封存）' : (z.is_open ? '' : '（已封存）')))
+        : '';
       const zText = z
-        ? `${pending} / ${total} 未回覆<div class="hint">${esc(z.week_label)}${z.is_open ? '' : '（已封存）'}</div>`
+        ? `${pending} / ${total} 未回覆<div class="hint">${esc(z.week_label)}${zLabel}</div>`
         : '<span class="om-muted">—</span>';
       const dText = d && Number(d.total_matters) > 0
         ? `${Number(d.pending_matters)} / ${Number(d.total_matters)} 事項<div class="hint">${Number(d.pending_items)} 個 SKU 未回覆</div>`
@@ -553,19 +556,24 @@
     for (const item of items) {
       const payload = item.payload || {};
       const brand = String(payload.Brand || '').split(' - ')[0] || payload.Brand || '';
-      const archived = item.is_open === false;
+      const noReply = item.reply_required === false;
+      const archived = !noReply && (item.is_archived === true || item.is_open === false);
       const repliedItem = item.status === 'replied';
-      const badge = archived
-        ? `<span class="badge-archived">${repliedItem ? '已回覆 · 已封存' : '未回覆 · 已封存'}</span>`
-        : repliedItem
-          ? '<span class="badge-replied">已回覆</span>'
-          : '<span class="badge-pending">未回覆</span>';
+      const badge = noReply
+        ? `<span class="badge-archived">${repliedItem ? '已回覆 · 無須回覆' : '本週無須回覆'}</span>`
+        : archived
+          ? `<span class="badge-archived">${repliedItem ? '已回覆 · 已封存' : '未回覆 · 已封存'}</span>`
+          : repliedItem
+            ? '<span class="badge-replied">已回覆</span>'
+            : '<span class="badge-pending">未回覆</span>';
       const reply = repliedItem
         ? `${esc(item.reason_label || '')}${item.reason_note ? `<div class="hint">${esc(item.reason_note)}</div>` : ''}`
         : '—';
-      const action = archived
-        ? '<span class="zs-closed">已封存</span>'
-        : `<button class="btn ghost${repliedItem ? '' : ' zs-reply-needed'}" data-om-zs-reply="${esc(item.id)}" type="button">${repliedItem ? '修改代覆' : 'OM 代覆'}</button>`;
+      const action = noReply
+        ? '<span class="zs-closed">無須回覆</span>'
+        : archived
+          ? '<span class="zs-closed">已封存</span>'
+          : `<button class="btn ghost${repliedItem ? '' : ' zs-reply-needed'}" data-om-zs-reply="${esc(item.id)}" type="button">${repliedItem ? '修改代覆' : 'OM 代覆'}</button>`;
       html += `<tr><td><span class="om-site">${esc(item.site_code)}</span></td>
         <td>${esc(item.week_label || '')}</td>
         <td>${esc(item.sku)}</td>

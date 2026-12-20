@@ -395,16 +395,18 @@
     }
 
     const clone = svgEl.cloneNode(true);
-    // 匯出時不應帶住動畫、hover 聚焦或脈衝光環：只輸出靜態終態
-    clone.classList.remove('ct-anim', 'has-focus');
-    clone.querySelectorAll('.ct-last-halo, .ct-series.is-hidden').forEach((node) => node.remove());
-    clone.querySelectorAll('.ct-series, .ct-series-reveal, .ct-val-label').forEach((node) => {
-      node.classList.remove('is-focused');
-      node.removeAttribute('style');
-    });
-    clone.querySelectorAll('.ct-guide, .ct-focus-group, line[stroke="#94a3b8"][stroke-dasharray="3 3"], g[opacity]').forEach((node) => {
-      node.setAttribute('opacity', '0');
-    });
+    if (svgEl.classList.contains('ct-svg')) {
+      // 匯出時不應帶住動畫、hover 聚焦或脈衝光環：只輸出靜態終態
+      clone.classList.remove('ct-anim', 'has-focus');
+      clone.querySelectorAll('.ct-last-halo, .ct-series.is-hidden').forEach((node) => node.remove());
+      clone.querySelectorAll('.ct-series, .ct-series-reveal, .ct-val-label').forEach((node) => {
+        node.classList.remove('is-focused');
+        node.removeAttribute('style');
+      });
+      clone.querySelectorAll('.ct-guide, .ct-focus-group, line[stroke="#94a3b8"][stroke-dasharray="3 3"], g[opacity]').forEach((node) => {
+        node.setAttribute('opacity', '0');
+      });
+    }
     clone.setAttribute('x', String(pad));
     clone.setAttribute('y', String(fmt(chartTop)));
     clone.setAttribute('width', String(W));
@@ -425,7 +427,7 @@
   /* ==================== 柱狀圖：DOM 幾何 → 原生 SVG ==================== */
 
   function isSkippedElement(el) {
-    const tag = el.tagName;
+    const tag = String(el.tagName || '').toUpperCase();
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'META' || tag === 'NOSCRIPT' || tag === 'TEMPLATE' || tag === 'SVG') return true;
     if (el.closest('.cx-wrap') || el.closest('.ct-tip')) return true;
     return false;
@@ -927,7 +929,7 @@
     const target = $(targetRef);
     if (!target) throw new Error('找不到圖表，請先載入資料。');
     const meta = buildMeta(opts);
-    const lineSvg = target.querySelector('svg.ct-svg');
+    const lineSvg = target.querySelector('svg.ct-svg, svg.stk-diag-svg, svg.dash-diag-svg');
     const hasHtmlChart = !!target.querySelector('.stk-share, .om-share, .stk-bars, .om-share-rows');
     let built = null;
     if (lineSvg && !hasHtmlChart) built = buildLineSvg(lineSvg, target, meta);

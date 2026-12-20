@@ -86,7 +86,9 @@
     if (errors.length || !returnWindowOpen) return;
     previewData = data;
     submitKey = createIdempotencyKey();
-    const site = storeCache ? `${data.site_code}（${storeCache.shop}）` : data.site_code;
+    const site = storeCache && storeCache.site_code === data.site_code
+      ? `${data.site_code}（${storeCache.shop}）`
+      : data.site_code;
     $('preview_body').innerHTML = `<dt>Site Code</dt><dd>${escapeHtml(site)}</dd><dt>SKU</dt><dd>${escapeHtml(data.sku)}</dd><dt>QTY</dt><dd>${data.qty}</dd><dt>REASON</dt><dd>${escapeHtml($('reason').selectedOptions[0].textContent)}</dd><dt>確認人姓名</dt><dd>${escapeHtml(data.confirmer_name)}</dd><dt>確認人電話</dt><dd>${escapeHtml(data.confirmer_phone)}</dd>`;
     $('preview_box').style.display = '';
   });
@@ -112,19 +114,26 @@
     } catch (error) {
       showAlert($('confirm_error'), 'error', escapeHtml(error.message));
     } finally {
-      button.disabled = false;
+      button.disabled = !returnWindowOpen;
     }
   });
 
   $('btn_again').addEventListener('click', () => {
+    const siteEl = $('site_code');
+    const lockedSite = siteEl && siteEl.readOnly ? siteEl.value : null;
     $('apply_form').reset();
-    $('store_info').textContent = '—';
+    if (lockedSite !== null && siteEl) {
+      siteEl.value = lockedSite;
+      try { siteEl.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+    } else {
+      $('store_info').textContent = '—';
+      storeCache = null;
+    }
     $('result_card').style.display = 'none';
     $('apply_form').style.display = '';
     $('preview_box').style.display = 'none';
     previewData = null;
     submitKey = null;
-    storeCache = null;
     clearLastSubmission();
   });
   $('btn_copy_no').addEventListener('click', () => {
@@ -206,7 +215,13 @@
         try {
           await downloadImportRecord('/api/public/return/import/record', data.batchId, importBatchKey, 'Return_Goods_Import_Record.xlsx');
         } catch (error) {
-          showAlert($('import_result'), 'error', escapeHtml(error.message));
+          let errBox = $('dl_record_error');
+          if (!errBox) {
+            errBox = document.createElement('div');
+            errBox.id = 'dl_record_error';
+            downloadButton.insertAdjacentElement('afterend', errBox);
+          }
+          showAlert(errBox, 'error', escapeHtml(error.message));
         } finally {
           downloadButton.disabled = false;
         }
@@ -218,7 +233,7 @@
       }
       $('import_result').innerHTML = html;
     } finally {
-      button.disabled = false;
+      button.disabled = !returnWindowOpen;
     }
   });
 

@@ -2,11 +2,7 @@ import ExcelJS from 'exceljs';
 import { normalizeText } from './fields.js';
 import { normalizeSiteCode } from '../services/stores.js';
 import { hashFileContent } from './excelImport.js';
-
-function sanitizeExcelCell(v: unknown): string {
-  const s = String(v ?? '');
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
+import { sanitizeExcelCell } from './excelSanitize.js';
 
 /** 90日零銷售上載欄位 (Admin 派發用，前22欄 + 店舖回覆可空) */
 export const ZERO_SALES_COLUMNS = [

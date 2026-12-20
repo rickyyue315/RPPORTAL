@@ -110,7 +110,13 @@ export async function getPortalLoginStats(input: PortalLoginStatsInput): Promise
 
   const retentionDays = Math.max(1, config.loginAttemptRetentionDays);
   const retentionStart = shiftDateOnly(hkTodayForDateColumn(), -(retentionDays - 1));
-  const failedFrom = retentionStart && retentionStart > from ? retentionStart : from;
+  const failedFrom = !retentionStart
+    ? from
+    : retentionStart > to
+      ? to
+      : retentionStart > from
+        ? retentionStart
+        : from;
 
   const successResult = await query<SuccessRow>(
     `SELECT
@@ -202,20 +208,33 @@ export async function getPortalLoginStats(input: PortalLoginStatsInput): Promise
     const rawKey = row.account_key || accountKey(row.role, row.username, null);
     const key = `${row.role}:${rawKey}`;
     const active = activeByKey.get(key);
-    logins += Number(row.logins) || 0;
+    const rowLogins = Number(row.logins) || 0;
+    logins += rowLogins;
     loggedInKeys.add(key);
-    accounts.set(key, {
-      username: row.username,
-      site_code: row.role === 'store' ? rawKey : null,
-      display_name: active?.display_name || row.username,
-      shop: active?.shop ?? row.shop ?? null,
-      role: row.role,
-      active: Boolean(active),
-      logins: Number(row.logins) || 0,
-      last_login_at: row.last_login_at ?? null,
-      failed_attempts: failedByKey.get(key) ?? 0,
-      never_logged_in: false,
-    });
+    const existing = accounts.get(key);
+    if (existing) {
+      existing.logins += rowLogins;
+      if (row.last_login_at && (!existing.last_login_at || row.last_login_at > existing.last_login_at)) {
+        existing.last_login_at = row.last_login_at;
+        existing.username = row.username;
+      }
+      if (!existing.shop && (active?.shop ?? row.shop)) {
+        existing.shop = active?.shop ?? row.shop ?? null;
+      }
+    } else {
+      accounts.set(key, {
+        username: row.username,
+        site_code: row.role === 'store' ? rawKey : null,
+        display_name: active?.display_name || row.username,
+        shop: active?.shop ?? row.shop ?? null,
+        role: row.role,
+        active: Boolean(active),
+        logins: rowLogins,
+        last_login_at: row.last_login_at ?? null,
+        failed_attempts: failedByKey.get(key) ?? 0,
+        never_logged_in: false,
+      });
+    }
   }
 
   for (const [key, active] of activeByKey) {
@@ -262,7 +281,7 @@ export async function getPortalLoginStats(input: PortalLoginStatsInput): Promise
     summary: {
       logins,
       active_accounts: activeResult.rows.length,
-      logged_in_accounts: loggedInKeys.size,
+      logged_in_accounts: sortedAccounts.filter((account) => account.active && !account.never_logged_in).length,
       never_logged_in_accounts: sortedAccounts.filter((account) => account.never_logged_in).length,
       failed_attempts: failedAttempts,
     },

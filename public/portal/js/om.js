@@ -714,11 +714,13 @@
     if (period) period.textContent = '';
     if (note) note.textContent = '';
     if (!usable.length) {
+      if (globalThis.ChartLite) globalThis.ChartLite.clear(el);
       el.innerHTML = `<div class="ct-empty">${opts.emptyText || '暫無可顯示的走勢。'}</div>`;
       if (note) note.textContent = opts.emptyNote || '待 RP Team 上載最新一期 I14「By Shop」報表後會自動更新。';
       return;
     }
     if (usable.length === 1) {
+      if (globalThis.ChartLite) globalThis.ChartLite.clear(el);
       el.innerHTML = '<div class="ct-empty">目前只有 1 期資料，下期上載後會顯示走勢。</div>';
       if (period) period.textContent = fmtDate(usable[0].report_date);
       if (note) note.textContent = opts.singleText ? opts.singleText(usable[0]) : `本期數值 ${fmtRatio(usable[0][opts.valueKey])}。`;

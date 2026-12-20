@@ -557,10 +557,11 @@ export async function parseS27WorkbookFile(
     }
   }
 
-  for await (const { name, rows: rowIter } of iterateWorksheets()) {
-    seenSheets.add(name);
+  try {
+    for await (const { name, rows: rowIter } of iterateWorksheets()) {
+      seenSheets.add(name);
 
-    if (name === '說明') {
+      if (name === '說明') {
       for await (const arr of rowIter) {
         const joined = arr.map(cellText).filter(Boolean).join(' ');
         if (!reportDate) {
@@ -1059,9 +1060,13 @@ export async function parseS27WorkbookFile(
     }
 
     // Drain any unused worksheets (e.g. GMROI 說明與範例, MCH × SST 交叉)
-    for await (const _row of rowIter) {
-      // no-op
+      for await (const _row of rowIter) {
+        // no-op
+      }
     }
+  } catch (err) {
+    if (err instanceof S27ParseError) throw err;
+    throw new S27ParseError('解析 S27 Excel 失敗，請確認檔案格式正確');
   }
 
   const requiredSheets = ['保留分級 Summary', 'Cate 理想數量 (MCH1)', 'SKU 保留建議明細'];

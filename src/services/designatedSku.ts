@@ -248,20 +248,18 @@ function mapItem(row: Record<string, unknown>): DesignatedSkuMatterItem {
 /** 把 SKU 明細及年期掛到事項，並推導事項狀態 */
 async function attachItems(bases: MatterBase[]): Promise<DesignatedSkuMatter[]> {
   if (!bases.length) return [];
-  const placeholders = bases.map((_, i) => `$${i + 1}`).join(', ');
   const ids = bases.map((b) => b.id);
   const itemRows = await query(
-    `SELECT * FROM designated_sku_items WHERE matter_id IN (${placeholders}) ORDER BY matter_id, sku`,
-    ids,
+    `SELECT * FROM designated_sku_items WHERE matter_id = ANY($1::uuid[]) ORDER BY matter_id, sku`,
+    [ids],
   );
   const items = itemRows.rows.map(mapItem);
 
   if (items.length) {
-    const itemPlaceholders = items.map((_, i) => `$${i + 1}`).join(', ');
     const lineRows = await query<{ item_id: string; year_code: string; qty: number }>(
       `SELECT item_id, year_code, qty FROM designated_sku_reply_lines
-        WHERE item_id IN (${itemPlaceholders}) ORDER BY year_code`,
-      items.map((it) => it.id),
+        WHERE item_id = ANY($1::uuid[]) ORDER BY year_code`,
+      [items.map((it) => it.id)],
     );
     const byItem = new Map<string, DesignatedSkuReplyLine[]>();
     for (const line of lineRows.rows) {
@@ -1213,6 +1211,8 @@ export async function adminSubmitMatterReply(
   input: AdminMatterReplyInput,
 ): Promise<{ matter: DesignatedSkuMatter; entered: boolean }> {
   const entered = await withTransaction(async (client) => {
+    // Deterministic lock order: batches -> matters -> items (matches submitMatterReply / updateItem)
+    await client.query('SELECT 1 FROM designated_sku_batches WHERE id = $1 FOR UPDATE', [input.batchId]);
     const m = await client.query<{
       id: string;
       reply_mode: string;
@@ -1513,8 +1513,8 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
 }> {
   return withTransaction(async (client) => {
     // Deterministic lock order: batches -> matters -> items (matches submitMatterReply)
-    const batch = await client.query<{ closed_at: string | null; reply_scope: string }>(
-      'SELECT closed_at, reply_scope FROM designated_sku_batches WHERE id = $1 FOR UPDATE',
+    const batch = await client.query<{ closed_at: string | null; reply_scope: string; reply_mode: string }>(
+      'SELECT closed_at, reply_scope, reply_mode FROM designated_sku_batches WHERE id = $1 FOR UPDATE',
       [input.batchId],
     );
     const batchRow = batch.rows[0];
@@ -1579,6 +1579,16 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
       matterCode = matter.matterCode;
     }
 
+    const safetyPatch: Record<string, string> = {};
+    if (batchRow.reply_mode === 'safety') {
+      if (input.description !== undefined && input.description !== null) {
+        safetyPatch['Safety:SKU Desc'] = input.description;
+      }
+      if (input.stockQty !== undefined) {
+        safetyPatch['Safety:Shop Stock Qty (CM)'] = input.stockQty === null ? '' : String(input.stockQty);
+      }
+    }
+    const hasSafetyPatch = Object.keys(safetyPatch).length > 0;
     await client.query(
       `UPDATE designated_sku_items
           SET matter_id = $2,
@@ -1587,6 +1597,7 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
               product_hierarchy = COALESCE($5, product_hierarchy),
               description = COALESCE($6, description),
               stock_qty = $7,
+              payload = CASE WHEN $8::boolean THEN COALESCE(payload, '{}'::jsonb) || $9::jsonb ELSE payload END,
               updated_at = now()
         WHERE id = $1`,
       [
@@ -1597,6 +1608,8 @@ export async function updateItem(input: UpdateDesignatedSkuItemInput): Promise<{
         input.hierarchy ?? null,
         input.description ?? null,
         nextStock ?? null,
+        hasSafetyPatch,
+        JSON.stringify(safetyPatch),
       ],
     );
 
@@ -1622,6 +1635,8 @@ export async function deleteItem(input: {
   itemId: string;
 }): Promise<{ matterCode: string; siteCode: string; sku: string; matterDeleted: boolean } | null> {
   return withTransaction(async (client) => {
+    // Deterministic lock order: batches -> matters -> items (matches submitMatterReply / updateItem)
+    await client.query('SELECT 1 FROM designated_sku_batches WHERE id = $1 FOR UPDATE', [input.batchId]);
     const itemRes = await client.query<{ id: string; matter_id: string; site_code: string; sku: string; matter_code: string }>(
       `SELECT i.id, i.matter_id, i.site_code, i.sku, m.matter_code
          FROM designated_sku_items i
@@ -1709,6 +1724,9 @@ export async function updateReplyFields(input: UpdateReplyFieldsInput): Promise<
   }
 
   const nextMode = input.mode ?? batch.reply_mode;
+  if (batch.reply_scope === 'matter' && nextMode !== 'custom') {
+    throw new DesignatedSkuError('「全店回覆一次」批次只支援「純自定欄位」模式');
+  }
 
   // 只有「轉為純自定欄位（custom）」會令店舖已填的年期／件數消失：
   // 店舖下次儲存時前端會送空 lines，submitMatterReply 的 replaceLines() 直接 DELETE，
@@ -1735,6 +1753,9 @@ export async function updateReplyFields(input: UpdateReplyFieldsInput): Promise<
           + '如要加入自定欄位，請選「年期＋自定欄位」；此批次的回覆會保持不變。',
       );
     }
+  }
+  if (nextMode === 'custom' && fields.length === 0) {
+    throw new DesignatedSkuError('「純自定欄位」模式至少需要一個回覆欄位');
   }
 
   const nextKeys = new Set(fields.map((f) => f.key));

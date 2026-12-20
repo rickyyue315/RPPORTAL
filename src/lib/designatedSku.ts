@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { hashFileContent } from './excelImport.js';
 import { normalizeText } from './fields.js';
+import { sanitizeExcelCell } from './excelSanitize.js';
 
 /**
  * 指定 SKU 回覆 — Excel 解析 / 模板 / 匯出
@@ -935,21 +936,21 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
     summary.addRow([
       it.matter_code,
       it.batch_code,
-      it.subject,
+      sanitizeExcelCell(it.subject),
       matterTypeLabel(it.matter_type),
       it.site_code,
       it.shop ?? '',
       // 全店回覆一次：佔位 SKU（0）不顯示
       it.reply_scope === 'matter' ? '' : it.sku,
-      it.description,
-      ...customLabels.map((label) => fieldValue(it, label)),
+      sanitizeExcelCell(it.description),
+      ...customLabels.map((label) => sanitizeExcelCell(fieldValue(it, label))),
       it.stock_qty === null || it.stock_qty === undefined ? '' : it.stock_qty,
       matterStatusLabel(it),
       itemStatusLabel(it),
       it.no_transfer ? '是' : '',
       it.reply_total === null || it.reply_total === undefined ? '' : it.reply_total,
       lineSummary(it.lines),
-      it.reply_note,
+      sanitizeExcelCell(it.reply_note),
       it.replied_by ?? '',
       it.replied_at ?? '',
       it.reply_count,
@@ -1011,7 +1012,7 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
         it.shop ?? '',
         s.brand,
         it.sku,
-        s.description || it.description,
+        sanitizeExcelCell(s.description || it.description),
         s.issue_type,
         toNum(s.stock_qty),
         toNum(s.monthly_sold, 1),
@@ -1019,8 +1020,8 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
         toNum(s.safety_current),
         toNum(s.safety_recommend),
         toNum(s.safety_change),
-        fieldValue(it, '回覆'),
-        fieldValue(it, '不同意原因'),
+        sanitizeExcelCell(fieldValue(it, '回覆')),
+        sanitizeExcelCell(fieldValue(it, '不同意原因')),
         toNum(fieldValue(it, '店舖建議 Safety')),
         it.replied_by ?? '',
         it.replied_at ?? '',
@@ -1087,8 +1088,8 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
           diff,
           statusText,
           s.brand,
-          s.description || it.description,
-          fieldValue(it, '不同意原因'),
+          sanitizeExcelCell(s.description || it.description),
+          sanitizeExcelCell(fieldValue(it, '不同意原因')),
           it.matter_code,
         ],
       };
@@ -1128,12 +1129,12 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
     .forEach((it) => {
       pending.addRow([
         it.batch_code,
-        it.subject,
+        sanitizeExcelCell(it.subject),
         it.matter_code,
         it.site_code,
         it.shop ?? '',
         it.reply_scope === 'matter' ? '' : it.sku,
-        it.description,
+        sanitizeExcelCell(it.description),
         it.stock_qty === null || it.stock_qty === undefined ? '' : it.stock_qty,
         it.created_at,
       ]);

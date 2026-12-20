@@ -23,15 +23,23 @@
   }
 
   async function loadQueue() {
-    const data = await p.api('/api/portal/reviewer/queue');
-    $('queue_list').innerHTML = listTable(data.submissions, true);
-    bindDetailButtons($('queue_list'));
+    try {
+      const data = await p.api('/api/portal/reviewer/queue');
+      $('queue_list').innerHTML = listTable(data.submissions, true);
+      bindDetailButtons($('queue_list'));
+    } catch (err) {
+      $('queue_list').innerHTML = `<div class="alert error">${p.escapeHtml(err.message || '載入待審清單失敗')}</div>`;
+    }
   }
 
   async function loadHistory() {
-    const data = await p.api('/api/portal/reviewer/history');
-    $('history_list').innerHTML = listTable(data.submissions, true);
-    bindDetailButtons($('history_list'));
+    try {
+      const data = await p.api('/api/portal/reviewer/history');
+      $('history_list').innerHTML = listTable(data.submissions, true);
+      bindDetailButtons($('history_list'));
+    } catch (err) {
+      $('history_list').innerHTML = `<div class="alert error">${p.escapeHtml(err.message || '載入審批紀錄失敗')}</div>`;
+    }
   }
 
   function bindDetailButtons(container) {
@@ -54,7 +62,19 @@
 
   async function showDetail(id) {
     currentDetailId = id;
-    const data = await p.api(`/api/portal/reviewer/submissions/${id}`);
+    let data;
+    try {
+      data = await p.api(`/api/portal/reviewer/submissions/${id}`);
+    } catch (err) {
+      const target = currentMode === 'history' ? $('history_list') : $('queue_list');
+      if (target) {
+        const box = document.createElement('div');
+        box.className = 'alert error';
+        box.textContent = err.message || '載入申請詳情失敗';
+        target.prepend(box);
+      }
+      return;
+    }
     window.__rejectionReasons = data.rejectionReasons || [];
     const s = data.submission;
     const editable = s.workflow_status === 'pending' && !s.locked;
@@ -126,9 +146,21 @@
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      p.showAlert($('decision_error'), 'success', `已${res.event?.event_type === 'reject' ? '拒絕' : '批准'}（${res.replayed ? '重複提交，已返回原結果' : ''}）`);
-      await loadQueue();
+      const verb = res.event?.event_type === 'reject' ? '拒絕' : '批准';
+      const msg = res.replayed ? `已${verb}（重複提交，已返回原結果）` : `已${verb}`;
       $('detail_card').style.display = 'none';
+      let notice = document.getElementById('reviewer_action_notice');
+      if (!notice && $('queue_list')?.parentElement) {
+        notice = document.createElement('div');
+        notice.id = 'reviewer_action_notice';
+        $('queue_list').parentElement.insertBefore(notice, $('queue_list'));
+      }
+      if (notice) p.showAlert(notice, 'success', msg);
+      try {
+        await loadQueue();
+      } catch (reloadErr) {
+        if (notice) p.showAlert(notice, 'warning', `${msg}（但重新載入清單失敗：${p.escapeHtml(reloadErr.message)}）`);
+      }
     } catch (err) {
       p.showAlert($('decision_error'), 'error', p.escapeHtml(err.message));
     } finally {

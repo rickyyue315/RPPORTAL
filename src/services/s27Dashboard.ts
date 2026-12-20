@@ -883,8 +883,10 @@ export async function queryS27Skus(filters: S27SkuQuery): Promise<{
     return { reportDate, hasDetails: false, total: 0, page: 1, pageSize: 50, rows: [] };
   }
 
-  const pageSize = Math.min(200, Math.max(10, Number(filters.pageSize) || 50));
-  const page = Math.max(1, Number(filters.page) || 1);
+  const rawSize = Number(filters.pageSize);
+  const pageSize = Number.isFinite(rawSize) ? Math.min(200, Math.max(10, Math.trunc(rawSize))) : 50;
+  const rawPage = Number(filters.page);
+  const page = Number.isFinite(rawPage) ? Math.min(100_000, Math.max(1, Math.trunc(rawPage))) : 1;
   const offset = (page - 1) * pageSize;
 
   const { whereSql, params } = buildSkuWhere(batch.id, filters);

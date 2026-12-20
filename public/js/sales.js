@@ -54,7 +54,7 @@
     if (errors.length) return;
     previewData = data;
     submitKey = createIdempotencyKey();
-    const site = storeCache ? `${data.site_code}（${storeCache.shop}）` : data.site_code;
+    const site = storeCache && storeCache.site_code === data.site_code ? `${data.site_code}（${storeCache.shop}）` : data.site_code;
     $('preview_body').innerHTML = `<dt>Site Code</dt><dd>${escapeHtml(site)}</dd><dt>SKU</dt><dd>${escapeHtml(data.sku)}</dd>`;
     $('preview_box').style.display = '';
   }
@@ -82,9 +82,16 @@
   }
 
   function resetForm() {
+    const siteEl = $('site_code');
+    const lockedSite = siteEl && siteEl.readOnly ? siteEl.value : null;
     $('apply_form').reset();
-    $('store_info').textContent = '—';
-    storeCache = null;
+    if (lockedSite !== null && siteEl) {
+      siteEl.value = lockedSite;
+      try { siteEl.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+    } else {
+      $('store_info').textContent = '—';
+      storeCache = null;
+    }
     previewData = null;
     submitKey = null;
     clearLastSubmission();
@@ -174,7 +181,7 @@
         try {
           await downloadImportRecord('/api/public/sales/import/record', data.batchId, importBatchKey, 'Sudden_Sales_Import_Record.xlsx');
           } catch (error) {
-          showAlert($('import_result'), 'error', escapeHtml(error.message));
+          let errBox = $('dl_record_error'); if (!errBox) { errBox = document.createElement('div'); errBox.id = 'dl_record_error'; downloadButton.insertAdjacentElement('afterend', errBox); } showAlert(errBox, 'error', escapeHtml(error.message));
         } finally {
           downloadButton.disabled = false;
         }

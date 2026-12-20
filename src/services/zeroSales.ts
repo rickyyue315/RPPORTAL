@@ -321,7 +321,7 @@ export async function getZeroSalesSummary(batchId?: string): Promise<ZeroSalesSu
       (SELECT count(*)::text FROM zero_sales_items i WHERE TRUE ${batchFilter}) AS total,
       (SELECT count(*)::text FROM zero_sales_items i WHERE i.status = 'replied' ${batchFilter}) AS replied,
       (SELECT count(*)::text FROM zero_sales_items i
-        WHERE i.status = 'replied' AND i.auto_filled_at IS NOT NULL ${batchFilter}) AS auto_filled,
+        WHERE i.status = 'replied' AND i.auto_filled_at IS NOT NULL AND NOT (${noReplyFilter}) ${batchFilter}) AS auto_filled,
       (SELECT count(*)::text FROM zero_sales_items i WHERE i.status = 'replied' AND NOT (${noReplyFilter}) ${batchFilter}) AS replied_required,
       (SELECT count(*)::text FROM zero_sales_items i WHERE TRUE AND (${noReplyFilter}) ${batchFilter}) AS no_reply,
       (SELECT count(*)::text FROM zero_sales_items i WHERE i.status = 'pending' AND (${openFilter}) ${batchFilter}) AS pending,
@@ -688,6 +688,7 @@ async function autoFillZeroSalesRepliesWithClient(
          JOIN zero_sales_batches pb ON pb.id = p.batch_id
          LEFT JOIN zero_sales_reasons r ON r.code = p.reason_code
         WHERE (pb.created_at, pb.id) < (t.batch_created_at, $1)
+          AND pb.reply_required IS TRUE
         ORDER BY t.id, pb.created_at DESC, pb.id DESC
      ),
      updated AS (
@@ -1822,11 +1823,12 @@ export async function getZeroSalesNoReplyByStore(): Promise<ZeroSalesNoReplyRepo
     getEffectiveOmBySite(),
   ]);
 
-  const batchMap = new Map<string, { week: string; date: string; archived: boolean; required: boolean }>();
+  const batchMap = new Map<string, { week: string; date: string; createdAt: string; archived: boolean; required: boolean }>();
   for (const b of batchRes.rows) {
     batchMap.set(b.id, {
       week: b.week_label,
       date: toHKString(b.created_at).slice(0, 10),
+      createdAt: toHKString(b.created_at),
       archived: Boolean(b.closed_at),
       required: b.reply_required !== false,
     });
@@ -1838,9 +1840,10 @@ export async function getZeroSalesNoReplyByStore(): Promise<ZeroSalesNoReplyRepo
   /** 每店累積：已封存週次（按時間）＋ 仍未封存的週次 */
   const acc = new Map<string, {
     site: string;
-    weeks: Array<{ week: string; date: string; total: number; replied: number; pending: number }>;
+    weeks: Array<{ week: string; date: string; createdAt: string; total: number; replied: number; pending: number }>;
     openWeek: string;
     openDate: string;
+    openCreatedAt: string;
     openPending: number;
     openTotal: number;
   }>();
@@ -1852,20 +1855,21 @@ export async function getZeroSalesNoReplyByStore(): Promise<ZeroSalesNoReplyRepo
     if (!site) continue;
     let row = acc.get(site);
     if (!row) {
-      row = { site, weeks: [], openWeek: '', openDate: '', openPending: 0, openTotal: 0 };
+      row = { site, weeks: [], openWeek: '', openDate: '', openCreatedAt: '', openPending: 0, openTotal: 0 };
       acc.set(site, row);
     }
     const total = Number(r.total ?? 0);
     const replied = Number(r.replied ?? 0);
     const pending = Number(r.pending ?? 0);
     if (batch.archived) {
-      row.weeks.push({ week: batch.week, date: batch.date, total, replied, pending });
+      row.weeks.push({ week: batch.week, date: batch.date, createdAt: batch.createdAt, total, replied, pending });
       continue;
     }
     // 正常只會有一個開放批次；若歷史資料有多個，取最新（與店舖頁「最新一週」一致）
-    if (batch.date >= row.openDate) {
+    if (batch.createdAt >= row.openCreatedAt) {
       row.openWeek = batch.week;
       row.openDate = batch.date;
+      row.openCreatedAt = batch.createdAt;
       row.openPending = pending;
       row.openTotal = total;
     }
@@ -1875,7 +1879,7 @@ export async function getZeroSalesNoReplyByStore(): Promise<ZeroSalesNoReplyRepo
   for (const row of acc.values()) {
     const weeks = row.weeks
       .slice()
-      .sort((a, b) => a.date.localeCompare(b.date) || a.week.localeCompare(b.week));
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.week.localeCompare(b.week));
     if (!weeks.length && !row.openTotal) continue; // 只有派發、但從未需要回覆 → 不列
 
     const missedWeeks = weeks.filter((w) => w.pending > 0);
@@ -1990,8 +1994,10 @@ export async function deleteZeroSalesBatch(
       const reopened = await client.query<{ week_label: string }>(
         `UPDATE zero_sales_batches
             SET closed_at = NULL, closed_by = '', close_reason = ''
-          WHERE id = (SELECT id FROM zero_sales_batches
+          WHERE NOT EXISTS (SELECT 1 FROM zero_sales_batches WHERE closed_at IS NULL)
+            AND id = (SELECT id FROM zero_sales_batches
                        WHERE closed_at IS NOT NULL
+                         AND COALESCE(close_reason, '') <> 'manual'
                        ORDER BY created_at DESC, id DESC LIMIT 1)
       RETURNING week_label`,
       );
@@ -2363,7 +2369,24 @@ export async function adminReplyItem(input: {
       [found.code, found.label, note, `${actorLabel}（${input.adminUser}）`, input.itemId, input.batchId],
     );
     const row = inserted.rows[0];
-    if (!row) throw new ZeroSalesReplyError('此 SKU 狀態已改變，請重新載入後再試');
+    if (!row) {
+      if (input.requireOpen) {
+        const b = await query<{ closed_at: string | null; reply_required: boolean; week_label: string }>(
+          'SELECT closed_at, reply_required, week_label FROM zero_sales_batches WHERE id = $1',
+          [input.batchId],
+        );
+        const brow = b.rows[0];
+        if (brow?.reply_required === false) {
+          throw new ZeroSalesReplyNotRequiredError(`「${brow.week_label}」本週無須回覆，只供參考銷售。`);
+        }
+        if (brow?.closed_at) {
+          throw new ZeroSalesBatchClosedError(
+            `「${brow.week_label}」已截止回覆（只供查閱），OM 不可再代覆；如需更正請聯絡 RP Team。`,
+          );
+        }
+      }
+      throw new ZeroSalesReplyError('此 SKU 狀態已改變，請重新載入後再試');
+    }
     return {
       before,
       item: {
@@ -2384,13 +2407,31 @@ export async function adminReplyItem(input: {
   const r = await query<ZeroSalesItemRow>(
     `UPDATE zero_sales_items i
         SET reason_code = $1, reason_label = $2, reason_note = $3, updated_at = now(),
+            replied_by = CASE WHEN i.auto_filled_at IS NOT NULL THEN $6 ELSE i.replied_by END,
             auto_filled_at = NULL
       WHERE i.id = $4 AND i.batch_id = $5 ${openGuard}
       RETURNING i.*`,
-    [found.code, found.label, note, input.itemId, input.batchId],
+    [found.code, found.label, note, input.itemId, input.batchId, `${actorLabel}（${input.adminUser}）`],
   );
   const row = r.rows[0];
-  if (!row) throw new ZeroSalesReplyError('找不到此 SKU 行（可能已被刪除）');
+  if (!row) {
+    if (input.requireOpen) {
+      const b = await query<{ closed_at: string | null; reply_required: boolean; week_label: string }>(
+        'SELECT closed_at, reply_required, week_label FROM zero_sales_batches WHERE id = $1',
+        [input.batchId],
+      );
+      const brow = b.rows[0];
+      if (brow?.reply_required === false) {
+        throw new ZeroSalesReplyNotRequiredError(`「${brow.week_label}」本週無須回覆，只供參考銷售。`);
+      }
+      if (brow?.closed_at) {
+        throw new ZeroSalesBatchClosedError(
+          `「${brow.week_label}」已截止回覆（只供查閱），OM 不可再代覆；如需更正請聯絡 RP Team。`,
+        );
+      }
+    }
+    throw new ZeroSalesReplyError('找不到此 SKU 行（可能已被刪除）');
+  }
   return {
     before,
     item: {
@@ -2428,6 +2469,16 @@ export async function listZeroSalesBuyerFollowup(
   if (!base.length) return [];
   const minCount = Math.min(20, Math.max(2, Math.floor(filter.minCount ?? 2) || 2));
   const skus = base.map((r) => r.sku);
+  const whereParts = ['i.sku = ANY($1::text[])'];
+  const params: unknown[] = [skus];
+  if (filter.siteCode) {
+    params.push(filter.siteCode);
+    whereParts.push(`i.site_code = $${params.length}`);
+  }
+  if (filter.buyer) {
+    params.push(`%${filter.buyer}%`);
+    whereParts.push(`COALESCE(i.payload->>'Buyer', '') ILIKE $${params.length}`);
+  }
   const r = await query<{
     sku: string;
     site_code: string;
@@ -2440,8 +2491,8 @@ export async function listZeroSalesBuyerFollowup(
             COALESCE(i.reason_label, '') AS reason_label,
             i.status
        FROM zero_sales_items i
-      WHERE i.sku = ANY($1::text[])`,
-    [skus],
+      WHERE ${whereParts.join(' AND ')}`,
+    params,
   );
   const parseStock = (t: string | null | undefined): number | null => {
     const s = (t ?? '').replace(/,/g, '').trim();

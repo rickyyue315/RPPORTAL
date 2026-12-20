@@ -30,6 +30,10 @@
       data = null;
     }
     if (!res.ok) {
+      if (res.status === 403 && !options._csrfRetried && /CSRF/i.test(String(data?.error || ''))) {
+        _csrfToken = null;
+        return portalApi(url, { ...options, _csrfRetried: true });
+      }
       if (res.status === 401 && !options.noRedirect) {
         // Keep ?user= so the login page can pick it up again. OM pages return
         // to the OM login instead of the store gate.

@@ -81,7 +81,7 @@
       .map((k) => {
         const v = d[k];
         let val = v || '—';
-        if (k === 'site_code' && storeCache) val += `（${escapeHtml(storeCache.shop)}）`;
+        if (k === 'site_code' && storeCache && storeCache.site_code === d.site_code) val += `（${escapeHtml(storeCache.shop)}）`;
         return `<dt>${LABELS[k]}</dt><dd>${escapeHtml(val)}</dd>`;
       })
       .join('');
@@ -117,9 +117,16 @@
   }
 
   function resetForm() {
+    const siteEl = $('site_code');
+    const lockedSite = siteEl && siteEl.readOnly ? siteEl.value : null;
     $('apply_form').reset();
-    $('store_info').textContent = '—';
-    storeCache = null;
+    if (lockedSite !== null && siteEl) {
+      siteEl.value = lockedSite;
+      try { siteEl.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+    } else {
+      $('store_info').textContent = '—';
+      storeCache = null;
+    }
     previewData = null;
     submitKey = null;
     clearLastSubmission();
@@ -222,7 +229,7 @@
         try {
           await downloadImportRecord('/api/public/import/record', data.batchId, importBatchKey, 'NDRF_Import_Record.xlsx');
           } catch (err) {
-          showAlert($('import_result'), 'error', escapeHtml(err.message));
+          let errBox = $('dl_record_error'); if (!errBox) { errBox = document.createElement('div'); errBox.id = 'dl_record_error'; dlBtn.insertAdjacentElement('afterend', errBox); } showAlert(errBox, 'error', escapeHtml(err.message));
         } finally {
           dlBtn.disabled = false;
           dlBtn.textContent = '下載匯入記錄 Excel（按店舖分頁）';

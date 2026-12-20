@@ -23,12 +23,8 @@ import {
   returnReasonLabel,
 } from '../lib/fields.js';
 import { toHKDateString, toHKString } from '../lib/time.js';
+import { sanitizeExcelCell } from './excelSanitize.js';
 import type { SubmissionRow } from '../services/submissions.js';
-
-function sanitizeExcelCell(v: unknown): string {
-  const s = String(v ?? '');
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
 
 type ValidationSheet = ExcelJS.Worksheet & {
   dataValidations: {
@@ -127,7 +123,7 @@ export function buildSapExportBuffer(rows: SubmissionRow[]): Promise<Buffer> {
         toHKDateString(row.application_date),
         row.requested_by_email,
         row.site_code,
-        sanitizeExcelCell(row.brand),
+        row.brand,
         row.sku,
         row.rp_type,
         row.safety_stock,

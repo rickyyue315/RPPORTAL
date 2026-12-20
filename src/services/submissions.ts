@@ -11,9 +11,16 @@ import {
   resolveUrgentReasonCode,
 } from '../lib/fields.js';
 import { validateReturnFields, validateUrgentReason } from '../lib/validation.js';
-import { hkTodayForDateColumn } from '../lib/time.js';
+import { hkTodayForDateColumn, toHKDateString } from '../lib/time.js';
 import { getActiveReturnWindow, isReturnModificationOpen } from '../lib/returnSchedule.js';
 import { normalizeSiteCode } from './stores.js';
+
+function dateOnlyString(value: string | Date): string {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return value.slice(0, 10);
+  }
+  return toHKDateString(value);
+}
 
 interface IdempotencyQueryClient {
   query: <T = unknown>(text: string, params?: unknown[]) => Promise<{ rows: T[] }>;
@@ -232,7 +239,7 @@ function duplicateKeyValue(key: DuplicateSubmissionKey): string {
     normalizeSiteCode(key.siteCode),
     normalizeText(key.sku),
     key.submissionType,
-    key.date,
+    dateOnlyString(key.date),
   ].join('|');
 }
 
@@ -267,7 +274,7 @@ export async function assertNoDuplicate(
        AND application_date = $4::date
        AND ($5::uuid IS NULL OR id <> $5)
      LIMIT 1`,
-    [siteCode, normalizeText(sku), submissionType, date, excludeId ?? null],
+    [siteCode, normalizeText(sku), submissionType, dateOnlyString(date), excludeId ?? null],
   );
   if (result.rows.length > 0) {
     throw new DuplicateSubmissionError();
@@ -746,13 +753,13 @@ export async function modifySubmission(
       siteCode,
       sku: fields.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
     }]);
     await assertNoDuplicate(client, {
       siteCode,
       sku: fields.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
       excludeId: row.id,
     });
 
@@ -899,22 +906,40 @@ export async function modifySalesSubmission(input: ModifySalesSubmissionInput): 
       siteCode,
       sku: input.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
     }]);
     await assertNoDuplicate(client, {
       siteCode,
       sku: input.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
       excludeId: row.id,
     });
+
+    const nextSku = normalizeText(input.sku);
+    if (nextSku !== row.sku) {
+      const appDate = dateOnlyString(row.application_date);
+      await lockDuplicateSubmissionKeys(client, [{
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+      }]);
+      await assertNoDuplicate(client, {
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+        excludeId: row.id,
+      });
+    }
 
     const before = salesFieldsFromRow(row);
     const updated = await client.query<SubmissionRow>(
       `UPDATE submissions SET sku = $1, updated_at = now()
        WHERE id = $2
        RETURNING *`,
-      [normalizeText(input.sku), row.id],
+      [nextSku, row.id],
     );
     const newRow = updated.rows[0]!;
     const versionResult = await client.query<{ max: number | null }>(
@@ -979,15 +1004,33 @@ export async function modifyUrgentSubmission(
       siteCode,
       sku: input.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
     }]);
     await assertNoDuplicate(client, {
       siteCode,
       sku: input.sku,
       submissionType: row.submission_type,
-      date: row.application_date,
+      date: dateOnlyString(row.application_date),
       excludeId: row.id,
     });
+
+    const nextSku = normalizeText(input.sku);
+    if (nextSku !== row.sku) {
+      const appDate = dateOnlyString(row.application_date);
+      await lockDuplicateSubmissionKeys(client, [{
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+      }]);
+      await assertNoDuplicate(client, {
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+        excludeId: row.id,
+      });
+    }
 
     const before = urgentFieldsFromRow(row);
     const updated = await client.query<SubmissionRow>(
@@ -995,7 +1038,7 @@ export async function modifyUrgentSubmission(
          sku = $1, qty = $2, urgent_reason = $3, urgent_reason_other = $4, updated_at = now()
        WHERE id = $5
        RETURNING *`,
-      [normalizeText(input.sku), input.qty, urgentReason, urgentReasonOther, row.id],
+      [nextSku, input.qty, urgentReason, urgentReasonOther, row.id],
     );
     const newRow = updated.rows[0]!;
 
@@ -1095,13 +1138,31 @@ export async function adminUpdateUrgentSubmission(input: {
       throw new LockedError(row.locked_at ? new Date(row.locked_at) : null);
     }
 
+    const nextSku = normalizeText(input.sku);
+    if (nextSku !== row.sku) {
+      const appDate = dateOnlyString(row.application_date);
+      await lockDuplicateSubmissionKeys(client, [{
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+      }]);
+      await assertNoDuplicate(client, {
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+        excludeId: row.id,
+      });
+    }
+
     const before = urgentFieldsFromRow(row);
     const updated = await client.query<SubmissionRow>(
       `UPDATE submissions SET
          sku = $1, qty = $2, urgent_reason = $3, urgent_reason_other = $4, updated_at = now()
        WHERE id = $5
        RETURNING *`,
-      [normalizeText(input.sku), input.qty, urgentReason, urgentReasonOther, row.id],
+      [nextSku, input.qty, urgentReason, urgentReasonOther, row.id],
     );
     const newRow = updated.rows[0]!;
 
@@ -1138,12 +1199,30 @@ export async function adminUpdateSalesSubmission(input: {
       throw new LockedError(row.locked_at ? new Date(row.locked_at) : null);
     }
 
+    const nextSku = normalizeText(input.sku);
+    if (nextSku !== row.sku) {
+      const appDate = dateOnlyString(row.application_date);
+      await lockDuplicateSubmissionKeys(client, [{
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+      }]);
+      await assertNoDuplicate(client, {
+        siteCode: row.site_code,
+        sku: nextSku,
+        submissionType: row.submission_type,
+        date: appDate,
+        excludeId: row.id,
+      });
+    }
+
     const before = salesFieldsFromRow(row);
     const updated = await client.query<SubmissionRow>(
       `UPDATE submissions SET sku = $1, updated_at = now()
        WHERE id = $2
        RETURNING *`,
-      [normalizeText(input.sku), row.id],
+      [nextSku, row.id],
     );
     const newRow = updated.rows[0]!;
     const versionResult = await client.query<{ max: number | null }>(

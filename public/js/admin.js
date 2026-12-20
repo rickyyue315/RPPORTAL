@@ -2480,8 +2480,9 @@
     const tab = globalThis.__adminActiveTab || 'overview';
     if (tab === 'overview') {
       loadSummary();
-      // 首頁的「指定 SKU 回覆 — 事項總覽」與指定 SKU 頁共用同一支 summary API
+      // 首頁的「指定 SKU 回覆 — 事項總覽」與「90日零銷售 SKU 回覆 — 總覽」
       try { globalThis.__dskuSummaryRefresh?.(); } catch {}
+      try { globalThis.__zsSummaryRefresh?.(); } catch {}
     }
     else if (tab === 'list') loadList();
     else if (tab === 'export') loadExportBatches();

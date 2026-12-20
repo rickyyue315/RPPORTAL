@@ -1044,7 +1044,7 @@ portalRouter.get(
   requireStoreSite,
   excelExportLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const { status, batch_id, repeat, q } = req.query as Record<string, string | undefined>;
+    const { status, batch_id, repeat, q, auto, only_wh } = req.query as Record<string, string | undefined>;
     const batchId = batch_id?.trim() || undefined;
     if (batchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId)) {
       res.status(400).json({ error: '批次編號無效' });
@@ -1059,13 +1059,28 @@ portalRouter.get(
       status: status === 'pending' || status === 'replied' ? status : undefined,
       batchId,
     });
+    if (auto === '1') items = items.filter((it) => it.status === 'replied' && Boolean(it.auto_filled_at));
     if (repeat === '1') items = items.filter((it) => (it.occurrence_count ?? 1) >= 2);
-    // 搜尋語意與前端一致：SKU / Brand / 描述 不分大小寫包含
+    if (only_wh === '1') {
+      items = items.filter((it) => String(it.payload?.['Supply Source'] ?? '').toLowerCase().includes('warehouse'));
+    }
+    // 搜尋語意與前端一致：SKU / Brand / 描述 / Supply Source / RP Type 不分大小寫包含
     const needle = (q ?? '').trim().toUpperCase();
     if (needle) {
-      items = items.filter((it) =>
-        `${it.sku} ${it.payload?.['Brand'] ?? ''} ${it.payload?.['SKU Desc'] ?? ''}`.toUpperCase().includes(needle),
-      );
+      items = items.filter((it) => {
+        const sup = String(it.payload?.['Supply Source'] ?? '');
+        const rp = String(it.payload?.['RP Type'] ?? '');
+        const hay = [
+          it.sku,
+          it.payload?.['Brand'] ?? '',
+          it.payload?.['SKU Desc'] ?? '',
+          sup,
+          sup.toLowerCase().includes('warehouse') ? '倉貨' : (sup.toLowerCase().includes('vendor') ? '供應商' : ''),
+          rp,
+          rp.toUpperCase() === 'RF' ? '自動補貨' : (rp.toUpperCase() === 'ND' ? '不補貨' : ''),
+        ].join(' ').toUpperCase();
+        return hay.includes(needle);
+      });
     }
     if (!items.length) {
       res.status(404).json({ error: '沒有符合條件的零銷售資料可以匯出' });

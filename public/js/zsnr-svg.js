@@ -145,7 +145,8 @@
           if (ci === 1) { color = COLORS.ink; weight = '700'; }
           if (ci === 5) { color = missedColor; weight = '800'; }
           if (ci === 7) {
-            const rate = Number(r.reply_rate);
+            const hasRate = r.reply_rate !== null && r.reply_rate !== undefined && r.reply_rate !== '';
+            const rate = hasRate ? Number(r.reply_rate) : NaN;
             if (Number.isFinite(rate)) {
               if (rate >= 1) color = COLORS.green;
               else if (rate < 0.5) { color = COLORS.red; weight = '700'; }

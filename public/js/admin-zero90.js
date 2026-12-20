@@ -411,16 +411,19 @@
     if (splitWrap) splitWrap.hidden = !config.split;
 
     if (!rows.length) {
+      if (globalThis.ChartLite) globalThis.ChartLite.clear(el);
       el.innerHTML = '<div class="ct-empty">尚未輸入任何一期，走勢會在第一次儲存後出現。</div>';
       if (legend) legend.innerHTML = '';
       return;
     }
     if (usable === 0) {
+      if (globalThis.ChartLite) globalThis.ChartLite.clear(el);
       el.innerHTML = '<div class="ct-empty">已有期數，但這個指標全部為空（店數為 0 時「平均每店」畫不出）。</div>';
       if (legend) legend.innerHTML = '';
       return;
     }
     if (chartSeries[0].points.length === 1) {
+      if (globalThis.ChartLite) globalThis.ChartLite.clear(el);
       el.innerHTML = `<div class="ct-empty">目前只有 1 期資料（${esc(rows[0].report_date)}），下一期輸入後會顯示走勢。</div>`;
       if (legend) legend.innerHTML = '';
       return;

@@ -18,6 +18,7 @@ import {
   adminUpdateUrgentSubmission,
   adminUpdateSalesSubmission,
   adminUpdateReturnSubmission,
+  DuplicateSubmissionError,
   LockedError,
   type SubmissionRow,
 } from '../services/submissions.js';
@@ -818,6 +819,10 @@ adminRouter.put(
           res.status(409).json({ error: err.message });
           return;
         }
+        if (err instanceof DuplicateSubmissionError) {
+          res.status(409).json({ error: err.message, field: 'sku' });
+          return;
+        }
         throw err;
       }
       await writeAuditEvent({
@@ -878,6 +883,10 @@ adminRouter.put(
       } catch (err) {
         if (err instanceof LockedError) {
           res.status(409).json({ error: err.message });
+          return;
+        }
+        if (err instanceof DuplicateSubmissionError) {
+          res.status(409).json({ error: err.message, field: 'sku' });
           return;
         }
         throw err;

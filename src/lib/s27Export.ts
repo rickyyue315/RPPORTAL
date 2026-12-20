@@ -1,11 +1,7 @@
 import ExcelJS from 'exceljs';
 import { toHKString } from './time.js';
 import type { S27SkuRow } from '../services/s27Dashboard.js';
-
-function sanitizeExcelCell(v: unknown): string {
-  const s = String(v ?? '');
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
+import { sanitizeExcelCell } from './excelSanitize.js';
 
 /** 匯出追溯資料：誰、何時、從哪個 IP 匯出。用於頁首水印及檔案屬性。 */
 export interface S27ExportTrace {

@@ -545,6 +545,7 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
     excess: number;
     soh: number;
     sku0: number;
+    sku0WithCarry: number;
     carry: number;
     hasCarry: boolean;
     dItemQty: number;
@@ -574,6 +575,7 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
         excess: 0,
         soh: 0,
         sku0: 0,
+        sku0WithCarry: 0,
         carry: 0,
         hasCarry: false,
         dItemQty: 0,
@@ -605,8 +607,9 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       }
     }
     agg.sku0 += sku0 ?? 0;
-    if (carry !== null) {
+    if (carry !== null && carry > 0) {
       agg.carry += carry;
+      agg.sku0WithCarry += sku0 ?? 0;
       agg.hasCarry = true;
     }
   }
@@ -623,7 +626,7 @@ export async function getOmStockSummary(username: string, selectedSiteCode = '')
       total_soh: agg.soh > 0 ? agg.soh : null,
       sku_count_0sale: agg.sku0,
       total_sku_carry: agg.hasCarry ? agg.carry : null,
-      ovs_carry_ratio: agg.hasCarry ? ratioOf(agg.sku0, agg.carry) : null,
+      ovs_carry_ratio: agg.hasCarry ? ratioOf(agg.sku0WithCarry, agg.carry) : null,
       ovs_wow_delta_pt: null,
       total_d_item_qty: agg.hasDItem && agg.soh > 0 ? agg.dItemQty : null,
       total_d_item_value: agg.hasDItem && agg.soh > 0 ? agg.dItemValue : null,

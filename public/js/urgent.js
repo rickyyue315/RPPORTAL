@@ -274,20 +274,27 @@
       showSuccess(data);
     } catch (err) {
       const msg = err.data?.errors?.length
-        ? err.data.errors.map((e) => `<div>第 ${e.item} 行：${escapeHtml(e.message)}</div>`).join('')
+        ? err.data.errors.map((e) => `<div>${e.item ? `第 ${e.item} 行：` : ''}${escapeHtml(e.message)}</div>`).join('')
         : escapeHtml(err.message);
       showAlert($('confirm_error'), 'error', msg);
     } finally {
-      btn.disabled = false;
+      btn.disabled = urgentWindowClosed;
       btn.textContent = '確認提交';
     }
   }
 
   function resetForm() {
+    const siteEl = $('site_code');
+    const lockedSite = siteEl && siteEl.readOnly ? siteEl.value : null;
     $('apply_form').reset();
+    if (lockedSite !== null && siteEl) {
+      siteEl.value = lockedSite;
+      try { siteEl.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+    } else {
+      $('store_info').textContent = '—';
+      storeCache = null;
+    }
     renderItems();
-    $('store_info').textContent = '—';
-    storeCache = null;
     previewData = null;
     submitKey = null;
     clearLastSubmission();
@@ -308,7 +315,9 @@
     showPreview();
   });
 
+  let urgentWindowClosed = false;
   function setWindowClosed(closed) {
+    urgentWindowClosed = Boolean(closed);
     const banner = $('window_banner');
     if (banner) banner.style.display = closed ? '' : 'none';
     ['btn_submit', 'btn_preview', 'btn_confirm', 'btn_import'].forEach((id) => {
@@ -332,7 +341,6 @@
           banner.innerHTML = `<b>${escapeHtml(data.message || 'Urgent Order 提交時間已截止')}</b>`;
         }
       }
-      lastKnownOpen = data ? Boolean(data.open) : lastKnownOpen;
     } catch {
       // Server-side enforcement remains authoritative; ignore client errors here.
     }
@@ -421,18 +429,18 @@
     const ss = String(totalSeconds % 60).padStart(2, '0');
     return `${hh}:${mm}:${ss}`;
   }
-  let lastKnownOpen = null;
+  let lastClientOpen = null;
   function tickCutdown() {
     const { remaining, open } = cutdownState();
     $('cutdown_label').textContent = open
       ? '距離今日截單時間（14:30 香港時間）尚有：'
       : '已截止，距離翌日截單時間（14:30 香港時間）尚有：';
     $('cutdown').textContent = formatCountdown(remaining);
-    $('cutdown_box').className = `alert ${open ? 'info' : 'warning'}`;
-    if (lastKnownOpen !== null && open !== lastKnownOpen) {
+    $('cutdown_box').className = `decl-cutdown-bar alert ${open ? 'info' : 'warning'}`;
+    if (lastClientOpen !== null && open !== lastClientOpen) {
       loadWindowStatus();
     }
-    lastKnownOpen = open;
+    lastClientOpen = open;
   }
   tickCutdown();
   setInterval(tickCutdown, 1000);
@@ -519,7 +527,13 @@
         try {
           await downloadImportRecord('/api/public/urgent/import/record', data.batchId, importBatchKey, 'Urgent_Import_Record.xlsx');
         } catch (err) {
-          showAlert($('import_result'), 'error', escapeHtml(err.message));
+          let errBox = $('dl_record_error');
+          if (!errBox) {
+            errBox = document.createElement('div');
+            errBox.id = 'dl_record_error';
+            dlBtn.insertAdjacentElement('afterend', errBox);
+          }
+          showAlert(errBox, 'error', escapeHtml(err.message));
         } finally {
           dlBtn.disabled = false;
           dlBtn.textContent = '下載匯入記錄 Excel（按店舖分頁）';
@@ -536,7 +550,7 @@
       }
       $('import_result').innerHTML = html;
     } finally {
-      btn.disabled = false;
+      btn.disabled = urgentWindowClosed;
       btn.textContent = '上載並匯入';
     }
   });

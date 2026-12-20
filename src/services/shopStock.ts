@@ -776,6 +776,7 @@ interface RawSkuCountRow {
   report_date: string;
   rf_sku_count_text: unknown;
   sku_carry_count_text: unknown;
+  sku_count_0sale: number | null;
 }
 
 interface RawDItemTurndayRow {
@@ -855,7 +856,8 @@ async function loadCompanySeries(
     query<RawSkuCountRow>(
       `${sameStoreCte}SELECT b.report_date::text AS report_date,
               s.payload->>'No. of RF SKU' AS rf_sku_count_text,
-              s.payload->>'No. of SKU Carry' AS sku_carry_count_text
+              s.payload->>'No. of SKU Carry' AS sku_carry_count_text,
+              s.sku_count_0sale
          FROM shop_stock_batches b
          JOIN shop_stock_snapshots s ON s.batch_id = b.id${sameStoreJoin}
         WHERE ${dateFilter}
@@ -879,13 +881,14 @@ async function loadCompanySeries(
     ),
   ]);
 
-  const skuByDate = new Map<string, Array<{ rf: number | null; carry: number | null }>>();
+  const skuByDate = new Map<string, Array<{ rf: number | null; carry: number | null; sku0: number | null }>>();
   for (const row of skuRows.rows) {
     const date = toDateOnly(row.report_date);
     const list = skuByDate.get(date) ?? [];
     list.push({
       rf: toSkuCount(row.rf_sku_count_text),
       carry: toSkuCount(row.sku_carry_count_text),
+      sku0: toNumber(row.sku_count_0sale),
     });
     skuByDate.set(date, list);
   }
@@ -912,6 +915,7 @@ async function loadCompanySeries(
     const dayRows = skuByDate.get(reportDate) ?? [];
     const rf = sumSkuCount(dayRows.map((x) => x.rf));
     const carry = sumSkuCount(dayRows.map((x) => x.carry));
+    const sku0WithCarry = dayRows.reduce((sum, x) => (x.carry !== null && x.carry > 0 ? sum + (x.sku0 ?? 0) : sum), 0);
     const dItemTurnday = hasDItem ? weightedTurnday(dItemTurndayByDate.get(reportDate) ?? []) : null;
     return {
       report_date: reportDate,
@@ -928,7 +932,7 @@ async function loadCompanySeries(
       rf_store_count: rf.storeCount,
       rf_sku_delta: null,
       total_sku_carry: carry.total,
-      ovs_carry_ratio: ratioOf(row.sku_count_0sale, carry.total),
+      ovs_carry_ratio: ratioOf(sku0WithCarry, carry.total),
       has_d_item: hasDItem,
       total_d_item_qty: dItemQty,
       total_d_item_value: dItemValue,
@@ -993,6 +997,7 @@ interface GroupAccumulator {
   excess: number;
   soh: number;
   sku_count: number;
+  sku_count_with_carry: number;
   carry: number;
   d_item_value: number;
   has_excess: boolean;
@@ -1045,6 +1050,7 @@ function emptyGroupAccumulator(period: GroupPeriod): GroupAccumulator {
     excess: 0,
     soh: 0,
     sku_count: 0,
+    sku_count_with_carry: 0,
     carry: 0,
     d_item_value: 0,
     has_excess: false,
@@ -1078,12 +1084,13 @@ function addGroupRow(acc: GroupAccumulator, row: RawGroupRow): void {
 
   // 件數比率：分母用 SKU Carry（= RF + ND with Stock），分子包含 ND 貨
   const carry = toSkuCount(row.sku_carry_count_text);
+  const skuCount = toNumber(row.sku_count_0sale);
   if (carry !== null && carry > 0) {
     acc.sku_store_count += 1;
     acc.carry += carry;
     acc.has_carry = true;
+    acc.sku_count_with_carry += skuCount ?? 0;
   }
-  const skuCount = toNumber(row.sku_count_0sale);
   if (skuCount !== null) {
     acc.sku_count += skuCount;
     acc.has_sku_count = true;
@@ -1123,7 +1130,7 @@ function groupPointOf(
     sku_count_0sale: acc.has_sku_count ? acc.sku_count : null,
     total_sku_carry: acc.has_carry ? acc.carry : null,
     // 與全公司 ovs_carry_ratio 保持一致：有 Carry 但分子全缺時，現行口徑為 0
-    ovs_carry_ratio: acc.has_carry ? acc.sku_count / acc.carry : null,
+    ovs_carry_ratio: acc.has_carry ? acc.sku_count_with_carry / acc.carry : null,
     total_d_item_value: acc.has_d_item ? acc.d_item_value : null,
     d_item_ratio: acc.has_d_item && acc.has_soh ? acc.d_item_value / acc.soh : null,
   };
@@ -1623,8 +1630,11 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
   const rf = sumSkuCount(snapshots.map((row) => row.rf_sku_count));
   const previousRf = sumSkuCount(prevSnapshots.map((row) => row.rf_sku_count));
   const carry = sumSkuCount(snapshots.map((row) => row.sku_carry_count));
-  // 分子與 loadCompanySeries 同一口徑：Σ sku_count_0sale（缺值當 0）÷ Σ 有效 SKU Carry
-  const sku0Total = snapshots.reduce((sum, row) => sum + (row.sku_count_0sale ?? 0), 0);
+  // 分子與 loadCompanySeries 同一口徑：Σ 有效 SKU Carry 店舖的 sku_count_0sale（缺值當 0）÷ Σ 有效 SKU Carry
+  const sku0ForRatio = snapshots.reduce(
+    (sum, row) => (row.sku_carry_count !== null && row.sku_carry_count > 0 ? sum + (row.sku_count_0sale ?? 0) : sum),
+    0,
+  );
 
   return {
     report_date: toDateOnly(batchRow.report_date),
@@ -1644,7 +1654,7 @@ export async function getShopStockWeek(reportDate: string): Promise<ShopStockWee
         ? rf.total - previousRf.total
         : null,
       total_sku_carry: carry.total,
-      ovs_carry_ratio: ratioOf(sku0Total, carry.total),
+      ovs_carry_ratio: ratioOf(sku0ForRatio, carry.total),
       has_d_item: hasDItem,
       total_d_item_qty: totalDItemQty,
       total_d_item_value: totalDItemValue,

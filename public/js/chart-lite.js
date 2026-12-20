@@ -1451,8 +1451,11 @@
     if (!svg) return true;
     const keyStr = String(key);
     const hiddenSet = el.__ctHidden instanceof Set ? el.__ctHidden : (el.__ctHidden = new Set());
-    const allMain = [...svg.querySelectorAll('.ct-series:not(.ct-series-labels)')];
-    const targetGroups = [...svg.querySelectorAll(`.ct-series[data-series-key="${CSS && CSS.escape ? CSS.escape(keyStr) : keyStr}"]`)];
+    const allMain = [...svg.querySelectorAll('.ct-series:not(.ct-series-labels)')].filter(
+      (g) => g.querySelector('path, circle, rect, polyline') !== null,
+    );
+    const escKey = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(keyStr) : keyStr.replace(/"/g, '\\"');
+    const targetGroups = [...svg.querySelectorAll(`.ct-series[data-series-key="${escKey}"]`)];
     if (!targetGroups.length) return !hiddenSet.has(keyStr);
 
     const currentlyHidden = hiddenSet.has(keyStr);

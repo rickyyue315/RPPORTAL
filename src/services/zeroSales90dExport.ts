@@ -1,10 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { Zero90Kpi, Zero90Point } from './zeroSales90d.js';
-
-function sanitizeExcelCell(v: unknown): string {
-  const s = String(v ?? '');
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-}
+import { sanitizeExcelCell } from '../lib/excelSanitize.js';
 
 /**
  * 「90日0銷售（統計）」匯出（PPT 用）。

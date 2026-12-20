@@ -23,13 +23,17 @@
     }
     return csrf;
   }
-  async function aFetch(url, opts = {}) {
+  async function aFetch(url, opts = {}, retried = false) {
     const token = await getCsrf();
     const headers = { ...(opts.headers || {}), 'x-csrf-token': token };
     if (opts.body && !(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
     const res = await fetch(url, { ...opts, headers, credentials: 'same-origin' });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
+      if (!retried && res.status === 403 && /CSRF/i.test(String(data?.error || ''))) {
+        csrf = null;
+        return aFetch(url, opts, true);
+      }
       const err = new Error(data?.error || `請求失敗 (${res.status})`);
       // 保留 status / code：上載批次要靠 409 + DUPLICATE_* 決定是否問「仍要上載」
       err.status = res.status;
@@ -159,6 +163,10 @@
       fillStatsBatchSelect(batchesCache);
       if (!rows.length) {
         body.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">暫無批次</td></tr>';
+        currentBatch = null;
+        itemRows = [];
+        if ($('zs_items_body')) $('zs_items_body').innerHTML = '<tr><td colspan="9" class="text-center text-secondary">暫無批次資料</td></tr>';
+        if ($('zs_items_result')) $('zs_items_result').innerHTML = '';
         AdminPager.render({
           nav: $('zs_batch_page_numbers'),
           range: $('zs_batch_page_range'),
@@ -300,6 +308,7 @@
       const rows = data.items || [];
       itemRows = rows;
       if (!rows.length) {
+        if (res) res.innerHTML = `<div class="text-secondary small">批次 ${esc(currentBatch.slice(0, 8))}｜共 0 筆</div>`;
         body.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">此篩選沒有資料</td></tr>';
         return;
       }
@@ -435,6 +444,7 @@
       if ($('zs_sku_file')) $('zs_sku_file').value = '';
       await loadBatches(true);
       await loadSummary();
+      await loadNoReplyStores();
       refreshRepeatsIfOpen();
     } catch (err) {
       // By SKU 檔錯誤會以 field='sku_file' 回傳逐行原因，直接列出方便對照原表
@@ -948,6 +958,7 @@
   async function refreshAfterDelete() {
     await loadBatches();
     await loadSummary();
+    await loadNoReplyStores();
     refreshRepeatsIfOpen();
     if (currentBatch) await loadItems();
   }
@@ -970,7 +981,9 @@
       $('zs_batch_result').innerHTML = `<div class="alert alert-success">已封存「${esc(data.week_label)}」${note}。</div>`;
       await loadBatches();
       await loadSummary();
+      await loadNoReplyStores();
       refreshRepeatsIfOpen();
+      if (currentBatch === batchId) await loadItems();
     } catch (err) {
       $('zs_batch_result').innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
     }
@@ -983,7 +996,9 @@
       $('zs_batch_result').innerHTML = `<div class="alert alert-success">已重開「${esc(data.week_label || weekLabel)}」，店舖現可補答；下次上載新批次時會再次自動封存。</div>`;
       await loadBatches();
       await loadSummary();
+      await loadNoReplyStores();
       refreshRepeatsIfOpen();
+      if (currentBatch === batchId) await loadItems();
     } catch (err) {
       $('zs_batch_result').innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
     }
@@ -1059,6 +1074,7 @@
       $('zs_batch_result').innerHTML = `<div class="alert alert-success">${msg}</div>`;
       await loadBatches();
       await loadSummary();
+      await loadNoReplyStores();
       refreshRepeatsIfOpen();
       if (currentBatch === batchId) await loadItems();
     } catch (err) {
@@ -1089,6 +1105,7 @@
       syncExportBatchSelect();
       await loadBatches();
       await loadSummary();
+      await loadNoReplyStores();
       refreshRepeatsIfOpen();
       if (currentBatch) await loadItems();
     } catch (err) {
@@ -1228,6 +1245,10 @@
         errBox.textContent = `選擇「${reason.label}」必須填寫補充說明`;
         return;
       }
+      if (!currentBatch) {
+        errBox.textContent = '目前未選擇有效批次，請重新載入';
+        return;
+      }
       saveBtn.disabled = true; saveBtn.textContent = '儲存中…';
       try {
         const saved = await aFetch(`/api/admin/zero-sales/batches/${currentBatch}/items/${item.id}/reply`, {
@@ -1240,6 +1261,8 @@
         // 原地提示、不捲動頁面（避免跳去最底），再重載明細並停留原位
         const y = window.scrollY;
         if (currentBatch) await loadItems({ preserveFocusId: editedId });
+        loadSummary();
+        loadNoReplyStores();
         const action = saved?.entered ? '已代填回覆' : '已更新回覆';
         zsDeleteResult(`<div class="alert alert-success">${action}：${esc(editedLabel)}。</div>`, false);
         if (typeof y === 'number') window.scrollTo(0, y);
@@ -1662,8 +1685,11 @@
       loadSummary();
       loadNoReplyStores();
     };
-    // 供頂部「立即更新」一併重新整理（重複上榜收起時不載入）
+    // 供頂部「立即更新」與「總覽」分頁重新整理（重複上榜收起時不載入）
     globalThis.__zsRefresh = () => { started = true; loadBatches(); loadReasons(); loadSummary(); loadNoReplyStores(); refreshRepeatsIfOpen(); };
+    globalThis.__zsSummaryRefresh = () => { loadSummary(); };
+    // 總覽頁的零銷售 KPI 卡預設可見，直接載入以免永遠停在「載入中…」
+    loadSummary();
     const anchor = $('zs_card') || $('zs_batches_body');
     if (!('IntersectionObserver' in window)) { start(); return; }
     const io = new IntersectionObserver((entries) => {
@@ -1707,11 +1733,20 @@
         btn.addEventListener('click', async () => {
           const row = rows.find((x) => x.code === btn.dataset.zsReasonToggle);
           if (!row) return;
-          await aFetch('/api/admin/zero-sales/reasons', {
-            method: 'PUT',
-            body: JSON.stringify({ code: row.code, label: row.label, sort_order: row.sort_order, active: btn.dataset.active === '1', require_note: row.require_note }),
-          });
-          await loadReasons();
+          btn.disabled = true;
+          try {
+            await aFetch('/api/admin/zero-sales/reasons', {
+              method: 'PUT',
+              body: JSON.stringify({ code: row.code, label: row.label, sort_order: row.sort_order, active: btn.dataset.active === '1', require_note: row.require_note }),
+            });
+            await loadReasons();
+          } catch (err) {
+            if ($('zs_reason_result')) {
+              $('zs_reason_result').innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
+            }
+          } finally {
+            btn.disabled = false;
+          }
         });
       });
     } catch (err) {

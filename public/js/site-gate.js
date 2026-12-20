@@ -264,6 +264,7 @@
     const input = document.getElementById('site_code');
     if (input) {
       input.value = site;
+      input.defaultValue = site;
       input.readOnly = true;
       input.setAttribute('aria-readonly', 'true');
       // Trigger the page's own validateSite (urgent.js / sales.js / return.js
@@ -285,6 +286,10 @@
       field.setAttribute('aria-readonly', 'true');
     }
     renderLockBar(site, shop);
+    document.dispatchEvent(new CustomEvent('portal:store-info', {
+      detail: { site_code: site, shop: shop || '' },
+    }));
+    try { window.portalNavBadges?.refresh?.(); } catch {}
     // Excel hint: rows must belong to the locked shop.
     const drop = document.getElementById('file_drop');
     if (drop && site) {

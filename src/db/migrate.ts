@@ -38,7 +38,11 @@ export async function migrate(): Promise<void> {
         await client.query('COMMIT');
         console.log(`[migrate] applied ${file}`);
       } catch (err) {
-        await client.query('ROLLBACK');
+        try {
+          await client.query('ROLLBACK');
+        } catch (rbErr) {
+          console.error(`[migrate] rollback failed ${file}`, rbErr);
+        }
         console.error(`[migrate] failed ${file}`, err);
         throw err;
       }

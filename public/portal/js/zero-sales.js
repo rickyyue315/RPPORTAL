@@ -297,7 +297,7 @@
     if (statusVal === 'repeat') {
       params.set('repeat', '1');
     } else if (statusVal === 'auto') {
-      params.set('status', 'replied');
+      params.set('auto', '1');
     } else if (statusVal) {
       params.set('status', statusVal);
     }
@@ -305,8 +305,8 @@
     if (batch && batch !== 'all') params.set('batch_id', batch);
     const q = ($('f_search') ? $('f_search').value : '').trim();
     const onlyWh = Boolean($('f_only_wh') && $('f_only_wh').checked);
+    if (onlyWh) params.set('only_wh', '1');
     if (q) params.set('q', q);
-    else if (onlyWh) params.set('q', 'Warehouse');
     return params;
   }
 
@@ -792,11 +792,15 @@
     const sel = $('reply_reason');
     const req = $('reply_note_req');
     if (!sel || !req) return;
-    const val = String(sel.value || '').toLowerCase();
+    const code = String(sel.value || '');
+    const found = reasons.find((r) => r.code === code);
+    const val = code.toLowerCase();
     const text = sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '';
-    const isOther = val === 'other' || text.includes('其他');
-    req.textContent = isOther ? '選擇「其他」必須填寫補充說明' : '選填（建議簡述跟進動作）';
-    req.classList.toggle('reply-note-req--warn', isOther);
+    const isRequired = found && typeof found.require_note === 'boolean'
+      ? found.require_note
+      : (val === 'other' || text.includes('其他'));
+    req.textContent = isRequired ? `選擇「${text || '此原因'}」必須填寫補充說明` : '選填（建議簡述跟進動作）';
+    req.classList.toggle('reply-note-req--warn', isRequired);
   }
 
   function renderReplySkuCard(it) {
@@ -1026,11 +1030,19 @@
     document.dispatchEvent(new CustomEvent('portal:store-info', {
       detail: { site_code: site, shop: '' },
     }));
+    try { window.portalNavBadges?.refresh?.(); } catch {}
     if (window.portalNavBadges && window.portalNavBadges.counts) {
       renderDesignatedBanner(Number(window.portalNavBadges.counts.designated_sku) || 0);
     }
-    await loadReasons();
-    await loadBatches();
-    await loadList();
+    try {
+      await loadReasons();
+      await loadBatches();
+      await loadList();
+    } catch (err) {
+      const msg = (err && err.message) || '載入零銷售資料失敗，請重新整理再試';
+      p.showAlert($('list_error'), 'error', p.escapeHtml(msg));
+      if ($('zs_list')) $('zs_list').innerHTML = `<div class="empty">${p.escapeHtml(msg)}</div>`;
+      if ($('zs_cards')) $('zs_cards').innerHTML = '';
+    }
   })();
 })();

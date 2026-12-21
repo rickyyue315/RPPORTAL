@@ -676,13 +676,14 @@
         <section class="tab-panel" id="panel-methodology">
           <div class="guide-nav" id="guide_nav">
             <span class="fw-700" style="color:var(--ink);font-size:12.5px;margin-right:4px;">🖼️ 圖解導覽：</span>
-            <button type="button" class="guide-pill active" data-guide-filter="all">全部 9 張圖解</button>
+            <button type="button" class="guide-pill active" data-guide-filter="all">全部 10 項圖解與策略</button>
             <button type="button" class="guide-pill" data-guide-filter="gmroi">1–4. GMROI 與四大參數（官方原圖）</button>
             <button type="button" class="guide-pill" data-guide-filter="problem">5. P1 / P2 / P3 問題評分</button>
             <button type="button" class="guide-pill" data-guide-filter="retention">6. 保留分級與理想 SKU</button>
             <button type="button" class="guide-pill" data-guide-filter="quadrant">7. 5 大管理處置象限</button>
             <button type="button" class="guide-pill" data-guide-filter="alerts">8. 7 大採購行動警示</button>
             <button type="button" class="guide-pill" data-guide-filter="stock_bubble">9. 店舖存貨四象限氣泡圖</button>
+            <button type="button" class="guide-pill" data-guide-filter="gmroi_strategy">10. GMROI × Safety × 派貨策略指南</button>
           </div>
 
           <div class="guide-section" data-guide="gmroi">
@@ -1025,6 +1026,693 @@
 
               <div class="stk-guide-tip">
                 💡 <strong>互動小貼士：</strong>在「🏪 店舖存貨與呆貨」分頁的氣泡圖選擇「<strong>按 OM</strong>」後，直接<strong>點一下任何 OM 氣泡</strong>即可深入查看該區最差 Top 10 與最佳 Best 10 店舖；滑鼠移到氣泡上可看確實數字，移到圖例標籤可高亮同組氣泡。
+              </div>
+            </div>
+          </div>
+
+          <!-- GUIDE 10: GMROI × Safety × Allocation Strategy Guide -->
+          <div class="guide-section" data-guide="gmroi_strategy" id="exec_gmroi_strategy_guide">
+            <div class="infog-card">
+              <div class="infog-tag">策略與計算指南 10 / 10（香港繁體書面語・修訂版 v3）</div>
+              <div class="gsg-wrap">
+
+                <!-- Hero -->
+                <div class="gsg-hero">
+                  <div class="gsg-hero-kicker">RETAIL MERCHANDISING &amp; INVENTORY STRATEGY BRIEFING</div>
+                  <h4>GMROI、安全庫存設定、派貨與低毛利快流策略</h4>
+                  <div class="gsg-hero-sub">如何有效闡述「引入低毛利名牌快流貨品」的商業價值，並以量化公式計算合理存貨與派貨比率</div>
+                  <div class="gsg-hero-meta">
+                    <span><strong>對象：</strong>管理層 / 採購部（Buyer） / 營運與供應鏈（RP Team 及店舖）</span>
+                    <span><strong>倉配基準：</strong>D001 總倉 → 店舖貨期 2 日</span>
+                    <span><strong>版本：</strong>2026 年 12 月（修訂版 v3）</span>
+                  </div>
+                </div>
+
+                <div class="gsg-callout-amber">
+                  <strong>本指南核心目的：</strong>回應零售團隊最常見的三大疑問 — ① <strong>理論與溝通層面</strong>：為何團隊普遍傾向銷售高毛利貨品，公司仍需引入低毛利名牌快流貨品？其與 Safety 設定及派貨如何配合？ ② <strong>量化與執行層面</strong>：合理 Safety 天數、D001（2 日配送）對店舖的派貨比率、供應商長貨期（如 30 日）影響，以及快流與高毛利貨品的比重應如何計算？ ③ <strong>月度監察與分工</strong>：RP Team、Buyer 與店舖（含店舖自行申請 Safety 調整機制）如何有效協作？
+                </div>
+
+                <!-- 01 -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">01</span>
+                    <h4>釐清迷思：高毛利率（GP%）不等於高回報（核心公式）</h4>
+                  </div>
+                  <div class="gsg-quote">「GP% 僅反映單件貨品售出時的毛利比例；GMROI 才代表每投入 $1 存貨本金於倉庫或貨架一年，能為公司賺取多少毛利。」</div>
+                  <p class="gsg-p">要令財務、採購及營運部門站在同一評估基準，必須將焦點由單純的「毛利率（GP%）」轉移至「存貨毛利投資回報率（GMROI）」。財務上精確計算公式如下：</p>
+                  <div class="gsg-formula">
+                    GMROI &nbsp;=&nbsp;
+                    <span class="gsg-frac"><span class="num">全年毛利額</span><span class="den">平均存貨成本</span></span>
+                    &nbsp;=&nbsp;
+                    <span class="gsg-frac"><span class="num">GP%</span><span class="den">1 − GP%</span></span>
+                    &nbsp;×&nbsp; 存貨周轉率
+                  </div>
+                  <div class="gsg-note"><strong>註：</strong>口頭溝通時可簡化為「GP% × 周轉率」；實務核算須以成本為分母（GP% ÷ (1 − GP%)），高周轉貨品的回報放大效應實際上比簡化版更顯著。</div>
+
+                  <div class="gsg-sub-h">以同樣 $100 存貨成本投入一年為例的回報對比</div>
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th>貨品類型</th>
+                          <th>商品角色</th>
+                          <th class="ctr-col">GP%</th>
+                          <th class="ctr-col">年周轉次數</th>
+                          <th class="num-col">全年銷售額</th>
+                          <th class="num-col">全年毛利額</th>
+                          <th class="num-col">GMROI</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="row-good">
+                          <td><strong>名牌快流</strong></td>
+                          <td><span class="gsg-badge gsg-b-teal">引流引擎</span></td>
+                          <td class="ctr-col"><strong>15%</strong></td>
+                          <td class="ctr-col">12 次（每月周轉）</td>
+                          <td class="num-col">$1,412</td>
+                          <td class="num-col"><strong>$212</strong></td>
+                          <td class="num-col"><strong>2.12x（212%）</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>高 GP 中慢流</strong></td>
+                          <td><span class="gsg-badge gsg-b-blue">主要利潤款</span></td>
+                          <td class="ctr-col"><strong>45%</strong></td>
+                          <td class="ctr-col">2 次（半年周轉）</td>
+                          <td class="num-col">$364</td>
+                          <td class="num-col"><strong>$164</strong></td>
+                          <td class="num-col">1.64x（164%）</td>
+                        </tr>
+                        <tr class="row-bad">
+                          <td><strong>高 GP 滯銷貨</strong></td>
+                          <td><span class="gsg-badge gsg-b-red">資金黑洞</span></td>
+                          <td class="ctr-col"><strong>50%</strong></td>
+                          <td class="ctr-col">0.8 次</td>
+                          <td class="num-col">$160</td>
+                          <td class="num-col">$80</td>
+                          <td class="num-col" style="color:#b91c1c;"><strong>0.80x（80%）</strong></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 1｜同樣投入 $100 存貨成本一年：全年毛利額與 GMROI 對比</div>
+                    <div class="gsg-chart-sub">低毛利名牌快流憑高周轉跑贏高 GP 中慢流 +29%，更跑贏滯銷貨 +165%（尚未計入連帶銷售效益）</div>
+                    <svg viewBox="0 0 680 142" role="img" aria-label="全年毛利額與 GMROI 對比">
+                      <line x1="160" y1="18" x2="160" y2="118" stroke="#cbd5e1" stroke-width="1"/>
+                      <line x1="250" y1="18" x2="250" y2="118" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="340" y1="16" x2="340" y2="118" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3,3"/>
+                      <line x1="430" y1="18" x2="430" y2="118" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="520" y1="18" x2="520" y2="118" stroke="#e2e8f0" stroke-width="1"/>
+                      <text x="340" y="12" text-anchor="middle" font-size="9.5" fill="#475569" font-weight="700">回本線 1.0x ($100)</text>
+                      <text x="150" y="37" text-anchor="end" font-size="10.5" fill="#0f2744" font-weight="700">名牌快流 (15% GP)</text>
+                      <text x="150" y="50" text-anchor="end" font-size="9" fill="#64748b">年轉 12 次</text>
+                      <rect x="160" y="26" width="382" height="24" rx="4" fill="#1384a7"/>
+                      <text x="550" y="42" font-size="10.5" fill="#0e7490" font-weight="800">$212 / 2.12x</text>
+                      <text x="150" y="71" text-anchor="end" font-size="10.5" fill="#0f2744" font-weight="700">高 GP 慢流 (45% GP)</text>
+                      <text x="150" y="84" text-anchor="end" font-size="9" fill="#64748b">年轉 2 次</text>
+                      <rect x="160" y="60" width="295" height="24" rx="4" fill="#1e4976"/>
+                      <text x="463" y="76" font-size="10.5" fill="#1e3a8a" font-weight="800">$164 / 1.64x</text>
+                      <text x="150" y="105" text-anchor="end" font-size="10.5" fill="#991b1b" font-weight="700">高 GP 滯銷貨 (50% GP)</text>
+                      <text x="150" y="117" text-anchor="end" font-size="9" fill="#64748b">年轉 0.8 次</text>
+                      <rect x="160" y="94" width="144" height="24" rx="4" fill="#dc2626"/>
+                      <text x="312" y="110" font-size="10.5" fill="#b91c1c" font-weight="800">$80 / 0.80x（低於成本）</text>
+                      <text x="160" y="134" text-anchor="middle" font-size="9" fill="#64748b">$0</text>
+                      <text x="250" y="134" text-anchor="middle" font-size="9" fill="#64748b">$50 (0.5x)</text>
+                      <text x="340" y="134" text-anchor="middle" font-size="9" fill="#475569" font-weight="700">$100 (1.0x)</text>
+                      <text x="430" y="134" text-anchor="middle" font-size="9" fill="#64748b">$150 (1.5x)</text>
+                      <text x="520" y="134" text-anchor="middle" font-size="9" fill="#64748b">$200 (2.0x)</text>
+                    </svg>
+                  </div>
+
+                  <div class="gsg-grid-2">
+                    <div class="gsg-card gsg-top-teal">
+                      <div class="gsg-kicker gsg-k-teal">隱藏乘數 1｜連帶銷售（ATTACH RATE）</div>
+                      <p>顧客因購買名牌快流貨品而進店，順帶選購高毛利護膚品或配飾。若只計算快流單品的 15% GP，將嚴重低估其對整張單總毛利（Basket Margin）的真實貢獻。</p>
+                    </div>
+                    <div class="gsg-card gsg-top-red">
+                      <div class="gsg-kicker gsg-k-red">隱藏成本 2｜滯銷折舊與資金佔用</div>
+                      <p>高毛利滯銷貨品不單 GMROI 僅得 0.80x，亦需持續承擔倉租、人手及資金成本；最終減價清貨時，實際毛利率將遠低於紙面的 50%。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 02 & 03 -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">02</span>
+                    <h4>四者連動關係：存貨循環與分層管理邏輯</h4>
+                  </div>
+                  <p class="gsg-p">可將公司存貨視為一個投資組合：<strong>分子（毛利額與客流）</strong>由低毛利快流及高毛利利潤款雙軌帶動；<strong>分母（平均存貨成本）</strong>則透過 <strong>Safety 設定</strong> 及 <strong>精準派貨</strong> 嚴格管控。</p>
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 2｜GMROI 價值循環：四項機制如何互相配合</div>
+                    <svg viewBox="0 0 680 135" role="img" aria-label="GMROI 價值循環">
+                      <rect x="6" y="10" width="150" height="86" rx="7" fill="#ffffff" stroke="#0e7490" stroke-width="1.4"/>
+                      <rect x="6" y="10" width="150" height="22" rx="6" fill="#0e7490"/>
+                      <text x="81" y="25" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">1. 低 GP 名牌快流</text>
+                      <text x="81" y="47" text-anchor="middle" font-size="9" fill="#0f2744" font-weight="700">引流引擎 ＋ 提升周轉</text>
+                      <text x="81" y="63" text-anchor="middle" font-size="8.2" fill="#475569">穩定客流、帶動高 GP</text>
+                      <text x="81" y="76" text-anchor="middle" font-size="8.2" fill="#475569">連帶銷售（放大分子）</text>
+                      <path d="M160 53 L174 53 M169 48 L175 53 L169 58" stroke="#64748b" stroke-width="1.8" fill="none"/>
+                      <rect x="178" y="10" width="150" height="86" rx="7" fill="#ffffff" stroke="#1e4976" stroke-width="1.4"/>
+                      <rect x="178" y="10" width="150" height="22" rx="6" fill="#1e4976"/>
+                      <text x="253" y="25" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">2. Safety Stock 設定</text>
+                      <text x="253" y="47" text-anchor="middle" font-size="9" fill="#0f2744" font-weight="700">缺貨與積壓的平衡閥</text>
+                      <text x="253" y="63" text-anchor="middle" font-size="8.2" fill="#475569">釐定合理防缺貨本金</text>
+                      <text x="253" y="76" text-anchor="middle" font-size="8.2" fill="#475569">嚴控分母（平均存貨）</text>
+                      <path d="M332 53 L346 53 M341 48 L347 53 L341 58" stroke="#64748b" stroke-width="1.8" fill="none"/>
+                      <rect x="350" y="10" width="150" height="86" rx="7" fill="#ffffff" stroke="#0f2744" stroke-width="1.4"/>
+                      <rect x="350" y="10" width="150" height="22" rx="6" fill="#0f2744"/>
+                      <text x="425" y="25" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">3. 精準派貨 Allocation</text>
+                      <text x="425" y="47" text-anchor="middle" font-size="9" fill="#0f2744" font-weight="700">資源投放至高效店舖</text>
+                      <text x="425" y="63" text-anchor="middle" font-size="8.2" fill="#475569">避免旺店缺貨、弱店積壓</text>
+                      <text x="425" y="76" text-anchor="middle" font-size="8.2" fill="#475569">維持存貨高速流轉</text>
+                      <path d="M504 53 L518 53 M513 48 L519 53 L513 58" stroke="#64748b" stroke-width="1.8" fill="none"/>
+                      <rect x="522" y="10" width="152" height="86" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="1.6"/>
+                      <rect x="522" y="10" width="152" height="22" rx="6" fill="#d97706"/>
+                      <text x="598" y="25" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">4. 公司整體成果</text>
+                      <text x="598" y="47" text-anchor="middle" font-size="9.2" fill="#92400e" font-weight="800">最大化 GMROI</text>
+                      <text x="598" y="63" text-anchor="middle" font-size="8.2" fill="#78350f">＋ 整體購物籃毛利額</text>
+                      <text x="598" y="76" text-anchor="middle" font-size="8.2" fill="#78350f">＋ 穩健自由現金流</text>
+                      <path d="M598 96 L598 118 L81 118 L81 101" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,3" fill="none"/>
+                      <polygon points="77,104 81,97 85,104" fill="#64748b"/>
+                      <rect x="210" y="109" width="260" height="17" rx="4" fill="#f8fafc"/>
+                      <text x="340" y="121" text-anchor="middle" font-size="8.2" fill="#475569" font-weight="700">回籠現金 → 再投入高回報採購與補貨周期</text>
+                    </svg>
+                  </div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th style="width:15%;">貨品定位</th>
+                          <th style="width:28%;">Safety 設定原則</th>
+                          <th style="width:30%;">派貨 / 補貨策略</th>
+                          <th style="width:27%;">風險提示</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="row-good">
+                          <td><strong>低 GP 名牌快流</strong><br/><span class="gsg-badge gsg-b-teal" style="margin-top:3px;">引流引擎</span></td>
+                          <td>維持<strong>高服務水平（低缺貨容忍度）</strong>，但不以盲目囤貨達成；應以「短周期、高頻次補貨」取代「過高安全庫存」。</td>
+                          <td><strong>少量多批、快速補貨</strong>，優先保障高人流店舖有貨；D001 總倉保留緩衝存貨作動態補派（D001 → 店舖僅需 2 日）。</td>
+                          <td>① 缺貨即流失整張單連帶消費及熟客；<br/>② 過量派貨轉為慢流，15% GP 缺乏減價緩衝，極易造成虧損。</td>
+                        </tr>
+                        <tr>
+                          <td><strong>高 GP 慢流 / 利潤款</strong><br/><span class="gsg-badge gsg-b-blue" style="margin-top:3px;">利潤引擎</span></td>
+                          <td><strong>嚴格收緊 Safety</strong>，滿足基本陳列（Min Display）及合理補貨期即可；避免以高 Safety 掩蓋銷售預測偏差。</td>
+                          <td>按店舖人流及目標客群精準派貨，避免平均分配；慢流店舖應減少鋪貨或由 D001 按銷量補派。</td>
+                          <td>常見誤區是因毛利率高而過度囤積，導致平均存貨分母不斷膨脹，拖低整體 GMROI。</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-callout-blue"><strong>營運與供應鏈核心共識：</strong>「Safety 並非越高越安全；快流貨品重在『不缺貨』以保客流，高毛利慢流貨品重在『不積壓』以保現金。精準派貨方能同時實現低存貨與高滿足率。」</div>
+
+                  <div class="gsg-sec-title" style="margin-top:14px;">
+                    <span class="gsg-sec-num">03</span>
+                    <h4>回應「偏向銷售高 GP」的 3 項跨部門溝通重點與 KPI 調整</h4>
+                  </div>
+                  <div class="gsg-grid-3">
+                    <div class="gsg-card gsg-top-teal">
+                      <div class="gsg-kicker gsg-k-teal">重點 1｜回應只看單品 GP%</div>
+                      <h5>紙面毛利 vs 實際現金</h5>
+                      <p>「GP% 只是價牌上的百分比；毛利額乘以周轉率（GMROI）才是真正為公司帶來現金回流的指標。」</p>
+                    </div>
+                    <div class="gsg-card gsg-top-amber">
+                      <div class="gsg-kicker gsg-k-amber">重點 2｜回應抗拒引入快流</div>
+                      <h5>最具效益的獲客成本</h5>
+                      <p>「引入低毛利名牌快流本質上是成本最低的引流推廣；若缺乏這批貨品，公司需投入更高廣告費吸引同一客群，扣除獲客成本後未必更有利潤。」</p>
+                    </div>
+                    <div class="gsg-card gsg-top-navy">
+                      <div class="gsg-kicker gsg-k-navy">重點 3｜建立全公司共識</div>
+                      <h5>著眼整體購物籃毛利</h5>
+                      <p>「目標並非單純售出最高毛利率的一件貨品，而是以最低存貨本金，最大化整張單的總毛利額（Basket Margin）及整體資金回報。」</p>
+                    </div>
+                  </div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th style="width:18%;">部門 / 角色</th>
+                          <th style="width:38%;">常見舊有 KPI（易引發偏頗行為）</th>
+                          <th style="width:44%;">建議調整 KPI（對準 GMROI 與客流目標）</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>管理層 / Finance</strong></td>
+                          <td>只追蹤整體 GP% 升跌</td>
+                          <td>轉為並重 <strong>類別 GMROI</strong>、存貨現金回收期及自由現金流</td>
+                        </tr>
+                        <tr>
+                          <td><strong>採購部（Buyer）</strong></td>
+                          <td>單品 GP%（導致不願引入名牌快流）</td>
+                          <td><strong>類別 GMROI</strong> ＋ 總毛利額 ＋ 快流有貨率（In-stock Rate）</td>
+                        </tr>
+                        <tr>
+                          <td><strong>營運 / 店舖 / RP</strong></td>
+                          <td>只問缺貨、不問存貨（導致過度要求加 Safety 與派貨）</td>
+                          <td>快流不斷貨率 ＋ <strong>全公司（D001＋店舖）周轉天數</strong> ＋ 滯銷存貨比率</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <!-- 04 -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">04</span>
+                    <h4>計算合理比率的三層框架：以目標 GMROI 鎖定 DOS 上限</h4>
+                  </div>
+                  <div class="gsg-step-flow">
+                    <div class="gsg-card gsg-top-navy">
+                      <div class="gsg-kicker gsg-k-navy">STEP 1｜鎖定上限</div>
+                      <h5>以 GMROI 反推 DOS 上限</h5>
+                      <p>按公司要求的最低 GMROI，反推不同 GP% 貨品的最高平均存貨天數，劃定 Safety 邊界。</p>
+                    </div>
+                    <div class="gsg-step-arrow">➔</div>
+                    <div class="gsg-card gsg-top-teal">
+                      <div class="gsg-kicker gsg-k-teal">STEP 2｜計算安全水位</div>
+                      <h5>以統計公式計算 Safety</h5>
+                      <p>按銷量波動、補貨貨期及服務水平（Z 值）計算，並結合缺貨連帶損失劃分檔次。</p>
+                    </div>
+                    <div class="gsg-step-arrow">➔</div>
+                    <div class="gsg-card gsg-top-amber">
+                      <div class="gsg-kicker gsg-k-amber">STEP 3｜劃分倉店比率</div>
+                      <h5>D001 集中緩衝動態派貨</h5>
+                      <p>善用 D001 → 店舖僅需 2 日的優勢，將波動緩衝保留於總倉，店舖只維持基本銷量或 Min Display。</p>
+                    </div>
+                  </div>
+
+                  <div class="gsg-formula">
+                    最高平均存貨天數 (DOS) &nbsp;=&nbsp;
+                    <span class="gsg-frac"><span class="num">365</span><span class="den">目標周轉率</span></span>
+                    &nbsp;=&nbsp;
+                    <span class="gsg-frac"><span class="num">365 × GP%</span><span class="den">(1 − GP%) × 目標 GMROI</span></span>
+                  </div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th>貨品類型 / 定位</th>
+                          <th class="ctr-col">GP%</th>
+                          <th class="num-col">目標 GMROI 2.0x</th>
+                          <th class="num-col">目標 GMROI 2.5x</th>
+                          <th class="num-col">目標 GMROI 3.0x</th>
+                          <th>管理解讀（以 2.5x 為例）</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="row-good">
+                          <td><strong>名牌快流</strong></td>
+                          <td class="ctr-col"><strong>15%</strong></td>
+                          <td class="num-col">32.2 日</td>
+                          <td class="num-col"><strong>25.8 日</strong></td>
+                          <td class="num-col">21.5 日</td>
+                          <td>全公司（D001＋店舖）上限 25.8 日；詳見下方 2 日倉配及 30 日貨期拆解</td>
+                        </tr>
+                        <tr>
+                          <td><strong>品牌主力快流</strong></td>
+                          <td class="ctr-col"><strong>20%</strong></td>
+                          <td class="num-col">45.6 日</td>
+                          <td class="num-col"><strong>36.5 日</strong></td>
+                          <td class="num-col">30.4 日</td>
+                          <td>維持每週／每 3 日由 D001 密補，將緩衝重心設於總倉</td>
+                        </tr>
+                        <tr>
+                          <td><strong>中低毛利常銷</strong></td>
+                          <td class="ctr-col"><strong>25%</strong></td>
+                          <td class="num-col">60.8 日</td>
+                          <td class="num-col"><strong>48.7 日</strong></td>
+                          <td class="num-col">40.6 日</td>
+                          <td>約 7 週上限；須留意推廣前提前入貨會推高存貨分母</td>
+                        </tr>
+                        <tr>
+                          <td><strong>均衡常銷主力</strong></td>
+                          <td class="ctr-col"><strong>30%</strong></td>
+                          <td class="num-col">78.2 日</td>
+                          <td class="num-col"><strong>62.6 日</strong></td>
+                          <td class="num-col">52.1 日</td>
+                          <td>約 2 個月；緩衝空間較充裕，保持穩定補貨節奏</td>
+                        </tr>
+                        <tr>
+                          <td><strong>中高 GP 利潤款</strong></td>
+                          <td class="ctr-col"><strong>40%</strong></td>
+                          <td class="num-col">121.7 日</td>
+                          <td class="num-col"><strong>97.3 日</strong></td>
+                          <td class="num-col">81.1 日</td>
+                          <td>約 3.2 個月；避免過度鋪貨至低人流分店</td>
+                        </tr>
+                        <tr>
+                          <td><strong>高 GP 慢流 / 獨家</strong></td>
+                          <td class="ctr-col"><strong>45%</strong></td>
+                          <td class="num-col">149.3 日</td>
+                          <td class="num-col"><strong>119.5 日</strong></td>
+                          <td class="num-col">99.5 日</td>
+                          <td>雖近 4 個月上限，為防滯銷不應用盡額度</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 3｜GP% 越低，可容忍 DOS 上限越緊（以目標 GMROI = 2.5x 為基準）</div>
+                    <svg viewBox="0 0 680 120" role="img" aria-label="不同 GP% 的 DOS 上限">
+                      <line x1="48" y1="94" x2="655" y2="94" stroke="#94a3b8" stroke-width="1"/>
+                      <line x1="48" y1="74" x2="655" y2="74" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="48" y1="54" x2="655" y2="54" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="48" y1="34" x2="655" y2="34" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="48" y1="14" x2="655" y2="14" stroke="#e2e8f0" stroke-width="1"/>
+                      <text x="42" y="97" text-anchor="end" font-size="8.2" fill="#64748b">0 日</text>
+                      <text x="42" y="77" text-anchor="end" font-size="8.2" fill="#64748b">40 日</text>
+                      <text x="42" y="57" text-anchor="end" font-size="8.2" fill="#64748b">80 日</text>
+                      <text x="42" y="37" text-anchor="end" font-size="8.2" fill="#64748b">120 日</text>
+                      <text x="42" y="17" text-anchor="end" font-size="8.2" fill="#64748b">160 日</text>
+                      <rect x="74" y="77.9" width="17" height="16.1" fill="#94a3b8" rx="2"/><rect x="93" y="81.1" width="17" height="12.9" fill="#1384a7" rx="2"/><rect x="112" y="83.2" width="17" height="10.8" fill="#0f2744" rx="2"/>
+                      <text x="101.5" y="77" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">26</text><text x="101.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">15% GP</text>
+                      <rect x="174" y="71.2" width="17" height="22.8" fill="#94a3b8" rx="2"/><rect x="193" y="75.7" width="17" height="18.3" fill="#1384a7" rx="2"/><rect x="212" y="78.8" width="17" height="15.2" fill="#0f2744" rx="2"/>
+                      <text x="201.5" y="71" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">37</text><text x="201.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">20% GP</text>
+                      <rect x="274" y="63.6" width="17" height="30.4" fill="#94a3b8" rx="2"/><rect x="293" y="69.6" width="17" height="24.4" fill="#1384a7" rx="2"/><rect x="312" y="73.7" width="17" height="20.3" fill="#0f2744" rx="2"/>
+                      <text x="301.5" y="65" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">49</text><text x="301.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">25% GP</text>
+                      <rect x="374" y="54.9" width="17" height="39.1" fill="#94a3b8" rx="2"/><rect x="393" y="62.7" width="17" height="31.3" fill="#1384a7" rx="2"/><rect x="412" y="67.9" width="17" height="26.1" fill="#0f2744" rx="2"/>
+                      <text x="401.5" y="58" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">63</text><text x="401.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">30% GP</text>
+                      <rect x="474" y="33.1" width="17" height="60.9" fill="#94a3b8" rx="2"/><rect x="493" y="45.3" width="17" height="48.7" fill="#1384a7" rx="2"/><rect x="512" y="53.4" width="17" height="40.6" fill="#0f2744" rx="2"/>
+                      <text x="501.5" y="41" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">97</text><text x="501.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">40% GP</text>
+                      <rect x="574" y="19.3" width="17" height="74.7" fill="#94a3b8" rx="2"/><rect x="593" y="34.2" width="17" height="59.8" fill="#1384a7" rx="2"/><rect x="612" y="44.2" width="17" height="49.8" fill="#0f2744" rx="2"/>
+                      <text x="601.5" y="30" text-anchor="middle" font-size="8.8" fill="#0e7490" font-weight="800">119</text><text x="601.5" y="108" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">45% GP</text>
+                      <rect x="200" y="1" width="10" height="7" fill="#94a3b8" rx="1"/><text x="214" y="8" font-size="8" fill="#475569">GMROI 2.0x</text>
+                      <rect x="285" y="1" width="10" height="7" fill="#1384a7" rx="1"/><text x="299" y="8" font-size="8" fill="#0e7490" font-weight="700">GMROI 2.5x（圖上數值）</text>
+                      <rect x="425" y="1" width="10" height="7" fill="#0f2744" rx="1"/><text x="439" y="8" font-size="8" fill="#0f2744">GMROI 3.0x</text>
+                    </svg>
+                  </div>
+
+                  <div class="gsg-callout-amber">
+                    <div style="font-weight:800;color:#92400e;margin-bottom:5px;">實戰拆解：D001 → 店舖僅需 2 日的緩衝空間，以及「若供應商送入 D001 需時 30 日」的處理（以 15% GP、上限 25.8 日計）</div>
+                    <div class="gsg-tbl-wrap" style="margin:4px 0 6px 0;">
+                      <table class="gsg-tbl">
+                        <thead>
+                          <tr>
+                            <th style="width:35%;">供應商→D001 貨期與會計口徑情境</th>
+                            <th class="ctr-col" style="width:11%;">店舖現貨</th>
+                            <th class="ctr-col" style="width:12%;">D001 Cycle</th>
+                            <th class="ctr-col" style="width:12%;">供應商在途</th>
+                            <th style="width:30%;">剩餘 D001 Safety 空間 / 管理結論</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr class="row-good">
+                            <td><strong>A. 每週到貨（R = 7 日），只計現貨</strong></td>
+                            <td class="ctr-col">4–6 日</td>
+                            <td class="ctr-col">3.5 日</td>
+                            <td class="ctr-col">不計</td>
+                            <td><strong>剩 16–18 日</strong>（比傳統慢配闊近一倍）</td>
+                          </tr>
+                          <tr>
+                            <td><strong>B. 每兩週到貨（R = 14 日），只計現貨</strong></td>
+                            <td class="ctr-col">4–6 日</td>
+                            <td class="ctr-col">7.0 日</td>
+                            <td class="ctr-col">不計</td>
+                            <td><strong>剩 13–15 日</strong></td>
+                          </tr>
+                          <tr class="row-warn">
+                            <td><strong>C. 供應商貨期 30 日（到倉入賬、分批滾動訂貨）</strong></td>
+                            <td class="ctr-col">4–6 日</td>
+                            <td class="ctr-col">3.5–7 日</td>
+                            <td class="ctr-col">未到倉不計</td>
+                            <td><strong>剩 13–18 日</strong>；但 Safety 按 √30 放大（約為 7 日貨期的 2.1 倍），<strong>切忌一次訂足 30 日貨</strong></td>
+                          </tr>
+                          <tr class="row-bad">
+                            <td><strong>D. 供應商貨期 30 日（FOB 裝船即計入存貨）</strong></td>
+                            <td class="ctr-col">4–6 日</td>
+                            <td class="ctr-col">3.5–7 日</td>
+                            <td class="ctr-col" style="color:#b91c1c;"><strong>30.0 日</strong></td>
+                            <td><strong style="color:#b91c1c;">已超 25.8 日上限</strong>（合共約 45 日 DOS → GMROI 僅 <strong>1.43x</strong>）；須改本地結算／提 GP%／類別綜合考核</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style="font-size:12px;color:#78350f;">
+                      <strong>兩大重點：</strong>① 情境 A 的「16–18 日」只屬財務紅線而非必須填滿；若店舖 5 日＋D001 現貨 7 日＝全公司 <strong>12 日 DOS</strong>，15% GP 快流的 GMROI 可高達 <strong>5.37x</strong>（＝ 15%/85% × 365/12）。② 遇 <strong>30 日長貨期</strong>時，若為到倉入賬，必須改用<strong>分批滾動落單（每週／每兩週到貨）</strong>壓低 Cycle Stock，並將安全緩衝集中留於 D001。
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 05 -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">05</span>
+                    <h4>Step 2：Safety Stock 統計公式與邊際成本陷阱</h4>
+                  </div>
+                  <p class="gsg-p">統一按固定百分比增加安全庫存，會導致銷量穩定的快流貨品過度囤積，而波動較大的暢銷貨品依然缺貨。較科學的做法是按銷量波動及補貨貨期計算：</p>
+                  <div class="gsg-grid-2">
+                    <div class="gsg-formula" style="margin:0;">
+                      <div style="font-size:11.5px;color:#64748b;margin-bottom:3px;">貨期穩定版（最常用）</div>
+                      SS = Z × σ<sub>d</sub> × √L
+                    </div>
+                    <div class="gsg-formula" style="margin:0;">
+                      <div style="font-size:11.5px;color:#64748b;margin-bottom:3px;">貨期亦不穩定時（完整版）</div>
+                      SS = Z × √( L · σ<sub>d</sub>² + d̄² · σ<sub>L</sub>² )
+                    </div>
+                  </div>
+                  <div class="gsg-note"><strong>參數說明：</strong>Z = 服務水平係數 ｜ σ<sub>d</sub> = 每日銷量標準差 ｜ L = 補貨貨期（日） ｜ d̄ = 日均銷量 ｜ σ<sub>L</sub> = 貨期波動標準差（日）</div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th class="ctr-col">不缺貨率 (CSL)</th>
+                          <th class="ctr-col">Z 值</th>
+                          <th>計算值（日均 10、σ<sub>d</sub>=3、L=7）</th>
+                          <th class="ctr-col">建議取整</th>
+                          <th class="ctr-col">佔貨期銷量</th>
+                          <th>適用貨品定位</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr><td class="ctr-col">85%</td><td class="ctr-col">1.04</td><td>8.3（0.8 日）</td><td class="ctr-col">9 件</td><td class="ctr-col">13%</td><td>高 GP 慢流 / 替代性較高的款式</td></tr>
+                        <tr><td class="ctr-col">90%</td><td class="ctr-col">1.28</td><td>10.2（1.0 日）</td><td class="ctr-col">11 件</td><td class="ctr-col">16%</td><td>一般常銷主力款</td></tr>
+                        <tr class="row-good"><td class="ctr-col"><strong>95%</strong></td><td class="ctr-col"><strong>1.65</strong></td><td>13.1（1.3 日）</td><td class="ctr-col"><strong>14 件</strong></td><td class="ctr-col"><strong>20%</strong></td><td><strong>名牌快流 / 重點引流款（基準線）</strong></td></tr>
+                        <tr class="row-hl"><td class="ctr-col"><strong>98%</strong></td><td class="ctr-col"><strong>2.05</strong></td><td>16.3（1.6 日）</td><td class="ctr-col"><strong>17 件</strong></td><td class="ctr-col"><strong>24%</strong></td><td>極核心、缺貨即流失熟客的王牌 SKU</td></tr>
+                        <tr class="row-bad"><td class="ctr-col"><strong>99%</strong></td><td class="ctr-col"><strong>2.33</strong></td><td>18.5（1.9 日）</td><td class="ctr-col"><strong>19 件</strong></td><td class="ctr-col"><strong>27%</strong></td><td><span class="gsg-badge gsg-b-red">邊際成本過高</span> 較 95% 多佔 +41% 本金（按 Z 值）</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-callout-blue">
+                    <strong>套用「D001 → 店舖僅需 2 日」的效益：</strong>在相同銷量與波動下（日均 10 件、σ<sub>d</sub> = 3、95% 服務水平），於 <strong>L = 2 日</strong> 條件下，店舖端所需 Safety 僅為 1.65 × 3 × √2 ≈ <strong>7 件（0.7 日）</strong>，較 L = 7 日的 14 件節省達 <strong>47%（近一半）</strong>。因此店舖不宜囤積過高 Safety，真正需防範波動的貨期是供應商 → D001。
+                  </div>
+
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 4｜邊際成本陷阱：服務水平超過 95% 後，Safety Stock 呈陡峭上升</div>
+                    <div class="gsg-chart-sub">以 95%（Z = 1.65）為基準 = 100%；升至 99% 僅提升 4% 滿足率，卻需多佔 +41% 安全庫存；升至 99.9% 更急增 +87%</div>
+                    <svg viewBox="0 0 680 155" role="img" aria-label="服務水平與安全庫存邊際成本曲線">
+                      <rect x="360" y="14" width="265" height="106" fill="#fef2f2"/>
+                      <text x="450" y="27" text-anchor="middle" font-size="8.8" fill="#b91c1c" font-weight="800">高成本遞減區（資金回報急速惡化）</text>
+                      <line x1="56" y1="120" x2="625" y2="120" stroke="#94a3b8" stroke-width="1"/>
+                      <line x1="56" y1="95" x2="625" y2="95" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="56" y1="70" x2="625" y2="70" stroke="#0e7490" stroke-width="1" stroke-dasharray="3,3"/>
+                      <line x1="56" y1="45" x2="625" y2="45" stroke="#e2e8f0" stroke-width="1"/>
+                      <line x1="56" y1="20" x2="625" y2="20" stroke="#e2e8f0" stroke-width="1"/>
+                      <text x="48" y="123" text-anchor="end" font-size="8.5" fill="#64748b">0%</text>
+                      <text x="48" y="98" text-anchor="end" font-size="8.5" fill="#64748b">50%</text>
+                      <text x="48" y="73" text-anchor="end" font-size="8.5" fill="#0e7490" font-weight="700">100%</text>
+                      <text x="48" y="48" text-anchor="end" font-size="8.5" fill="#64748b">150%</text>
+                      <text x="48" y="23" text-anchor="end" font-size="8.5" fill="#64748b">200%</text>
+                      <polyline points="96,94.5 184,88.5 272,81.0 360,70.0" fill="none" stroke="#1e4976" stroke-width="2.6"/>
+                      <polyline points="360,70.0 448,58.0 536,49.5 612,26.5" fill="none" stroke="#dc2626" stroke-width="3"/>
+                      <circle cx="96" cy="94.5" r="4" fill="#1e4976"/><text x="96" y="86" text-anchor="middle" font-size="8.5" fill="#334155" font-weight="700">51%</text><text x="96" y="134" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">80%</text><text x="96" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=0.84</text>
+                      <circle cx="184" cy="88.5" r="4" fill="#1e4976"/><text x="184" y="80" text-anchor="middle" font-size="8.5" fill="#334155" font-weight="700">63%</text><text x="184" y="134" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">85%</text><text x="184" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=1.04</text>
+                      <circle cx="272" cy="81.0" r="4" fill="#1e4976"/><text x="272" y="73" text-anchor="middle" font-size="8.5" fill="#334155" font-weight="700">78%</text><text x="272" y="134" text-anchor="middle" font-size="8.5" fill="#0f2744" font-weight="700">90%</text><text x="272" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=1.28</text>
+                      <circle cx="360" cy="70.0" r="5.5" fill="#0e7490" stroke="#ffffff" stroke-width="1.5"/><text x="360" y="60" text-anchor="middle" font-size="9" fill="#0e7490" font-weight="800">基準 100%</text><text x="360" y="134" text-anchor="middle" font-size="9" fill="#0e7490" font-weight="800">95%</text><text x="360" y="145" text-anchor="middle" font-size="7.5" fill="#0e7490">Z=1.65</text>
+                      <circle cx="448" cy="58.0" r="4.5" fill="#dc2626"/><text x="448" y="49" text-anchor="middle" font-size="8.5" fill="#b91c1c" font-weight="800">124% (+24%)</text><text x="448" y="134" text-anchor="middle" font-size="8.5" fill="#991b1b" font-weight="700">98%</text><text x="448" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=2.05</text>
+                      <circle cx="536" cy="49.5" r="4.5" fill="#dc2626"/><text x="536" y="40" text-anchor="middle" font-size="8.5" fill="#b91c1c" font-weight="800">141% (+41%)</text><text x="536" y="134" text-anchor="middle" font-size="8.5" fill="#991b1b" font-weight="700">99%</text><text x="536" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=2.33</text>
+                      <circle cx="612" cy="26.5" r="4.5" fill="#991b1b"/><text x="618" y="16" text-anchor="end" font-size="8.5" fill="#991b1b" font-weight="800">187% (+87%)</text><text x="612" y="134" text-anchor="middle" font-size="8.5" fill="#991b1b" font-weight="700">99.9%</text><text x="612" y="145" text-anchor="middle" font-size="7.5" fill="#64748b">Z=3.09</text>
+                    </svg>
+                  </div>
+
+                  <div class="gsg-grid-2">
+                    <div class="gsg-card gsg-top-teal">
+                      <div class="gsg-kicker gsg-k-teal">名牌快流為何設 95%–98%？（Critical Ratio）</div>
+                      <p>最佳不缺貨率 CSL* = C<sub>u</sub> ÷ (C<sub>u</sub> + C<sub>o</sub>)。名牌快流真實缺貨損失 C<sub>u</sub> 包括單件毛利 ＋ 連帶流失整張購物籃毛利 ＋ 熟客轉投競爭對手，分子大幅上升後自然支持 95%–98%。</p>
+                    </div>
+                    <div class="gsg-card gsg-top-amber">
+                      <div class="gsg-kicker gsg-k-amber">高 GP 極慢流適用提示</div>
+                      <p>可替代性高的慢流款式只需設定 80%–85%。若屬每季僅售出數件的極慢流 SKU，常態分佈假設並不適用，應改採「Min Display 最低陳列 ＋ D001 按需補貨」。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 06 & 07 -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">06</span>
+                    <h4>Step 3：D001 總倉與店舖派貨比率（Risk Pooling）及商品結構比重</h4>
+                  </div>
+                  <p class="gsg-p">將應對銷量波動的安全庫存保留於中央倉 <strong>D001</strong> 作為共享緩衝池（註：D001 存貨同樣計入公司 GMROI 分母），分散囤貨與集中總倉所需安全庫存的比例為 <strong>√N 倍</strong>：</p>
+
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 5｜風險集中效應：16 間分店各自預留 Safety vs 集中於 D001（節省 75% 安全庫存）</div>
+                    <svg viewBox="0 0 680 112" role="img" aria-label="Risk Pooling 風險集中效應">
+                      <rect x="8" y="6" width="286" height="98" rx="7" fill="#fffafa" stroke="#fca5a5" stroke-width="1.2"/>
+                      <text x="151" y="22" text-anchor="middle" font-size="9.5" fill="#b91c1c" font-weight="800">分散派往 16 間分店（各自預留 Safety）</text>
+                      <g fill="#ef4444">
+                        <rect x="75" y="30" width="14" height="10" rx="2"/><rect x="95" y="30" width="14" height="10" rx="2"/><rect x="115" y="30" width="14" height="10" rx="2"/><rect x="135" y="30" width="14" height="10" rx="2"/><rect x="155" y="30" width="14" height="10" rx="2"/><rect x="175" y="30" width="14" height="10" rx="2"/><rect x="195" y="30" width="14" height="10" rx="2"/><rect x="215" y="30" width="14" height="10" rx="2"/>
+                        <rect x="75" y="45" width="14" height="10" rx="2"/><rect x="95" y="45" width="14" height="10" rx="2"/><rect x="115" y="45" width="14" height="10" rx="2"/><rect x="135" y="45" width="14" height="10" rx="2"/><rect x="155" y="45" width="14" height="10" rx="2"/><rect x="175" y="45" width="14" height="10" rx="2"/><rect x="195" y="45" width="14" height="10" rx="2"/><rect x="215" y="45" width="14" height="10" rx="2"/>
+                      </g>
+                      <text x="151" y="75" text-anchor="middle" font-size="9.5" fill="#991b1b" font-weight="800">所需總 Safety ＝ 4.0×（√16 倍）</text>
+                      <text x="151" y="91" text-anchor="middle" font-size="8.2" fill="#64748b">旺店仍可能突發缺貨，慢店則持續積壓</text>
+                      <text x="340" y="39" text-anchor="middle" font-size="10" fill="#0e7490" font-weight="800">節省 75%</text>
+                      <path d="M306 54 L364 54" stroke="#0e7490" stroke-width="5"/><polygon points="362,45 376,54 362,63" fill="#0e7490"/>
+                      <rect x="386" y="6" width="286" height="98" rx="7" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+                      <text x="529" y="22" text-anchor="middle" font-size="9.5" fill="#0e7490" font-weight="800">集中 D001 緩衝池（D001 → 店舖僅需 2 日）</text>
+                      <rect x="444" y="31" width="170" height="26" rx="5" fill="#1384a7"/>
+                      <text x="529" y="48" text-anchor="middle" font-size="10" fill="#ffffff" font-weight="800">D001 Central Pool</text>
+                      <text x="529" y="75" text-anchor="middle" font-size="9.5" fill="#0e7490" font-weight="800">所需總 Safety ＝ 1.0×（基準）</text>
+                      <text x="529" y="91" text-anchor="middle" font-size="8.2" fill="#475569">店舖只留正常銷量，銷情暢旺即於 2 日內追補</text>
+                    </svg>
+                  </div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th style="width:17%;">貨品類型</th>
+                          <th style="width:29%;">店舖常備水位（首派＋補貨）</th>
+                          <th style="width:24%;">D001 緩衝池（Central Pool）</th>
+                          <th style="width:30%;">補貨與操作節奏</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="row-good">
+                          <td><strong>低 GP 名牌快流</strong></td>
+                          <td>D001→店舖僅需 2 日，只需維持 <strong>4–6 日 DOS</strong>（約 1–2 個補貨周期＋少量高峰緩衝）</td>
+                          <td><strong>預留 20%–35%</strong><br/>總存貨作 D001 動態補派池</td>
+                          <td>少量多批、頻密補貨；凡分店銷情暢旺，即時由 D001 於 2 日內補派，避免一次過派發一個月存貨。</td>
+                        </tr>
+                        <tr>
+                          <td><strong>高 GP 中慢流</strong></td>
+                          <td>只派 <strong>Min Display</strong> 最低陳列量＋基礎周轉（低人流分店無須全面鋪貨）</td>
+                          <td><strong>預留 40%–60%</strong><br/>（高滯銷風險款可更高）</td>
+                          <td>按實際銷售「賣一補一」，或集中派往高連帶率及目標客群吻合的重點分店。</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-chart">
+                    <div class="gsg-chart-title">圖 6｜按綜合毛利目標（Blended GP%）反推商品比重（假設快流 15% GP、利潤款 45% GP）</div>
+                    <svg viewBox="0 0 680 96" role="img" aria-label="綜合毛利反推商品比重">
+                      <text x="8" y="25" font-size="9" fill="#0f2744" font-weight="800">目標守 30% GP</text><text x="8" y="37" font-size="7.8" fill="#64748b">（最低平衡線）</text>
+                      <rect x="115" y="12" width="245" height="28" rx="4" fill="#1384a7"/><text x="237" y="30" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">快流 50%（15% GP）</text>
+                      <rect x="364" y="12" width="245" height="28" rx="4" fill="#1e4976"/><text x="486" y="30" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">高毛利 50%（45% GP）</text>
+                      <text x="618" y="30" font-size="9.5" fill="#0f2744" font-weight="800">＝ 30.0%</text>
+                      <text x="8" y="65" font-size="9" fill="#0f2744" font-weight="800">目標守 33% GP</text><text x="8" y="77" font-size="7.8" fill="#64748b">（預留推廣減價空間）</text>
+                      <rect x="115" y="52" width="196" height="28" rx="4" fill="#1384a7"/><text x="213" y="70" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">快流 40%（15% GP）</text>
+                      <rect x="315" y="52" width="294" height="28" rx="4" fill="#1e4976"/><text x="462" y="70" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">高毛利 60%（45% GP）</text>
+                      <text x="618" y="70" font-size="9.5" fill="#0f2744" font-weight="800">＝ 33.0%</text>
+                    </svg>
+                    <div class="gsg-note" style="margin-bottom:0;"><strong>註：</strong>實務採購預算（OTB）比率不等於銷售比重 — 快流周轉遠高於慢流，佔 40% 銷售額所需佔用的靜態平均存貨本金往往遠低於 40%。</div>
+                  </div>
+                </div>
+
+                <!-- 07: SOP + 4 Red Flags + RP/Buyer/Shop Matrix -->
+                <div class="gsg-block">
+                  <div class="gsg-sec-title">
+                    <span class="gsg-sec-num">07</span>
+                    <h4>每月有效監察：4 項風險警示與 RP Team / Buyer / 店舖三方分工</h4>
+                  </div>
+                  <p class="gsg-p">無須逐一檢視全部 SKU，改採<strong>「例外管理（Exception-only）」</strong>，每月聚焦處理 <strong>Top 20–30 項異常警示 SKU</strong>；同時善用現有<strong>「店舖自行申請 Safety 調整機制」</strong>，由前線憑實際客流與陳列實測主動反映，構成<strong>「數據預警 ＋ 前線實測」</strong>雙向閉環。</p>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th style="width:17%;">警示與異常門檻</th>
+                          <th style="width:27%;">RP Team（補貨與存貨管控）</th>
+                          <th style="width:26%;">Buyer（採購與商品決策）</th>
+                          <th style="width:30%;">店舖 Shop（前線自我監察與申請）</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><span class="gsg-badge gsg-b-red">警示 1</span><br/><strong>快流缺貨上升</strong><br/><span style="color:#64748b;font-size:11px;">A 類店 OOS &gt; 5%<br/>旺店 &gt; 2%</span></td>
+                          <td>分開核查<strong>「D001 有貨但店舖缺貨」</strong>：調整補貨頻次、即時由 D001 補派；快速審批店舖提交的 Safety 調高申請。</td>
+                          <td>針對<strong>「D001 與店舖均無貨」</strong>：跟進供應商欠貨及貨期延誤，檢視 OTB 訂貨是否過於保守並即時補單。</td>
+                          <td>前線實測：如發現核心快流經常未至補貨日便售罄並影響連帶銷售，主動經系統提交 <strong>Safety 調高申請</strong>（附實銷及缺貨紀錄）。</td>
+                        </tr>
+                        <tr>
+                          <td><span class="gsg-badge gsg-b-red">警示 2</span><br/><strong>快流超 DOS 上限</strong><br/><span style="color:#64748b;font-size:11px;">GP≤20% 全公司 DOS<br/>&gt; 目標上限</span></td>
+                          <td>停止向慢流分店繼續鋪貨，將現貨優先集中調撥往高周轉分店消化，防止存貨進一步積壓。</td>
+                          <td><strong>主責：</strong>暫緩或取消未付運 PO，向供應商爭取推廣資源、贈品支援或退換貨安排。</td>
+                          <td>如前線察覺快流貨架及後倉出現積壓、流轉明顯轉慢，主動申請 <strong>調低 Safety</strong> 並配合跨店調出，避免積存成減價貨。</td>
+                        </tr>
+                        <tr>
+                          <td><span class="gsg-badge gsg-b-amber">警示 3</span><br/><strong>高 GP 慢流囤貨</strong><br/><span style="color:#64748b;font-size:11px;">GP≥40%、SS&gt;30 日<br/>DOS&gt;90–120 日</span></td>
+                          <td><strong>主責：</strong>每月抽取 Top 30「高 Safety × 低周轉」異常清單，將店舖 Safety 下調至 Min Display，並安排跨店調撥或回倉。</td>
+                          <td>制定捆綁推廣或清貨折扣方案，同時限制下一季重複下單，遏止存貨分母膨脹。</td>
+                          <td>定期檢視後倉「長期滯銷但 Safety 偏高」的 SKU，主動經系統申請 <strong>縮減 Safety 至基本陳列量</strong>，騰出倉位予高周轉貨品。</td>
+                        </tr>
+                        <tr>
+                          <td><span class="gsg-badge gsg-b-amber">警示 4</span><br/><strong>店舖積壓、D001 空</strong><br/><span style="color:#64748b;font-size:11px;">D001 佔比 &lt;15–20%<br/>旺斷／弱店&gt;45 日</span></td>
+                          <td><strong>主責：</strong>即時停止平均派貨，恢復 D001 緩衝池（快流 20–35%、慢流 40–60%），對錯配 SKU 執行店轉店或回倉重配。</td>
+                          <td>新貨到倉前與 RP 預先協定首派比率，避免到貨後一次過平均派發至全部店舖。</td>
+                          <td>弱店主動申報實測滯銷的多餘存貨配合調出；旺店遇突發需求則透過系統申請補派或臨時調高 Safety，而非平日盲目囤貨。</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="gsg-grid-3">
+                    <div class="gsg-cadence">
+                      <div class="gsg-cadence-head">月初（1–3 號）｜整理異常表 ＋ 彙總店舖申請</div>
+                      RP 產出 4 份異常警示 Top 20 清單（警示 1 須分列「D001 有貨 vs 無貨」），同步彙總上月店舖提交的 Safety 調整申請及實測理據。
+                    </div>
+                    <div class="gsg-cadence">
+                      <div class="gsg-cadence-head">月初（4–5 號）｜RP ＋ Buyer 30 分鐘聯合檢視</div>
+                      聚焦異常 Top 20 與店舖重點申請，即場決定四選一措施：<strong>調整 Safety / 跨店調撥 / 追補或暫緩 PO / 推廣清貨</strong>，並落實負責人。
+                    </div>
+                    <div class="gsg-cadence">
+                      <div class="gsg-cadence-head">月中（15 號）｜RP ＋ 店舖雙向實測覆核</div>
+                      RP 覆核上輪調整成效並對照前線實測：下調 Safety 的款式有否意外缺貨？調高 Safety 及補充 D001 池的快流 OOS% 有否回落？
+                    </div>
+                  </div>
+
+                  <div class="gsg-grid-2" style="margin-top:10px;">
+                    <div class="gsg-card gsg-top-teal">
+                      <div class="gsg-kicker gsg-k-teal">店舖申請「調高 Safety」— 審批要點</div>
+                      <p><strong>適用實測情況：</strong>新客群或旅客帶動快流需求急升、週末高峰於 2 日補貨間隔內反覆缺貨，或主推陳列面擴大。<br/><strong>RP 核對：</strong>先確認屬<strong>快流或高連帶貨品</strong>，優先檢視能否以<strong>加密補貨／D001 追補</strong>解決；如確需調高，批核後於月中覆核周轉天數有否超標。</p>
+                    </div>
+                    <div class="gsg-card gsg-top-green">
+                      <div class="gsg-kicker gsg-k-green">店舖申請「調低 Safety」— 鼓勵與嘉許</div>
+                      <p><strong>適用實測情況：</strong>前線觀察到高毛利慢流或換季貨品長期滯銷、佔用後倉空間，主動申請將 Safety 收緊至 <strong>Min Display</strong>，並釋放多餘存貨回倉或調往旺店。<br/><strong>管理提示：</strong>由店舖發起的主動減額能即時壓低整體存貨分母、提升 GMROI，RP 應優先快速批核並給予正面肯定。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 08: Quick Formula Reference -->
+                <div class="gsg-summary-dark">
+                  <h5>一頁速查｜核心公式總匯</h5>
+                  <div class="gsg-summary-grid">
+                    <div><strong>GMROI</strong> ＝ 毛利額 ÷ 平均存貨成本 ＝ [GP% ÷ (1−GP%)] × 周轉率</div>
+                    <div><strong>DOS 上限</strong> ＝ (365 × GP%) ÷ [(1−GP%) × 目標 GMROI]</div>
+                    <div><strong>Safety（穩定貨期）</strong> ＝ Z × σ<sub>d</sub> × √L</div>
+                    <div><strong>Safety（貨期波動）</strong> ＝ Z × √(L · σ<sub>d</sub>² + d̄² · σ<sub>L</sub>²)</div>
+                    <div><strong>最佳不缺貨率 CSL*</strong> ＝ C<sub>u</sub> ÷ (C<sub>u</sub> + C<sub>o</sub>)（快流須計入連帶損失）</div>
+                    <div><strong>Risk Pooling 倍數</strong> ＝ √N ｜ 節省 1 − 1/√N（D001→店 2 日，店端 SS 較 7 日少 47%）</div>
+                    <div><strong>Blended GP%</strong> ＝ w<sub>快流</sub> × GP<sub>快流</sub> + (1 − w<sub>快流</sub>) × GP<sub>高毛利</sub></div>
+                    <div><strong>Z 值速查</strong> ｜ 85%: 1.04 · 90%: 1.28 · 95%: 1.65 · 98%: 2.05 · 99%: 2.33</div>
+                  </div>
+                </div>
+
+                <div class="gsg-callout-green">
+                  <strong>實戰起步建議：</strong>挑選 1 個代表性類別，抽取 Top 20 名牌快流 SKU 及 Top 20 高毛利慢流 SKU 進行「現況 DOS 與目標 DOS 上限」對比，並對照近月店舖提交的 Safety 調整申請紀錄，即可清晰識別哪些貨品「缺貨流失客流」、哪些貨品「高 Safety 鎖死現金」。
+                </div>
+
               </div>
             </div>
           </div>

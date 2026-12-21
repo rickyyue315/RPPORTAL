@@ -2383,6 +2383,8 @@
     $('img_lightbox').addEventListener('click', (e) => {
       if (e.target === $('img_lightbox')) closeLightbox();
     });
+
+    initGmroiSafetySimulator();
     $('btn_close_lightbox').addEventListener('click', closeLightbox);
 
     document.addEventListener('keydown', (e) => {
@@ -3791,6 +3793,235 @@
           <tbody>${trs}</tbody>
         </table>
       </div>`;
+  }
+
+  /* ===== Interactive SVG Simulator: GMROI × Safety ===== */
+  function initGmroiSafetySimulator() {
+    const gpInput = $('gsg_sim_gp');
+    const ssInput = $('gsg_sim_safety');
+    const cycInput = $('gsg_sim_cycle');
+    if (!gpInput || !ssInput || !cycInput) return;
+
+    const PRESETS = {
+      fast_ok: {
+        gp: 15, cycle: 8, safety: 4,
+        note: '在 15% GP 下，憑 D001 → 店舖僅需 2 日的優勢，將安全庫存控制在 4 日（全公司平均 12 日 DOS），即可創造 5.37× 的超高 GMROI，遠勝盲目囤積的高毛利慢流貨品。',
+      },
+      fast_over: {
+        gp: 15, cycle: 8, safety: 27,
+        note: '同樣是 15% GP 名牌快流，一旦盲目將 Safety 推高至 27 日（總 DOS 達 35 日，遠超 25.8 日紅線），分母大幅膨脹令 GMROI 急跌至 1.84×，且一旦轉弱減價極易虧損。',
+      },
+      high_ok: {
+        gp: 45, cycle: 40, safety: 20,
+        note: '高毛利慢流款採取「Min Display 最低陳列 ＋ D001 按需補貨」，將全公司平均 DOS 控制在 60 日（遠低於 119.5 日上限），即可穩健錄得 4.98× 高回報。',
+      },
+      high_over: {
+        gp: 45, cycle: 60, safety: 120,
+        note: '最常見的資金黑洞：因毛利率高（45% GP）而容忍過高 Safety，導致總 DOS 膨脹至 180 日，GMROI 跌穿 2.5× 底線至 1.66×，資金被嚴重鎖死。',
+      },
+    };
+    const PRESET_KEYS = ['fast_ok', 'fast_over', 'high_ok', 'high_over'];
+    let autoTimer = null;
+    let autoIdx = 0;
+
+    const setActivePreset = (key) => {
+      document.querySelectorAll('#gsg_sim_presets .gsg-preset-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.simPreset === key);
+      });
+    };
+
+    const stopAutoplay = () => {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+      const playBtn = $('gsg_sim_autoplay');
+      if (playBtn) {
+        playBtn.classList.remove('is-playing');
+        playBtn.setAttribute('aria-pressed', 'false');
+        playBtn.textContent = '▶ 自動輪播 4 大情境';
+      }
+    };
+
+    const renderSim = (customNote = '') => {
+      const gp = Math.max(10, Math.min(55, Number(gpInput.value) || 15));
+      const safety = Math.max(1, Math.min(120, Number(ssInput.value) || 4));
+      const cycle = Math.max(4, Math.min(60, Number(cycInput.value) || 8));
+
+      const dos = cycle + safety;
+      const turns = 365 / dos;
+      const gpRatio = gp / (100 - gp);
+      const gmroi = gpRatio * turns;
+      const profitPer100 = Math.round(gmroi * 100);
+      const dosCap = (365 * gpRatio) / 2.5;
+      const isOverCap = dos > dosCap;
+      const isStrong = gmroi >= 2.5;
+      const isCritical = gmroi < 1.8;
+
+      // Update slider readouts
+      $('gsg_lbl_gp').textContent = `${gp}%`;
+      $('gsg_lbl_safety').textContent = `${safety} 日`;
+      $('gsg_lbl_cycle').textContent = `${cycle} 日`;
+
+      // Color theme based on GMROI health
+      const accent = isStrong ? '#0e7490' : (isCritical ? '#dc2626' : '#d97706');
+      const ssGrad = isStrong ? 'url(#gsgBarSafetyOk)' : (isCritical ? 'url(#gsgBarSafetyBad)' : 'url(#gsgBarSafetyWarn)');
+
+      // Panel 1: Inventory tank (y = 68..214 => usable height = 144px, bottom y = 212)
+      const maxScale = Math.max(dos, dosCap, 40) * 1.15;
+      const pxPerDay = 140 / maxScale;
+      const cycH = Math.max(4, cycle * pxPerDay);
+      const ssH = Math.max(4, safety * pxPerDay);
+      const cycY = 212 - cycH;
+      const ssY = cycY - ssH;
+      const capY = Math.max(72, Math.min(208, 212 - dosCap * pxPerDay));
+
+      const barCyc = $('gsg_bar_cycle');
+      const barSs = $('gsg_bar_safety');
+      barCyc.setAttribute('y', cycY.toFixed(1));
+      barCyc.setAttribute('height', cycH.toFixed(1));
+      barSs.setAttribute('y', ssY.toFixed(1));
+      barSs.setAttribute('height', ssH.toFixed(1));
+      barSs.setAttribute('fill', ssGrad);
+
+      $('gsg_cap_group').setAttribute('transform', `translate(0, ${capY.toFixed(1)})`);
+      $('gsg_cap_text').textContent = `2.5×上限 ${dosCap.toFixed(1)}日`;
+      $('gsg_leg_ss_box').setAttribute('fill', accent);
+      $('gsg_txt_ss_days').textContent = `${safety} 日`;
+      $('gsg_txt_ss_days').setAttribute('fill', accent);
+      $('gsg_txt_cyc_days').textContent = `${cycle} 日`;
+
+      const dosPill = $('gsg_dos_pill');
+      const dosTxt = $('gsg_txt_total_dos');
+      dosPill.setAttribute('fill', isOverCap ? '#fef2f2' : '#ecfeff');
+      dosPill.setAttribute('stroke', isOverCap ? '#fca5a5' : '#67e8f9');
+      dosTxt.setAttribute('fill', isOverCap ? '#b91c1c' : '#155e75');
+      dosTxt.textContent = isOverCap
+        ? `全公司平均 DOS：${dos} 日（超上限 ${(dos - dosCap).toFixed(1)} 日）`
+        : `全公司平均 DOS：${dos} 日（安全達標）`;
+
+      // Panel 2: Flow speed & formula readout
+      const flowDur = Math.max(0.55, Math.min(4.2, 5.2 / Math.sqrt(Math.max(turns, 1)))).toFixed(2);
+      const flowLine = $('gsg_flow_line');
+      const cashLoop = $('gsg_cash_loop');
+      flowLine.style.setProperty('--gsg-flow-dur', `${flowDur}s`);
+      cashLoop.style.setProperty('--gsg-flow-dur', `${(Number(flowDur) * 1.5).toFixed(2)}s`);
+      flowLine.setAttribute('stroke', accent);
+      cashLoop.setAttribute('stroke', accent);
+      $('gsg_flow_arrow').setAttribute('fill', accent);
+      $('gsg_store_node').setAttribute('fill', accent);
+
+      const speedTxt = $('gsg_txt_flow_speed');
+      speedTxt.setAttribute('fill', accent);
+      speedTxt.textContent = turns >= 15 ? '高速流轉' : (turns >= 6 ? '穩健流轉' : '周轉緩慢（積壓）');
+
+      $('gsg_txt_formula_1').textContent = `GP% / (1−GP%) ＝ ${gp}% / ${100 - gp}% ＝ ${gpRatio.toFixed(3)}`;
+      const f2 = $('gsg_txt_formula_2');
+      f2.textContent = `年周轉率 ＝ 365 ÷ ${dos} 日 ＝ ${turns.toFixed(1)} 次`;
+      f2.setAttribute('fill', accent);
+
+      const turnsBadge = $('gsg_turns_badge');
+      const turnsPill = $('gsg_txt_turns_pill');
+      turnsBadge.setAttribute('fill', isStrong ? '#ecfeff' : (isCritical ? '#fef2f2' : '#fffbeb'));
+      turnsBadge.setAttribute('stroke', isStrong ? '#67e8f9' : (isCritical ? '#fca5a5' : '#fcd34d'));
+      turnsPill.setAttribute('fill', accent);
+      turnsPill.textContent = `年周轉 ${turns.toFixed(1)} 次`;
+
+      // Panel 3: Semi-circle gauge (length = 245.04, scale 0..6x)
+      const ratio = Math.max(0, Math.min(1, gmroi / 6));
+      const arcOffset = 245.04 * (1 - ratio);
+      const needleDeg = -90 + ratio * 180;
+      const gaugeArc = $('gsg_gauge_arc');
+      gaugeArc.setAttribute('stroke-dashoffset', arcOffset.toFixed(1));
+      gaugeArc.setAttribute('stroke', accent);
+      $('gsg_gauge_needle').style.transform = `rotate(${needleDeg.toFixed(1)}deg)`;
+
+      const bigVal = $('gsg_txt_gmroi_big');
+      bigVal.textContent = `${gmroi.toFixed(2)}×`;
+      bigVal.setAttribute('fill', accent);
+      $('gsg_txt_profit_100').textContent = `每投入 $100 本金，全年賺取 $${profitPer100.toLocaleString('en-US')} 毛利`;
+
+      const stBg = $('gsg_status_bg');
+      const stTxt = $('gsg_txt_status');
+      if (gmroi >= 3.5) {
+        stBg.setAttribute('fill', '#dcfce7');
+        stBg.setAttribute('stroke', '#86efac');
+        stTxt.setAttribute('fill', '#166534');
+        stTxt.textContent = '🟢 極佳回報：遠超 2.5× 目標';
+      } else if (gmroi >= 2.5) {
+        stBg.setAttribute('fill', '#ecfeff');
+        stBg.setAttribute('stroke', '#67e8f9');
+        stTxt.setAttribute('fill', '#155e75');
+        stTxt.textContent = '🟢 健康達標：符合 2.5× 基準';
+      } else if (gmroi >= 1.8) {
+        stBg.setAttribute('fill', '#fef3c7');
+        stBg.setAttribute('stroke', '#fcd34d');
+        stTxt.setAttribute('fill', '#92400e');
+        stTxt.textContent = '🟠 低於目標：須檢視 Safety 水位';
+      } else {
+        stBg.setAttribute('fill', '#fee2e2');
+        stBg.setAttribute('stroke', '#fca5a5');
+        stTxt.setAttribute('fill', '#991b1b');
+        stTxt.textContent = '🔴 資金積壓警戒：急需收緊存貨';
+      }
+
+      // Diagnosis banner
+      const diag = $('gsg_sim_diagnosis');
+      diag.classList.toggle('is-warn', !isStrong && !isCritical);
+      diag.classList.toggle('is-bad', isCritical);
+      const ssShare = Math.round((safety / dos) * 100);
+      const autoMsg = isOverCap
+        ? `在 ${gp}% GP 下，2.5× GMROI 的最高容忍存貨上限為 ${dosCap.toFixed(1)} 日；現時 Safety（${safety} 日，佔總存貨 ${ssShare}%）已將總 DOS 推至 ${dos} 日，令 GMROI 降至 ${gmroi.toFixed(2)}×。建議將多餘 Safety 收回 D001 集中緩衝，或下調至 Min Display。`
+        : `在 ${gp}% GP 下，現時總 DOS（${dos} 日，其中 Safety 佔 ${safety} 日）低於 2.5× 紅線上限（${dosCap.toFixed(1)} 日），全年周轉達 ${turns.toFixed(1)} 次，GMROI 達 ${gmroi.toFixed(2)}×（每 $100 本金年賺 $${profitPer100}）。`;
+      diag.innerHTML = `<strong>即時診斷：</strong>${esc(customNote || autoMsg)}`;
+    };
+
+    const applyPreset = (key) => {
+      const p = PRESETS[key];
+      if (!p) return;
+      gpInput.value = String(p.gp);
+      cycInput.value = String(p.cycle);
+      ssInput.value = String(p.safety);
+      setActivePreset(key);
+      renderSim(p.note);
+    };
+
+    $('gsg_sim_presets').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sim-preset]');
+      if (!btn) return;
+      stopAutoplay();
+      applyPreset(btn.dataset.simPreset);
+    });
+
+    [gpInput, ssInput, cycInput].forEach((inp) => {
+      inp.addEventListener('input', () => {
+        stopAutoplay();
+        setActivePreset('');
+        renderSim();
+      });
+    });
+
+    const playBtn = $('gsg_sim_autoplay');
+    if (playBtn) {
+      playBtn.addEventListener('click', () => {
+        if (autoTimer) {
+          stopAutoplay();
+          return;
+        }
+        playBtn.classList.add('is-playing');
+        playBtn.setAttribute('aria-pressed', 'true');
+        playBtn.textContent = '⏸ 暫停輪播演示';
+        autoIdx = (autoIdx + 1) % PRESET_KEYS.length;
+        applyPreset(PRESET_KEYS[autoIdx]);
+        autoTimer = setInterval(() => {
+          autoIdx = (autoIdx + 1) % PRESET_KEYS.length;
+          applyPreset(PRESET_KEYS[autoIdx]);
+        }, 4000);
+      });
+    }
+
+    // Initial render
+    applyPreset('fast_ok');
   }
 
   async function init() {

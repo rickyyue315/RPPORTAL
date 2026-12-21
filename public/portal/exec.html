@@ -1052,6 +1052,171 @@
                   <strong>本指南核心目的：</strong>回應零售團隊最常見的三大疑問 — ① <strong>理論與溝通層面</strong>：為何團隊普遍傾向銷售高毛利貨品，公司仍需引入低毛利名牌快流貨品？其與 Safety 設定及派貨如何配合？ ② <strong>量化與執行層面</strong>：合理 Safety 天數、D001（2 日配送）對店舖的派貨比率、供應商長貨期（如 30 日）影響，以及快流與高毛利貨品的比重應如何計算？ ③ <strong>月度監察與分工</strong>：RP Team、Buyer 與店舖（含店舖自行申請 Safety 調整機制）如何有效協作？
                 </div>
 
+                <!-- Interactive Animated SVG Explainer: GMROI × Safety -->
+                <div class="gsg-sim-card" id="gsg_sim_card">
+                  <div class="gsg-sim-head">
+                    <div>
+                      <div class="gsg-sim-kicker">INTERACTIVE SVG SIMULATOR · 動態連動圖解</div>
+                      <h4>動態互動演示：Safety 設定如何即時牽動 GMROI？</h4>
+                      <div class="gsg-sim-sub">切換 4 個經典零售情境或拖動下方滑桿，即時觀察「Safety 撐大存貨分母 → 周轉減慢 → GMROI 急跌」的連動關係</div>
+                    </div>
+                    <button type="button" class="gsg-sim-play-btn" id="gsg_sim_autoplay" aria-pressed="false">▶ 自動輪播 4 大情境</button>
+                  </div>
+
+                  <div class="gsg-sim-presets" id="gsg_sim_presets">
+                    <button type="button" class="gsg-preset-btn active" data-sim-preset="fast_ok">① 名牌快流・精準控管（15% GP / 12 日）</button>
+                    <button type="button" class="gsg-preset-btn" data-sim-preset="fast_over">② 名牌快流・盲目高 Safety（15% GP / 35 日）</button>
+                    <button type="button" class="gsg-preset-btn" data-sim-preset="high_ok">③ 高 GP 慢流・精簡陳列（45% GP / 60 日）</button>
+                    <button type="button" class="gsg-preset-btn" data-sim-preset="high_over">④ 高 GP 慢流・過度囤貨（45% GP / 180 日）</button>
+                  </div>
+
+                  <div class="gsg-sim-stage">
+                    <svg id="gsg_sim_svg" viewBox="0 0 860 278" role="img" aria-label="GMROI 與 Safety 動態連動圖解">
+                      <defs>
+                        <linearGradient id="gsgBarCycle" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#1e5a96"/>
+                          <stop offset="100%" stop-color="#0f2744"/>
+                        </linearGradient>
+                        <linearGradient id="gsgBarSafetyOk" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#22b8cf"/>
+                          <stop offset="100%" stop-color="#0e7490"/>
+                        </linearGradient>
+                        <linearGradient id="gsgBarSafetyWarn" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#f59e0b"/>
+                          <stop offset="100%" stop-color="#d97706"/>
+                        </linearGradient>
+                        <linearGradient id="gsgBarSafetyBad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#ef4444"/>
+                          <stop offset="100%" stop-color="#b91c1c"/>
+                        </linearGradient>
+                      </defs>
+
+                      <!-- Panel 1: Left Inventory Tank (Denominator) -->
+                      <rect x="12" y="12" width="246" height="254" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+                      <text x="135" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#0f2744">① 存貨水位（GMROI 分母）</text>
+                      <text x="135" y="50" text-anchor="middle" font-size="10.2" fill="#64748b">總 DOS ＝ 正常周轉 Cycle ＋ 安全庫存 Safety</text>
+
+                      <!-- Tank Container (y=68..214, height=146) -->
+                      <rect x="52" y="68" width="96" height="146" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.2"/>
+                      <!-- Dynamic Stacked Bars -->
+                      <rect id="gsg_bar_cycle" class="gsg-svg-smooth" x="54" y="170" width="92" height="42" rx="3" fill="url(#gsgBarCycle)"/>
+                      <rect id="gsg_bar_safety" class="gsg-svg-smooth" x="54" y="148" width="92" height="22" rx="3" fill="url(#gsgBarSafetyOk)"/>
+                      <!-- Dynamic 2.5x DOS Ceiling Line -->
+                      <g id="gsg_cap_group" class="gsg-svg-smooth" transform="translate(0, 120)">
+                        <line x1="42" y1="0" x2="244" y2="0" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5,3"/>
+                        <rect x="152" y="-11" width="92" height="21" rx="4" fill="#fef2f2" stroke="#fca5a5" stroke-width="1"/>
+                        <text id="gsg_cap_text" x="198" y="3" text-anchor="middle" font-size="9.5" font-weight="800" fill="#b91c1c">2.5×上限 25.8日</text>
+                      </g>
+
+                      <!-- Right-side Bar Legends inside Panel 1 -->
+                      <rect x="160" y="160" width="10" height="10" rx="2" fill="#0e7490" id="gsg_leg_ss_box"/>
+                      <text x="175" y="169" font-size="10" font-weight="700" fill="#0f2744">Safety</text>
+                      <text id="gsg_txt_ss_days" x="175" y="182" font-size="10" font-weight="800" fill="#0e7490">4 日</text>
+
+                      <rect x="160" y="192" width="10" height="10" rx="2" fill="#1e5a96"/>
+                      <text x="175" y="201" font-size="10" font-weight="700" fill="#0f2744">Cycle</text>
+                      <text id="gsg_txt_cyc_days" x="175" y="214" font-size="10" font-weight="800" fill="#1e4976">8 日</text>
+
+                      <!-- Total DOS Pill -->
+                      <rect id="gsg_dos_pill" x="30" y="226" width="210" height="28" rx="6" fill="#ecfeff" stroke="#67e8f9" stroke-width="1"/>
+                      <text id="gsg_txt_total_dos" x="135" y="244" text-anchor="middle" font-size="11.5" font-weight="800" fill="#155e75">全公司平均 DOS：12 日（達標）</text>
+
+                      <!-- Panel 2: Center Animated Flow Pipeline (D001 -> Store -> Cash) -->
+                      <rect x="272" y="12" width="302" height="254" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+                      <text x="423" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#0f2744">② 倉店流轉速度與公式傳導</text>
+                      <text x="423" y="50" text-anchor="middle" font-size="10.2" fill="#64748b">Safety 越輕、周轉越快，資金回籠越迅速</text>
+
+                      <!-- D001 Node -->
+                      <rect x="288" y="68" width="90" height="44" rx="8" fill="#0f2744"/>
+                      <text x="333" y="87" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">D001 總倉</text>
+                      <text x="333" y="102" text-anchor="middle" font-size="9" fill="#7dd3fc">集中安全池</text>
+
+                      <!-- Store Node -->
+                      <rect x="468" y="68" width="90" height="44" rx="8" fill="#0e7490" id="gsg_store_node"/>
+                      <text x="513" y="87" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">全線店舖</text>
+                      <text x="513" y="102" text-anchor="middle" font-size="9" fill="#cffafe">2 日動態追補</text>
+
+                      <!-- Animated Flow Track (D001 -> Store) -->
+                      <line x1="382" y1="90" x2="462" y2="90" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
+                      <line id="gsg_flow_line" class="gsg-sim-flow-line" x1="382" y1="90" x2="462" y2="90" stroke="#0e7490" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 12"/>
+                      <polygon id="gsg_flow_arrow" points="459,84 468,90 459,96" fill="#0e7490"/>
+                      <text id="gsg_txt_flow_speed" x="423" y="77" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0e7490">高速流轉</text>
+
+                      <!-- Live Formula Breakdown Card -->
+                      <rect x="288" y="126" width="270" height="86" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+                      <text x="423" y="145" text-anchor="middle" font-size="10" font-weight="700" fill="#64748b">即時公式拆解（按成本分母計算）</text>
+                      <text id="gsg_txt_formula_1" x="423" y="167" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f2744">GP% / (1−GP%) ＝ 15% / 85% ＝ 0.176</text>
+                      <text id="gsg_txt_formula_2" x="423" y="187" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0e7490">年周轉率 ＝ 365 ÷ 12 日 ＝ 30.4 次</text>
+                      <text id="gsg_txt_formula_3" x="423" y="204" text-anchor="middle" font-size="10" fill="#475569">兩者相乘即得全年存貨毛利回報（GMROI）</text>
+
+                      <!-- Return Cash Loop -->
+                      <path id="gsg_cash_loop" class="gsg-sim-flow-line" d="M513 114 L513 240 L333 240 L333 118" fill="none" stroke="#0e7490" stroke-width="2" stroke-dasharray="6 8" opacity="0.65"/>
+                      <rect x="356" y="229" width="134" height="22" rx="11" fill="#ecfeff" stroke="#67e8f9" stroke-width="1" id="gsg_turns_badge"/>
+                      <text id="gsg_txt_turns_pill" x="423" y="244" text-anchor="middle" font-size="10" font-weight="800" fill="#0e7490">年周轉 30.4 次</text>
+
+                      <!-- Panel 3: Right GMROI Gauge (Result) -->
+                      <rect x="588" y="12" width="260" height="254" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+                      <text x="718" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#0f2744">③ 實時 GMROI 資金回報</text>
+                      <text x="718" y="50" text-anchor="middle" font-size="10.2" fill="#64748b">目標基準線：2.50×（每 $100 賺 $250）</text>
+
+                      <!-- Semi-circle Gauge Track (cx=718, cy=160, r=78, length=245.04) -->
+                      <path d="M 640 160 A 78 78 0 0 1 796 160" fill="none" stroke="#e2e8f0" stroke-width="15" stroke-linecap="round"/>
+                      <path id="gsg_gauge_arc" class="gsg-svg-smooth" d="M 640 160 A 78 78 0 0 1 796 160" fill="none" stroke="#0e7490" stroke-width="15" stroke-linecap="round" stroke-dasharray="245.04" stroke-dashoffset="30"/>
+                      <!-- 2.5x Target Marker on Arc (2.5 / 6.0 = 41.67% -> angle -15 deg from top) -->
+                      <line x1="698" y1="84" x2="695" y2="74" stroke="#dc2626" stroke-width="2.2"/>
+                      <text x="692" y="70" text-anchor="middle" font-size="8.8" font-weight="800" fill="#dc2626">2.5×</text>
+                      <text x="634" y="176" text-anchor="middle" font-size="8.8" fill="#64748b">0×</text>
+                      <text x="802" y="176" text-anchor="middle" font-size="8.8" fill="#64748b">6×</text>
+
+                      <!-- Needle -->
+                      <g id="gsg_gauge_needle" class="gsg-svg-smooth" style="transform-origin: 718px 160px; transform: rotate(60deg);">
+                        <line x1="718" y1="160" x2="718" y2="96" stroke="#0f2744" stroke-width="3" stroke-linecap="round"/>
+                        <circle cx="718" cy="160" r="6" fill="#0f2744"/>
+                      </g>
+
+                      <!-- Big GMROI Value -->
+                      <text id="gsg_txt_gmroi_big" x="718" y="198" text-anchor="middle" font-size="28" font-weight="900" fill="#0e7490">5.37×</text>
+                      <text id="gsg_txt_profit_100" x="718" y="218" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">每投入 $100 本金，全年賺取 $537 毛利</text>
+
+                      <!-- Status Pill -->
+                      <rect id="gsg_status_bg" x="614" y="229" width="208" height="25" rx="12.5" fill="#dcfce7" stroke="#86efac" stroke-width="1"/>
+                      <text id="gsg_txt_status" x="718" y="245" text-anchor="middle" font-size="10.5" font-weight="800" fill="#166534">🟢 極佳回報：遠超 2.5× 目標</text>
+                    </svg>
+                  </div>
+
+                  <!-- Interactive Sliders -->
+                  <div class="gsg-sim-controls">
+                    <label class="gsg-slider-box">
+                      <div class="gsg-slider-top">
+                        <span>貨品毛利率（GP%）</span>
+                        <strong id="gsg_lbl_gp">15%</strong>
+                      </div>
+                      <input type="range" id="gsg_sim_gp" min="10" max="55" step="1" value="15" />
+                      <div class="gsg-slider-hints"><span>10% 低毛利快流</span><span>55% 高毛利獨家</span></div>
+                    </label>
+                    <label class="gsg-slider-box">
+                      <div class="gsg-slider-top">
+                        <span>安全庫存（Safety 天數）</span>
+                        <strong id="gsg_lbl_safety">4 日</strong>
+                      </div>
+                      <input type="range" id="gsg_sim_safety" min="1" max="120" step="1" value="4" />
+                      <div class="gsg-slider-hints"><span>1 日（極精簡）</span><span>120 日（嚴重積壓）</span></div>
+                    </label>
+                    <label class="gsg-slider-box">
+                      <div class="gsg-slider-top">
+                        <span>正常周轉（Cycle 天數）</span>
+                        <strong id="gsg_lbl_cycle">8 日</strong>
+                      </div>
+                      <input type="range" id="gsg_sim_cycle" min="4" max="60" step="1" value="8" />
+                      <div class="gsg-slider-hints"><span>4 日（密補快流）</span><span>60 日（慢流陳列）</span></div>
+                    </label>
+                  </div>
+
+                  <div class="gsg-sim-diagnosis" id="gsg_sim_diagnosis">
+                    <strong>即時診斷：</strong>在 15% GP 下，憑 D001 → 店舖僅需 2 日的優勢，將安全庫存控制在 4 日（全公司平均 12 日 DOS），即可創造 5.37× 的超高 GMROI，遠勝盲目囤積的高毛利慢流貨品。
+                  </div>
+                </div>
+
                 <!-- 01 -->
                 <div class="gsg-block">
                   <div class="gsg-sec-title">
@@ -1194,7 +1359,7 @@
                       <text x="598" y="47" text-anchor="middle" font-size="9.2" fill="#92400e" font-weight="800">最大化 GMROI</text>
                       <text x="598" y="63" text-anchor="middle" font-size="8.2" fill="#78350f">＋ 整體購物籃毛利額</text>
                       <text x="598" y="76" text-anchor="middle" font-size="8.2" fill="#78350f">＋ 穩健自由現金流</text>
-                      <path d="M598 96 L598 118 L81 118 L81 101" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,3" fill="none"/>
+                      <path class="gsg-flow-dash" d="M598 96 L598 118 L81 118 L81 101" stroke="#0e7490" stroke-width="1.5" stroke-dasharray="5,4" fill="none"/>
                       <polygon points="77,104 81,97 85,104" fill="#64748b"/>
                       <rect x="210" y="109" width="260" height="17" rx="4" fill="#f8fafc"/>
                       <text x="340" y="121" text-anchor="middle" font-size="8.2" fill="#475569" font-weight="700">回籠現金 → 再投入高回報採購與補貨周期</text>

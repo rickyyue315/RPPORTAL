@@ -2385,6 +2385,7 @@
     });
 
     initGmroiSafetySimulator();
+    initS27ExtraSimulators();
     $('btn_close_lightbox').addEventListener('click', closeLightbox);
 
     document.addEventListener('keydown', (e) => {
@@ -4022,6 +4023,372 @@
 
     // Initial render
     applyPreset('fast_ok');
+  }
+
+  /* ===== Additional S27 Interactive SVG Tutorials (#1 Risk Pooling, #2 Blended GP, #3 P1-P3 Score, #4 Bubble Sandbox) ===== */
+  function initS27ExtraSimulators() {
+    // 1) Risk Pooling Simulator
+    const rpN = $('sim_rpi_n');
+    const rpU = $('sim_rpi_u');
+    const rpSpike = $('sim_rp_spike');
+    if (rpN && rpU) {
+      const renderRp = () => {
+        const n = Math.max(4, Math.min(50, Number(rpN.value) || 16));
+        const u = Math.max(4, Math.min(24, Number(rpU.value) || 10));
+        const spike = Boolean(rpSpike && rpSpike.checked);
+        const sqrtN = Math.sqrt(n);
+        const totalDisp = Math.round(n * u);
+        const totalPool = Math.max(u, Math.round(sqrtN * u));
+        const savedPcs = Math.max(0, totalDisp - totalPool);
+        const savedPct = Math.round((1 - 1 / sqrtN) * 100);
+
+        $('sim_rpl_n').textContent = `${n} 間`;
+        $('sim_rpl_u').textContent = `${u} 件`;
+        $('sim_rp_l_title').textContent = `分散派死去 ${n} 間分店（各自預留 Safety）`;
+        $('sim_rp_l_stat').textContent = `所需總 Safety ＝ ${totalDisp} 件（${sqrtN.toFixed(1)}× 倍）`;
+        $('sim_rp_l_sub').textContent = spike
+          ? '旺店突發需求即時缺貨（紅框），其餘弱店卻囤滿安全庫存'
+          : '每店各自為戰，總存貨本金高達集中模式的數倍';
+        $('sim_rp_save_pct').textContent = `${savedPct}%`;
+        $('sim_rp_save_pcs').textContent = `少押 ${savedPcs} 件`;
+        $('sim_rp_hub_sub').textContent = `集中緩衝：${totalPool} 件（1.0× 基準）`;
+        $('sim_rp_r_stat').textContent = `集中總 Safety 僅需 ${totalPool} 件（較分散少 ${savedPct}%）`;
+
+        const grid = $('sim_rp_store_grid');
+        if (grid) {
+          const shown = Math.min(n, 32);
+          const cols = shown <= 8 ? shown : (shown <= 16 ? 8 : 11);
+          const cellW = 24;
+          const cellH = 18;
+          const gapX = 6;
+          const gapY = 7;
+          const totalW = cols * cellW + (cols - 1) * gapX;
+          const startX = 195 - totalW / 2;
+          const rows = Math.ceil(shown / cols);
+          const startY = rows <= 2 ? 64 : 52;
+          let html = '';
+          for (let i = 0; i < shown; i++) {
+            const c = i % cols;
+            const r = Math.floor(i / cols);
+            const x = startX + c * (cellW + gapX);
+            const y = startY + r * (cellH + gapY);
+            const isSpikeStore = spike && (i === 0 || i === Math.floor(shown / 2));
+            const fill = isSpikeStore ? '#dc2626' : '#fca5a5';
+            const stroke = isSpikeStore ? '#7f1d1d' : '#ef4444';
+            html += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cellW}" height="${cellH}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${isSpikeStore ? 1.8 : 1}"/>`;
+            if (isSpikeStore) {
+              html += `<text x="${(x + cellW / 2).toFixed(1)}" y="${(y + 12.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="900" fill="#ffffff">缺</text>`;
+            }
+          }
+          if (n > shown) {
+            html += `<text x="195" y="142" text-anchor="middle" font-size="9" fill="#991b1b" font-weight="700">… 共 ${n} 間分店各自囤貨</text>`;
+          }
+          grid.innerHTML = html;
+        }
+
+        ['sim_rp_f1', 'sim_rp_f4'].forEach((id) => {
+          const el = $(id);
+          if (!el) return;
+          el.setAttribute('stroke', spike ? '#0e7490' : '#64748b');
+          el.setAttribute('stroke-width', spike ? '3.2' : '1.8');
+          el.style.setProperty('--gsg-flow-dur', spike ? '0.65s' : '1.8s');
+        });
+        ['sim_rp_s1', 'sim_rp_s4'].forEach((id) => {
+          const el = $(id);
+          if (el) el.setAttribute('fill', spike ? '#0e7490' : '#475569');
+        });
+        $('sim_rp_s1t').textContent = spike ? '旺店 2日追補' : '正常 4–6日';
+        $('sim_rp_s4t').textContent = spike ? '旺店 2日追補' : '正常 4–6日';
+      };
+
+      $('sim_rp_presets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-rp-n]');
+        if (!btn) return;
+        rpN.value = btn.dataset.rpN;
+        document.querySelectorAll('#sim_rp_presets .gsg-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderRp();
+      });
+      [rpN, rpU].forEach((el) => el.addEventListener('input', () => {
+        document.querySelectorAll('#sim_rp_presets .gsg-preset-btn').forEach((b) => b.classList.toggle('active', Number(b.dataset.rpN) === Number(rpN.value)));
+        renderRp();
+      }));
+      if (rpSpike) rpSpike.addEventListener('change', renderRp);
+      renderRp();
+    }
+
+    // 2) Blended GP% & Basket Attach Simulator
+    const mixW = $('sim_mxi_w');
+    const mixAtt = $('sim_mxi_att');
+    if (mixW && mixAtt) {
+      const MIX_PRESETS = {
+        balanced: { w: 40, att: 30 },
+        traffic: { w: 50, att: 35 },
+        highonly: { w: 10, att: 10 },
+      };
+      const renderMix = () => {
+        const wFast = Math.max(10, Math.min(70, Number(mixW.value) || 40));
+        const wHigh = 100 - wFast;
+        const att = Math.max(0, Math.min(60, Number(mixAtt.value) || 30));
+        const gpFast = 0.15;
+        const gpHigh = 0.45;
+        const blendedGp = wFast * gpFast + wHigh * gpHigh;
+
+        const salesFast = 1000 * (wFast / 100);
+        const salesHigh = 1000 * (wHigh / 100);
+        const avgInvFast = (salesFast * (1 - gpFast)) / 12;
+        const avgInvHigh = (salesHigh * (1 - gpHigh)) / 2.5;
+        const totalAvgInv = avgInvFast + avgInvHigh;
+        const totalGm = salesFast * gpFast + salesHigh * gpHigh;
+        const baseGmroi = totalGm / totalAvgInv;
+
+        const attachLiftGm = salesFast * (att / 100) * 0.65 * gpHigh;
+        const effGmroi = (totalGm + attachLiftGm) / totalAvgInv;
+
+        const capFastPct = Math.round((avgInvFast / totalAvgInv) * 100);
+        const capHighPct = 100 - capFastPct;
+
+        $('sim_mxl_w').textContent = `${wFast}%`;
+        $('sim_mxl_att').textContent = `${att}%`;
+
+        const sFastW = Math.max(36, 460 * (wFast / 100) - 2);
+        const sHighW = Math.max(36, 460 - sFastW - 4);
+        $('sim_mx_s_fast').setAttribute('width', sFastW.toFixed(1));
+        $('sim_mx_s_fast_t').setAttribute('x', (180 + sFastW / 2).toFixed(1));
+        $('sim_mx_s_fast_t').textContent = `快流 ${wFast}%`;
+        $('sim_mx_s_high').setAttribute('x', (184 + sFastW).toFixed(1));
+        $('sim_mx_s_high').setAttribute('width', sHighW.toFixed(1));
+        $('sim_mx_s_high_t').setAttribute('x', (184 + sFastW + sHighW / 2).toFixed(1));
+        $('sim_mx_s_high_t').textContent = `高毛利 ${wHigh}%`;
+        $('sim_mx_bgp').textContent = `綜合 GP% ＝ ${blendedGp.toFixed(1)}%`;
+
+        const cFastW = Math.max(32, 460 * (capFastPct / 100) - 2);
+        const cHighW = Math.max(36, 460 - cFastW - 4);
+        $('sim_mx_c_fast').setAttribute('width', cFastW.toFixed(1));
+        $('sim_mx_c_fast_t').setAttribute('x', (180 + cFastW / 2).toFixed(1));
+        $('sim_mx_c_fast_t').textContent = `${capFastPct}%`;
+        $('sim_mx_c_high').setAttribute('x', (184 + cFastW).toFixed(1));
+        $('sim_mx_c_high').setAttribute('width', cHighW.toFixed(1));
+        $('sim_mx_c_high_t').setAttribute('x', (184 + cFastW + cHighW / 2).toFixed(1));
+        $('sim_mx_c_high_t').textContent = `高毛利佔 ${capHighPct}% 靜態本金`;
+        $('sim_mx_gmroi').textContent = `類別 GMROI ＝ ${baseGmroi.toFixed(2)}×`;
+
+        $('sim_mx_attach_sub').textContent = `計入 ${att}% 顧客因快流進店而加購高毛利貨品後，類別實效資金回報由 ${baseGmroi.toFixed(2)}× 升至：`;
+        $('sim_mx_eff_gmroi').textContent = `實效 GMROI ＝ ${effGmroi.toFixed(2)}×`;
+        $('sim_mix_diag').innerHTML = `<strong>即時結論：</strong>名牌快流貢獻 <strong>${wFast}%</strong> 銷售額，卻僅佔約 <strong>${capFastPct}%</strong> 靜態存貨本金；綜合毛利率維持在 <strong>${blendedGp.toFixed(1)}%</strong>，計入 ${att}% 連帶效應後實效 GMROI 達 <strong>${effGmroi.toFixed(2)}×</strong>。`;
+      };
+
+      $('sim_mix_presets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mix-preset]');
+        if (!btn) return;
+        const p = MIX_PRESETS[btn.dataset.mixPreset];
+        if (!p) return;
+        mixW.value = String(p.w);
+        mixAtt.value = String(p.att);
+        document.querySelectorAll('#sim_mix_presets .gsg-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderMix();
+      });
+      [mixW, mixAtt].forEach((el) => el.addEventListener('input', () => {
+        document.querySelectorAll('#sim_mix_presets .gsg-preset-btn').forEach((b) => b.classList.remove('active'));
+        renderMix();
+      }));
+      renderMix();
+    }
+
+    // 3) Problem Score P1/P2/P3 Simulator
+    const pSales = $('sim_pi_sales');
+    const pMargin = $('sim_pi_margin');
+    const pInv = $('sim_pi_inv');
+    const pDist = $('sim_pi_dist');
+    const pSup = $('sim_pi_sup');
+    const pProt = $('sim_prob_protect');
+    if (pSales && pMargin && pInv && pDist && pSup) {
+      const PROB_PRESETS = {
+        healthy: { s: 4, m: 2, i: 2, d: 2, u: 0 },
+        p3: { s: 8, m: 6, i: 7, d: 5, u: 0 },
+        p2: { s: 13, m: 8, i: 14, d: 8, u: 2 },
+        p1: { s: 22, m: 14, i: 21, d: 9, u: 8 },
+      };
+      const renderProb = () => {
+        const s = Number(pSales.value) || 0;
+        const m = Number(pMargin.value) || 0;
+        const i = Number(pInv.value) || 0;
+        const d = Number(pDist.value) || 0;
+        const u = Number(pSup.value) || 0;
+        const rawTotal = s + m + i + d + u;
+        const prot = Boolean(pProt && pProt.checked);
+        const effTotal = prot && rawTotal >= 55 ? 34 : rawTotal;
+
+        $('sim_pl_sales').textContent = String(s);
+        $('sim_pl_margin').textContent = String(m);
+        $('sim_pl_inv').textContent = String(i);
+        $('sim_pl_dist').textContent = String(d);
+        $('sim_pl_sup').textContent = String(u);
+
+        $('sim_pb_sales').setAttribute('width', (145 * (s / 25)).toFixed(1));
+        $('sim_pt_sales').textContent = `${s} / 25`;
+        $('sim_pb_margin').setAttribute('width', (145 * (m / 25)).toFixed(1));
+        $('sim_pt_margin').textContent = `${m} / 25`;
+        $('sim_pb_inv').setAttribute('width', (145 * (i / 25)).toFixed(1));
+        $('sim_pt_inv').textContent = `${i} / 25`;
+        $('sim_pb_dist').setAttribute('width', (145 * (d / 15)).toFixed(1));
+        $('sim_pt_dist').textContent = `${d} / 15`;
+        $('sim_pb_sup').setAttribute('width', (145 * (u / 10)).toFixed(1));
+        $('sim_pt_sup').textContent = `${u} / 10`;
+
+        const mx = 40 + Math.min(100, effTotal) * 5.8;
+        $('sim_prob_marker').setAttribute('transform', `translate(${mx.toFixed(1)}, 0)`);
+
+        const protBox = $('sim_prob_prot_box');
+        const protTxt = $('sim_prob_prot_txt');
+        if (prot && rawTotal >= 55) {
+          protBox.setAttribute('fill', '#eff6ff');
+          protBox.setAttribute('stroke', '#93c5fd');
+          protTxt.setAttribute('fill', '#1e40af');
+          protTxt.textContent = `🛡️ 防誤判生效：原 ${rawTotal} 分已保護降級至 P3`;
+        } else if (prot) {
+          protBox.setAttribute('fill', '#f0fdf4');
+          protBox.setAttribute('stroke', '#86efac');
+          protTxt.setAttribute('fill', '#166534');
+          protTxt.textContent = '🛡️ 保護機制已啟用（此 SKU 尚未觸發 P1 上限）';
+        } else {
+          protBox.setAttribute('fill', '#f1f5f9');
+          protBox.setAttribute('stroke', '#cbd5e1');
+          protTxt.setAttribute('fill', '#475569');
+          protTxt.textContent = '保護機制：未啟用（按原始總分評級）';
+        }
+
+        let bg = '#f0fdf4', bd = '#86efac', col = '#166534', pill = '#16a34a', tier = '🟢 正常', act = '維持現有供應與補貨';
+        if (effTotal >= 55) {
+          bg = '#fef2f2'; bd = '#fca5a5'; col = '#991b1b'; pill = '#dc2626'; tier = '🔴 P1 嚴重'; act = '即時停單、清貨或救缺貨';
+        } else if (effTotal >= 35) {
+          bg = '#fffbeb'; bd = '#fcd34d'; col = '#92400e'; pill = '#d97706'; tier = '🟠 P2 優先'; act = '本週跟進調撥或檢討促銷';
+        } else if (effTotal >= 18) {
+          bg = '#eff6ff'; bd = '#93c5fd'; col = '#1e40af'; pill = '#0f5c9c'; tier = '🔵 P3 監察'; act = '定期監察並縮減低效鋪貨';
+        }
+        $('sim_prob_res_bg').setAttribute('fill', bg);
+        $('sim_prob_res_bg').setAttribute('stroke', bd);
+        $('sim_prob_score_big').setAttribute('fill', col);
+        $('sim_prob_score_big').textContent = `${effTotal} 分`;
+        $('sim_prob_tier_pill').setAttribute('fill', pill);
+        $('sim_prob_tier_txt').textContent = tier;
+        $('sim_prob_act_txt').setAttribute('fill', col);
+        $('sim_prob_act_txt').textContent = act;
+
+        const diag = $('sim_prob_diag');
+        diag.classList.toggle('is-warn', effTotal >= 35 && effTotal < 55);
+        diag.classList.toggle('is-bad', effTotal >= 55);
+        diag.innerHTML = prot && rawTotal >= 55
+          ? `<strong>即時評級解讀：</strong>原始問題總分為 <strong>${rawTotal} 分</strong>，但因套用「新品／季節品防誤判保護」，系統防止於淡季或上市初期誤判為 P1 淘汰，改列 <strong>P3 監察</strong>。`
+          : `<strong>即時評級解讀：</strong>五大維度合計 <strong>${effTotal} 分</strong>（${tier}）— 建議行動：${act}。`;
+      };
+
+      $('sim_prob_presets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-prob-preset]');
+        if (!btn) return;
+        const p = PROB_PRESETS[btn.dataset.probPreset];
+        if (!p) return;
+        pSales.value = String(p.s);
+        pMargin.value = String(p.m);
+        pInv.value = String(p.i);
+        pDist.value = String(p.d);
+        pSup.value = String(p.u);
+        document.querySelectorAll('#sim_prob_presets .gsg-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderProb();
+      });
+      [pSales, pMargin, pInv, pDist, pSup].forEach((el) => el.addEventListener('input', () => {
+        document.querySelectorAll('#sim_prob_presets .gsg-preset-btn').forEach((b) => b.classList.remove('active'));
+        renderProb();
+      }));
+      if (pProt) pProt.addEventListener('change', renderProb);
+      renderProb();
+    }
+
+    // 4) 4-Quadrant Bubble Action Sandbox
+    const bClean = $('sim_bi_clean');
+    const bSs = $('sim_bi_ss');
+    if (bClean && bSs) {
+      const BUB_PRESETS = {
+        before: { c: 0, s: 0 },
+        clean: { c: 60, s: 0 },
+        both: { c: 70, s: 30 },
+      };
+      const renderBub = () => {
+        const c = Number(bClean.value) || 0;
+        const s = Number(bSs.value) || 0;
+        const badRemaining = 22 * (1 - c / 100);
+        const goodRemaining = 78 * (1 - (s / 100) * 0.55);
+        const totalStockRatio = (badRemaining + goodRemaining) / 100;
+        const newBad = (badRemaining / (badRemaining + goodRemaining)) * 100;
+        const newTd = Math.round(118 * totalStockRatio);
+        const cashFreed = Math.round((1 - totalStockRatio) * 100);
+
+        $('sim_bl_clean').textContent = `${c}%`;
+        $('sim_bl_ss').textContent = `${s}%`;
+
+        const nx = Math.max(82, Math.min(518, 60 + (newTd - 40) * 4.8));
+        const ny = Math.max(42, Math.min(188, 24 + (28 - newBad) * 7.5));
+        const nr = Math.max(16, Math.round(32 * Math.sqrt(totalStockRatio)));
+
+        const inGreen = newTd <= 85 && newBad <= 14;
+        const inRed = newTd > 85 && newBad > 14;
+        const col = inGreen ? '#16a34a' : (inRed ? '#dc2626' : '#d97706');
+        const txtCol = inGreen ? '#166534' : (inRed ? '#991b1b' : '#92400e');
+
+        $('sim_bub_path').setAttribute('x2', nx.toFixed(1));
+        $('sim_bub_path').setAttribute('y2', ny.toFixed(1));
+        $('sim_bub_live').setAttribute('transform', `translate(${nx.toFixed(1)}, ${ny.toFixed(1)})`);
+        $('sim_bub_circle').setAttribute('r', String(nr));
+        $('sim_bub_circle').setAttribute('fill', col);
+        $('sim_bub_circle').setAttribute('stroke', col);
+        $('sim_bub_tag').setAttribute('fill', txtCol);
+        $('sim_bub_tag').textContent = c === 0 && s === 0 ? '現況' : '改善後';
+
+        $('sim_bub_k_td').textContent = `${newTd} 日`;
+        $('sim_bub_k_td').setAttribute('fill', newTd <= 85 ? '#16a34a' : '#dc2626');
+        $('sim_bub_k_bad').textContent = `${newBad.toFixed(1)}%`;
+        $('sim_bub_k_bad').setAttribute('fill', newBad <= 14 ? '#16a34a' : '#dc2626');
+        $('sim_bub_k_cash').textContent = `${cashFreed}%`;
+
+        const zBg = $('sim_bub_zone_bg');
+        const zTxt = $('sim_bub_zone_txt');
+        if (inGreen) {
+          zBg.setAttribute('fill', '#dcfce7'); zBg.setAttribute('stroke', '#86efac');
+          zTxt.setAttribute('fill', '#166534'); zTxt.textContent = '🟢 已移入左下健康模範區！';
+        } else if (inRed) {
+          zBg.setAttribute('fill', '#fee2e2'); zBg.setAttribute('stroke', '#fca5a5');
+          zTxt.setAttribute('fill', '#991b1b'); zTxt.textContent = '🔴 仍於右上紅區：須加大清理';
+        } else if (newBad <= 14) {
+          zBg.setAttribute('fill', '#fef3c7'); zBg.setAttribute('stroke', '#fcd34d');
+          zTxt.setAttribute('fill', '#92400e'); zTxt.textContent = '🟠 已入右下區：再減慢流 Safety 即可達標';
+        } else {
+          zBg.setAttribute('fill', '#fef3c7'); zBg.setAttribute('stroke', '#fcd34d');
+          zTxt.setAttribute('fill', '#92400e'); zTxt.textContent = '🟠 已入左上區：再清 Top 10 零銷即進綠區';
+        }
+
+        const diag = $('sim_bub_diag');
+        diag.classList.toggle('is-warn', !inGreen && !inRed);
+        diag.classList.toggle('is-bad', inRed);
+        diag.innerHTML = inGreen
+          ? `<strong>即時診斷：</strong>清理 <strong>${c}%</strong> 零銷呆貨並下調慢流 Safety <strong>${s}%</strong> 後，氣泡由紅區移入左下綠區（Turnday 降至 <strong>${newTd} 日</strong>、不良佔比降至 <strong>${newBad.toFixed(1)}%</strong>），估計釋放 <strong>${cashFreed}%</strong> 積壓現金！`
+          : `<strong>即時診斷：</strong>目前 Turnday 為 <strong>${newTd} 日</strong>、不良佔比 <strong>${newBad.toFixed(1)}%</strong>；${newBad > 14 ? '優先清理 90 日零銷可快速拉低不良佔比，' : '不良佔比已達標，'}再配合收緊慢流 Safety 即可將周轉推入 85 日內的健康綠區。`;
+      };
+
+      $('sim_bub_presets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bub-preset]');
+        if (!btn) return;
+        const p = BUB_PRESETS[btn.dataset.bubPreset];
+        if (!p) return;
+        bClean.value = String(p.c);
+        bSs.value = String(p.s);
+        document.querySelectorAll('#sim_bub_presets .gsg-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderBub();
+      });
+      [bClean, bSs].forEach((el) => el.addEventListener('input', () => {
+        document.querySelectorAll('#sim_bub_presets .gsg-preset-btn').forEach((b) => b.classList.remove('active'));
+        renderBub();
+      }));
+      renderBub();
+    }
   }
 
   async function init() {

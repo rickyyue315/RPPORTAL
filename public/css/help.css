@@ -241,3 +241,174 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Interactive SVG Tutorials for Store Help (.hsim-*) ===== */
+.hsim-card {
+  margin: 18px 0 8px 0;
+  padding: 16px 18px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  box-shadow: 0 4px 14px rgba(15, 39, 68, 0.05);
+}
+.hsim-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.hsim-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #0e7490;
+  margin-bottom: 2px;
+}
+.hsim-head h3 {
+  margin: 0 0 3px 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f2744;
+}
+.hsim-sub {
+  font-size: 12.5px;
+  color: #475569;
+  margin: 0;
+}
+.hsim-play-btn {
+  border: 1px solid #0e7490;
+  background: #ffffff;
+  color: #0e7490;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hsim-play-btn:hover { background: #ecfeff; }
+.hsim-play-btn.is-playing {
+  background: #0e7490;
+  color: #ffffff;
+}
+.hsim-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 11px;
+}
+.hsim-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.hsim-btn:hover {
+  border-color: #0e7490;
+  color: #0f2744;
+  background: #f0f9ff;
+}
+.hsim-btn.active {
+  background: #0f2744;
+  border-color: #0f2744;
+  color: #ffffff;
+}
+.hsim-stage {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px;
+  margin-bottom: 11px;
+  overflow-x: auto;
+}
+.hsim-stage svg {
+  display: block;
+  width: 100%;
+  min-width: 600px;
+  height: auto;
+}
+.hsim-svg-smooth {
+  transition: all 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes hsimDashFlow {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+.hsim-dash-flow {
+  animation: hsimDashFlow 1.6s linear infinite;
+}
+.hsim-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.hsim-controls-1 {
+  grid-template-columns: 1fr;
+}
+.hsim-slider {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hsim-slider-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  color: #334155;
+  font-weight: 600;
+}
+.hsim-slider-top strong {
+  font-size: 13.5px;
+  color: #0f2744;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.hsim-slider input[type="range"] {
+  width: 100%;
+  accent-color: #0e7490;
+  cursor: pointer;
+}
+.hsim-slider-hints {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #64748b;
+}
+.hsim-diag {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #0e7490;
+  border-radius: 7px;
+  padding: 9px 13px;
+  font-size: 12.5px;
+  color: #1e293b;
+  line-height: 1.55;
+}
+.hsim-diag.is-warn {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+.hsim-diag.is-bad {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+@media (max-width: 780px) {
+  .hsim-controls { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hsim-dash-flow { animation: none; }
+  .hsim-svg-smooth { transition: none; }
+}

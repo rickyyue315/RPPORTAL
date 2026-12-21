@@ -56,6 +56,7 @@
       <a href="#zero-sales">1. 90日零銷售回覆<small>免登入，每週指定SKU</small></a>
       <a href="#designated-sku">2. 指定SKU回覆<small>一個事項多個 SKU，按年期填可調撥件數</small></a>
       <a href="#stock-trend">3. 店舖 Dashboard<small>存貨走勢、沒回覆次數</small></a>
+      <a href="#safety-sim">★ Safety × 自動補貨模擬<small>14 日貨架水位互動演示（D001 2 日補貨）</small></a>
       <a href="#normal">4. 一般申報<small>進入 RP 連繫網，ND／RF 申報（暫停）</small></a>
       <a href="#excel">5. Excel 一次過上載<small>進入後可一次提交多筆（暫停）</small></a>
       <a href="#portal-status">6. 申請進度<small>查看審批狀態及結果</small></a>
@@ -453,6 +454,68 @@
         </div>
       </div>
 
+      <!-- Interactive Tutorial #6: Zero-Sales Reply Impact on Store Stock Trend -->
+      <div class="hsim-card" id="hsim_zs_card">
+        <div class="hsim-head">
+          <div>
+            <div class="hsim-kicker">INTERACTIVE SVG · 零銷售回覆與存貨走勢連動</div>
+            <h3>互動演示：及時回覆並申報調撥，如何令本店「不良存貨佔比」逐週回落？</h3>
+            <p class="hsim-sub">切換不同處理方式並調整每週處理比例，觀察 6 週內本店曲線與全公司平均線（14%）的差距變化</p>
+          </div>
+        </div>
+        <div class="hsim-presets" id="hsim_zs_presets">
+          <button type="button" class="hsim-btn active" data-zs-mode="transfer">🟢 及時申報調撥／回倉</button>
+          <button type="button" class="hsim-btn" data-zs-mode="keep">🟠 全部保留陳列（只轉 ND）</button>
+          <button type="button" class="hsim-btn" data-zs-mode="missed">🔴 逾期未回覆（持續積壓）</button>
+        </div>
+        <div class="hsim-stage">
+          <svg viewBox="0 0 760 220" role="img" aria-label="6 週不良存貨佔比走勢模擬">
+            <!-- Plot x=64..514 (W1..W6 => 90px/week), y=24..176 (25%..5% => 7.6px/%) -->
+            <rect x="64" y="24" width="450" height="152" fill="#f8fafc" stroke="#cbd5e1"/>
+            <line x1="64" y1="62" x2="514" y2="62" stroke="#e2e8f0"/>
+            <line x1="64" y1="100" x2="514" y2="100" stroke="#e2e8f0"/>
+            <line x1="64" y1="138" x2="514" y2="138" stroke="#e2e8f0"/>
+            <!-- Company Avg 14% => y = 24 + (25-14)*7.6 = 107.6 -->
+            <line x1="64" y1="107.6" x2="514" y2="107.6" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4"/>
+            <text x="510" y="102" text-anchor="end" font-size="9.5" font-weight="700" fill="#475569">全公司平均 14.0%</text>
+
+            <text x="56" y="28" text-anchor="end" font-size="9.5" fill="#64748b">25%</text>
+            <text x="56" y="66" text-anchor="end" font-size="9.5" fill="#64748b">20%</text>
+            <text x="56" y="104" text-anchor="end" font-size="9.5" fill="#64748b">15%</text>
+            <text x="56" y="142" text-anchor="end" font-size="9.5" fill="#64748b">10%</text>
+            <text x="56" y="179" text-anchor="end" font-size="9.5" fill="#64748b">5%</text>
+
+            <text x="64" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W1</text>
+            <text x="154" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W2</text>
+            <text x="244" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W3</text>
+            <text x="334" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W4</text>
+            <text x="424" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W5</text>
+            <text x="514" y="196" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">W6</text>
+
+            <polygon id="hsim_zs_area" class="hsim-svg-smooth" points="64,73.4 154,90 244,104 334,118 424,129 514,138 514,176 64,176" fill="#0e7490" fill-opacity="0.12"/>
+            <polyline id="hsim_zs_line" class="hsim-svg-smooth" points="64,73.4 154,90 244,104 334,118 424,129 514,138" fill="none" stroke="#0e7490" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <g id="hsim_zs_dots"></g>
+
+            <!-- Right Result Card -->
+            <rect x="536" y="24" width="210" height="152" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+            <text x="641" y="47" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f2744">6 週走勢結果推算</text>
+            <text x="641" y="68" text-anchor="middle" font-size="10.5" fill="#64748b">起始 W1：18.5%（高於公司）</text>
+            <text id="hsim_zs_end" x="641" y="106" text-anchor="middle" font-size="28" font-weight="900" fill="#0e7490">10.8%</text>
+            <text id="hsim_zs_delta" x="641" y="128" text-anchor="middle" font-size="11.5" font-weight="800" fill="#16a34a">▼ 下降 7.7 個百分點</text>
+            <rect id="hsim_zs_badge_bg" x="556" y="139" width="170" height="25" rx="12.5" fill="#dcfce7" stroke="#86efac"/>
+            <text id="hsim_zs_badge_txt" x="641" y="155" text-anchor="middle" font-size="10.5" font-weight="800" fill="#166534">🟢 低於全公司平均</text>
+          </svg>
+        </div>
+        <div class="hsim-controls hsim-controls-1">
+          <label class="hsim-slider">
+            <div class="hsim-slider-top"><span>每週 Top 10 零銷售 SKU 實質清理／調出比例</span><strong id="hsim_zs_pct_lbl">70%</strong></div>
+            <input type="range" id="hsim_zs_pct" min="0" max="100" step="10" value="70"/>
+            <div class="hsim-slider-hints"><span>0% 不作處理</span><span>100% 全部配合調撥／清貨</span></div>
+          </label>
+        </div>
+        <div class="hsim-diag" id="hsim_zs_diag"><strong>實務提示：</strong>於零銷售清單及時申報可調撥件數或主動減倉，能實質將滯銷貨品移離本店，通常 3–4 週內即可看見不良存貨比率跌破全公司平均線。</div>
+      </div>
+
       <div class="help-step">
         <div class="help-placeholder">
           <strong>第三個分頁</strong>
@@ -463,6 +526,106 @@
           <p>按頁面上方的「<b>沒回覆次數</b>」分頁，可以看到你店舖過去一年每週的零銷售回覆情況。<b>口徑：</b>RP Team 派發新一週時，上一週會自動封存；如果封存時仍有 SKU 未回覆，該週就計 <b>1 次沒回覆</b>（不論是全部未回覆，還是只餘部分）。<b>未封存的最新一週仍可回覆，不計次數</b>；「本週無須回覆」的週次亦不計。</p>
           <div class="help-note"><b>四張卡：</b>① <b>沒回覆次數</b>（已封存週次中，有幾週未回覆）；② <b>連續沒回覆</b>（最近連續幾週都未回覆）；③ <b>累計沒回覆 SKU</b>；④ <b>回覆率</b>（按件數計，已回覆 ÷ 派發）。下面有每週走勢圖、每週回覆狀況色格，以及逐週明細表。<br><b>想補做或查看某一週：</b>按色格或明細表的「<b>查看</b>」，會自動跳到「零銷售回覆」並選中該週次，可看到當時的 SKU 清單與回覆紀錄（已封存的週次只供查閱）。<br><b>統計會自動更新：</b>如果 RP Team 之後代你補填（例如你以電郵補交），該週的未回覆數字會相應減少。</div>
         </div>
+      </div>
+    </section>
+
+    <!-- Interactive Tutorial #5: Store Safety × Auto-Replenishment 14-Day Simulator -->
+    <section class="card help-section" id="safety-sim" aria-labelledby="safety-sim-title">
+      <h2 id="safety-sim-title">互動教學：Safety 設定如何影響自動補貨（14 日模擬）</h2>
+      <p class="help-section-intro">店舖可透過現有機制自行申請調整個別 SKU 的 Safety 水位。下方 14 日模擬器以 <b>D001 總倉 → 店舖貨期 2 日</b> 為基準，協助分店在提交「調高」或「調低」Safety 申請前，先實測不同設定下的缺貨風險與積壓情況。</p>
+
+      <div class="hsim-card" id="hsim_ss_card">
+        <div class="hsim-head">
+          <div>
+            <div class="hsim-kicker">INTERACTIVE SVG SIMULATOR · 店舖 14 日貨架水位波形圖</div>
+            <h3>14 日自動補貨鋸齒模擬（含週末客流高峰 D6–D7、D13–D14）</h3>
+            <p class="hsim-sub">當「在店現貨＋在途補貨」跌至補貨點（ROP）即觸發自動補貨，2 日後由 D001 送達；紅色圓點代表缺貨</p>
+          </div>
+          <button type="button" class="hsim-play-btn" id="hsim_ss_play" aria-pressed="false">▶ 自動輪播 4 大情境</button>
+        </div>
+
+        <div class="hsim-presets" id="hsim_ss_presets">
+          <button type="button" class="hsim-btn active" data-ss-preset="balanced">🟢 理想平衡（Safety 8 件）</button>
+          <button type="button" class="hsim-btn" data-ss-preset="too_low">🔴 Safety 過低（2 件・週末斷貨）</button>
+          <button type="button" class="hsim-btn" data-ss-preset="too_high">🟠 Safety 過高（34 件・後倉積壓）</button>
+          <button type="button" class="hsim-btn" data-ss-preset="surge">⚡ 旅客／推廣銷量倍增（須調高）</button>
+        </div>
+
+        <div class="hsim-stage">
+          <svg viewBox="0 0 820 260" role="img" aria-label="14 日自動補貨與 Safety 水位模擬圖">
+            <!-- Chart area x=54..614 (14 days, 40px/day), y=26..196 (height=170) -->
+            <rect x="54" y="26" width="560" height="170" fill="#ffffff" stroke="#cbd5e1"/>
+            <!-- Weekend shading D6-D7 & D13-D14 -->
+            <rect x="254" y="26" width="80" height="170" fill="#fef9c3" fill-opacity="0.55"/>
+            <rect x="534" y="26" width="80" height="170" fill="#fef9c3" fill-opacity="0.55"/>
+            <text x="294" y="39" text-anchor="middle" font-size="9" font-weight="700" fill="#a16207">週末高峰</text>
+            <text x="574" y="39" text-anchor="middle" font-size="9" font-weight="700" fill="#a16207">週末高峰</text>
+
+            <!-- Safety Band -->
+            <rect id="hsim_ss_band" class="hsim-svg-smooth" x="54" y="156" width="560" height="40" fill="#0e7490" fill-opacity="0.11"/>
+            <line id="hsim_ss_band_top" class="hsim-svg-smooth" x1="54" y1="156" x2="614" y2="156" stroke="#0e7490" stroke-width="1.2" stroke-dasharray="3,3"/>
+            <text id="hsim_ss_band_lbl" x="62" y="152" font-size="9.5" font-weight="800" fill="#0e7490">Safety 安全底線：8 件</text>
+
+            <!-- ROP Trigger Line -->
+            <line id="hsim_ss_rop_line" class="hsim-svg-smooth" x1="54" y1="126" x2="614" y2="126" stroke="#d97706" stroke-width="1.4" stroke-dasharray="6,4"/>
+            <text id="hsim_ss_rop_lbl" x="606" y="122" text-anchor="end" font-size="9.5" font-weight="700" fill="#b45309">觸發補貨線 ROP：16 件</text>
+
+            <!-- Y Axis labels -->
+            <text id="hsim_ss_ymax" x="48" y="32" text-anchor="end" font-size="9.5" fill="#64748b">50 件</text>
+            <text id="hsim_ss_ymid" x="48" y="114" text-anchor="end" font-size="9.5" fill="#64748b">25 件</text>
+            <text x="48" y="198" text-anchor="end" font-size="9.5" fill="#64748b">0 件</text>
+
+            <!-- X Axis Day labels (populated/static D1..D14) -->
+            <g id="hsim_ss_xaxis"></g>
+
+            <!-- Stock Waveform -->
+            <polyline id="hsim_ss_line" class="hsim-svg-smooth" points="" fill="none" stroke="#0f2744" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <g id="hsim_ss_deliv_g"></g>
+            <g id="hsim_ss_oos_g"></g>
+
+            <!-- Legend under chart -->
+            <line x1="56" y1="238" x2="78" y2="238" stroke="#0f2744" stroke-width="2.8"/>
+            <text x="84" y="242" font-size="10" fill="#334155" font-weight="700">店舖現貨水位</text>
+            <circle cx="176" cy="238" r="5" fill="#0e7490"/>
+            <text x="186" y="242" font-size="10" fill="#0e7490" font-weight="700">D001 送達補貨（2日交期）</text>
+            <circle cx="348" cy="238" r="5" fill="#dc2626"/>
+            <text x="358" y="242" font-size="10" fill="#dc2626" font-weight="700">缺貨斷層（0 件）</text>
+
+            <!-- Right KPI Summary Panel -->
+            <rect x="632" y="26" width="176" height="170" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+            <text x="720" y="47" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f2744">14 日實測結果</text>
+            <text x="646" y="72" font-size="10.5" fill="#475569">缺貨日數</text>
+            <text id="hsim_ss_k_oos" x="794" y="72" text-anchor="end" font-size="14" font-weight="900" fill="#16a34a">0 日</text>
+            <line x1="646" y1="82" x2="794" y2="82" stroke="#e2e8f0"/>
+            <text x="646" y="104" font-size="10.5" fill="#475569">平均在店 DOS</text>
+            <text id="hsim_ss_k_dos" x="794" y="104" text-anchor="end" font-size="14" font-weight="900" fill="#0e7490">4.2 日</text>
+            <line x1="646" y1="114" x2="794" y2="114" stroke="#e2e8f0"/>
+            <text x="646" y="136" font-size="10.5" fill="#475569">14 日補貨次數</text>
+            <text id="hsim_ss_k_ord" x="794" y="136" text-anchor="end" font-size="14" font-weight="900" fill="#0f2744">3 次</text>
+            <rect id="hsim_ss_st_bg" x="644" y="153" width="152" height="30" rx="15" fill="#dcfce7" stroke="#86efac"/>
+            <text id="hsim_ss_st_txt" x="720" y="172" text-anchor="middle" font-size="10.5" font-weight="800" fill="#166534">🟢 水位健康：建議維持</text>
+          </svg>
+        </div>
+
+        <div class="hsim-controls">
+          <label class="hsim-slider">
+            <div class="hsim-slider-top"><span>店舖 Safety 設定（件數）</span><strong id="hsim_ss_l_val">8 件</strong></div>
+            <input type="range" id="hsim_ss_val" min="2" max="40" step="1" value="8"/>
+            <div class="hsim-slider-hints"><span>2 件（易缺貨）</span><span>40 件（高積壓）</span></div>
+          </label>
+          <label class="hsim-slider">
+            <div class="hsim-slider-top"><span>平日日均銷量（件 / 日）</span><strong id="hsim_ss_l_daily">4 件</strong></div>
+            <input type="range" id="hsim_ss_daily" min="1" max="10" step="1" value="4"/>
+            <div class="hsim-slider-hints"><span>1 件（慢流）</span><span>10 件（快流）</span></div>
+          </label>
+          <label class="hsim-slider">
+            <div class="hsim-slider-top"><span>週末／推廣高峰倍率</span><strong id="hsim_ss_l_peak">1.5×</strong></div>
+            <input type="range" id="hsim_ss_peak" min="1.0" max="2.5" step="0.1" value="1.5"/>
+            <div class="hsim-slider-hints"><span>1.0× 平穩</span><span>2.5× 旅客爆單</span></div>
+          </label>
+        </div>
+
+        <div class="hsim-diag" id="hsim_ss_diag"><strong>Safety 申請建議：</strong>現時設定能在 D001 兩日補貨周期內穩妥覆蓋週末高峰，店舖在店 DOS 約 4.2 日（符合 4–6 日目標），無須額外申請調整。</div>
       </div>
     </section>
 
@@ -740,6 +903,7 @@
   </script>
   <script src="/portal/js/nav-badges.js"></script>
   <script src="/js/portal-notice.js"></script>
+  <script src="/js/help-sim.js"></script>
   <script src="/js/version.js"></script>
 </body>
 </html>

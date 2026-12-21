@@ -779,6 +779,89 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Interactive Tutorial #3: Problem Score P1/P2/P3 Simulator -->
+              <div class="gsg-sim-card" style="margin-top:14px;" id="sim_prob_card">
+                <div class="gsg-sim-head">
+                  <div>
+                    <div class="gsg-sim-kicker">INTERACTIVE SVG SIMULATOR · 問題分數實戰模擬</div>
+                    <h4>互動評分模擬器：五大維度如何判定 P1／P2／P3 與防誤判保護？</h4>
+                    <div class="gsg-sim-sub">點選典型 SKU 範例或拖動五大維度扣分，並切換「新品／季節品防誤判保護」，即時觀察等級變化</div>
+                  </div>
+                  <label class="gsg-toggle-pill">
+                    <input type="checkbox" id="sim_prob_protect" />
+                    <span>🛡️ 套用新品／季節品保護</span>
+                  </label>
+                </div>
+                <div class="gsg-sim-presets" id="sim_prob_presets">
+                  <button type="button" class="gsg-preset-btn active" data-prob-preset="healthy">🟢 健康主力款（10 分）</button>
+                  <button type="button" class="gsg-preset-btn" data-prob-preset="p3">🔵 P3 輕微偏慢（26 分）</button>
+                  <button type="button" class="gsg-preset-btn" data-prob-preset="p2">🟠 P2 倉店錯配預警（45 分）</button>
+                  <button type="button" class="gsg-preset-btn" data-prob-preset="p1">🔴 P1 呆貨＋在途單（74 分）</button>
+                </div>
+                <div class="gsg-sim-stage">
+                  <svg viewBox="0 0 860 198" role="img" aria-label="P1 P2 P3 問題分數互動評分刻度">
+                    <text x="40" y="24" font-size="11.5" font-weight="800" fill="#0f2744">問題總分門檻刻度（0 – 100 分）</text>
+                    <rect x="40" y="36" width="104.4" height="28" rx="4" fill="#dcfce7"/>
+                    <text x="92" y="54" text-anchor="middle" font-size="10.5" font-weight="800" fill="#166534">正常 &lt;18</text>
+                    <rect x="146.4" y="36" width="96.6" height="28" rx="4" fill="#dbeafe"/>
+                    <text x="195" y="54" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1e40af">P3 (18–34)</text>
+                    <rect x="245" y="36" width="114" height="28" rx="4" fill="#fef3c7"/>
+                    <text x="302" y="54" text-anchor="middle" font-size="10.5" font-weight="800" fill="#92400e">P2 (35–54)</text>
+                    <rect x="361" y="36" width="259" height="28" rx="4" fill="#fee2e2"/>
+                    <text x="490" y="54" text-anchor="middle" font-size="10.5" font-weight="800" fill="#b91c1c">P1 嚴重（≥ 55 分，即時處理）</text>
+
+                    <g id="sim_prob_marker" class="gsg-svg-smooth" transform="translate(98, 0)">
+                      <polygon points="0,33 -7,22 7,22" fill="#0f2744"/>
+                      <line x1="0" y1="33" x2="0" y2="70" stroke="#0f2744" stroke-width="2.5"/>
+                    </g>
+
+                    <text x="40" y="95" font-size="11" font-weight="700" fill="#475569">五大維度扣分拆解（滿分 100）：</text>
+                    <text x="40" y="116" font-size="10" font-weight="700" fill="#0f5c9c">銷售動能</text>
+                    <rect x="100" y="106" width="145" height="12" rx="4" fill="#e2e8f0"/>
+                    <rect id="sim_pb_sales" class="gsg-svg-smooth" x="100" y="106" width="23" height="12" rx="4" fill="#0f5c9c"/>
+                    <text id="sim_pt_sales" x="252" y="116" font-size="10" font-weight="800" fill="#0f5c9c">4 / 25</text>
+
+                    <text x="40" y="138" font-size="10" font-weight="700" fill="#1e8449">毛利質素</text>
+                    <rect x="100" y="128" width="145" height="12" rx="4" fill="#e2e8f0"/>
+                    <rect id="sim_pb_margin" class="gsg-svg-smooth" x="100" y="128" width="12" height="12" rx="4" fill="#1e8449"/>
+                    <text id="sim_pt_margin" x="252" y="138" font-size="10" font-weight="800" fill="#1e8449">2 / 25</text>
+
+                    <text x="40" y="160" font-size="10" font-weight="700" fill="#d97706">存貨效率</text>
+                    <rect x="100" y="150" width="145" height="12" rx="4" fill="#e2e8f0"/>
+                    <rect id="sim_pb_inv" class="gsg-svg-smooth" x="100" y="150" width="12" height="12" rx="4" fill="#d97706"/>
+                    <text id="sim_pt_inv" x="252" y="160" font-size="10" font-weight="800" fill="#d97706">2 / 25</text>
+
+                    <text x="330" y="116" font-size="10" font-weight="700" fill="#7c3aed">鋪貨效率</text>
+                    <rect x="390" y="106" width="145" height="12" rx="4" fill="#e2e8f0"/>
+                    <rect id="sim_pb_dist" class="gsg-svg-smooth" x="390" y="106" width="19" height="12" rx="4" fill="#7c3aed"/>
+                    <text id="sim_pt_dist" x="542" y="116" font-size="10" font-weight="800" fill="#7c3aed">2 / 15</text>
+
+                    <text x="330" y="138" font-size="10" font-weight="700" fill="#b42318">供應鏈</text>
+                    <rect x="390" y="128" width="145" height="12" rx="4" fill="#e2e8f0"/>
+                    <rect id="sim_pb_sup" class="gsg-svg-smooth" x="390" y="128" width="0" height="12" rx="4" fill="#b42318"/>
+                    <text id="sim_pt_sup" x="542" y="138" font-size="10" font-weight="800" fill="#b42318">0 / 10</text>
+
+                    <rect id="sim_prob_prot_box" x="330" y="150" width="275" height="22" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+                    <text id="sim_prob_prot_txt" x="467" y="165" text-anchor="middle" font-size="10" font-weight="700" fill="#475569">保護機制：未啟用（按原始總分評級）</text>
+
+                    <rect id="sim_prob_res_bg" x="642" y="18" width="204" height="164" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+                    <text x="744" y="42" text-anchor="middle" font-size="11" font-weight="700" fill="#475569">最終評級結果</text>
+                    <text id="sim_prob_score_big" x="744" y="88" text-anchor="middle" font-size="36" font-weight="900" fill="#166534">10 分</text>
+                    <rect id="sim_prob_tier_pill" x="676" y="102" width="136" height="28" rx="14" fill="#16a34a"/>
+                    <text id="sim_prob_tier_txt" x="744" y="120" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">🟢 正常</text>
+                    <text id="sim_prob_act_txt" x="744" y="156" text-anchor="middle" font-size="10.2" font-weight="700" fill="#166534">維持現有供應與補貨</text>
+                  </svg>
+                </div>
+                <div class="gsg-sim-controls gsg-sim-controls-5">
+                  <label class="gsg-slider-box"><div class="gsg-slider-top"><span>銷售動能</span><strong id="sim_pl_sales">4</strong></div><input type="range" id="sim_pi_sales" min="0" max="25" value="4"/></label>
+                  <label class="gsg-slider-box"><div class="gsg-slider-top"><span>毛利質素</span><strong id="sim_pl_margin">2</strong></div><input type="range" id="sim_pi_margin" min="0" max="25" value="2"/></label>
+                  <label class="gsg-slider-box"><div class="gsg-slider-top"><span>存貨效率</span><strong id="sim_pl_inv">2</strong></div><input type="range" id="sim_pi_inv" min="0" max="25" value="2"/></label>
+                  <label class="gsg-slider-box"><div class="gsg-slider-top"><span>鋪貨效率</span><strong id="sim_pl_dist">2</strong></div><input type="range" id="sim_pi_dist" min="0" max="15" value="2"/></label>
+                  <label class="gsg-slider-box"><div class="gsg-slider-top"><span>供應鏈</span><strong id="sim_pl_sup">0</strong></div><input type="range" id="sim_pi_sup" min="0" max="10" value="0"/></label>
+                </div>
+                <div class="gsg-sim-diagnosis" id="sim_prob_diag"><strong>即時評級解讀：</strong>各項指標健康，維持正常自動補貨與陳列即可。</div>
+              </div>
             </div>
           </div>
 
@@ -1022,6 +1105,78 @@
                   <div class="stk-quad-meaning"><strong>白話：</strong>貨賣得快、死貨又少，是最理想的健康模範狀態。</div>
                   <div class="stk-quad-act">👉 <strong>怎麼做：</strong>維持現有補貨及陳列節奏，並將成功做法複製到其他分店。</div>
                 </div>
+              </div>
+
+              <!-- Interactive Tutorial #4: 4-Quadrant Bubble Action Sandbox -->
+              <div class="gsg-sim-card" style="margin-top:14px;" id="sim_bub_card">
+                <div class="gsg-sim-head">
+                  <div>
+                    <div class="gsg-sim-kicker">INTERACTIVE SVG SANDBOX · 四象限氣泡行動沙盒</div>
+                    <h4>互動推演：清理零銷售呆貨與收緊 Safety，如何將「紅區大氣泡」拉進「綠區」？</h4>
+                    <div class="gsg-sim-sub">虛線圓為改善前原位（右上角紅區），實心氣泡會隨你設定的清理與減 Safety 幅度即時移動並縮小</div>
+                  </div>
+                </div>
+                <div class="gsg-sim-presets" id="sim_bub_presets">
+                  <button type="button" class="gsg-preset-btn active" data-bub-preset="before">🔴 改善前現況（118 日 / 22%）</button>
+                  <button type="button" class="gsg-preset-btn" data-bub-preset="clean">🟠 集中清理 60% 零銷呆貨</button>
+                  <button type="button" class="gsg-preset-btn" data-bub-preset="both">🟢 清呆貨 70% ＋ 下調慢流 Safety 30%</button>
+                </div>
+                <div class="gsg-sim-stage">
+                  <svg viewBox="0 0 860 245" role="img" aria-label="四象限氣泡移動沙盒">
+                    <rect x="60" y="24" width="216" height="105" fill="#fffbeb"/>
+                    <rect x="276" y="24" width="264" height="105" fill="#fef2f2"/>
+                    <rect x="60" y="129" width="216" height="75" fill="#f0fdf4"/>
+                    <rect x="276" y="129" width="264" height="75" fill="#fffbeb"/>
+                    <rect x="60" y="24" width="480" height="180" fill="none" stroke="#cbd5e1" stroke-width="1.2"/>
+                    <line x1="276" y1="24" x2="276" y2="204" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5,4"/>
+                    <line x1="60" y1="129" x2="540" y2="129" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5,4"/>
+
+                    <text x="72" y="42" font-size="10" font-weight="700" fill="#92400e">左上：快周轉 ＋ 高呆貨</text>
+                    <text x="528" y="42" text-anchor="end" font-size="10" font-weight="800" fill="#991b1b">右上：慢周轉 ＋ 高呆貨（紅區）</text>
+                    <text x="72" y="194" font-size="10.5" font-weight="800" fill="#166534">左下：健康模範區（目標）</text>
+                    <text x="528" y="194" text-anchor="end" font-size="10" font-weight="700" fill="#92400e">右下：慢周轉 ＋ 低呆貨</text>
+                    <text x="276" y="220" text-anchor="middle" font-size="9.5" fill="#475569" font-weight="700">公司平均 85 日</text>
+                    <text x="54" y="132" text-anchor="end" font-size="9.5" fill="#475569" font-weight="700">14%</text>
+                    <text x="300" y="236" text-anchor="middle" font-size="10" fill="#64748b">← 周轉越快（Turnday 越短）｜ 周轉越慢 →</text>
+
+                    <circle cx="434" cy="69" r="32" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="4,3"/>
+                    <text x="434" y="65" text-anchor="middle" font-size="9" font-weight="700" fill="#64748b">改善前</text>
+                    <text x="434" y="77" text-anchor="middle" font-size="8.5" fill="#64748b">118日/22%</text>
+
+                    <line id="sim_bub_path" class="gsg-svg-smooth gsg-flow-dash" x1="434" y1="69" x2="434" y2="69" stroke="#0e7490" stroke-width="2.2" stroke-dasharray="5,4"/>
+
+                    <g id="sim_bub_live" class="gsg-svg-smooth" transform="translate(434, 69)">
+                      <circle id="sim_bub_circle" class="gsg-svg-smooth" cx="0" cy="0" r="32" fill="#dc2626" fill-opacity="0.28" stroke="#dc2626" stroke-width="2.5"/>
+                      <text id="sim_bub_tag" x="0" y="4" text-anchor="middle" font-size="10" font-weight="800" fill="#991b1b">現況</text>
+                    </g>
+
+                    <rect x="564" y="24" width="282" height="180" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+                    <text x="705" y="47" text-anchor="middle" font-size="12" font-weight="800" fill="#0f2744">改善後即時效果預估</text>
+                    <text x="584" y="76" font-size="11" fill="#475569" font-weight="600">店舖周轉天數（Turnday）</text>
+                    <text id="sim_bub_k_td" x="826" y="76" text-anchor="end" font-size="14" font-weight="900" fill="#dc2626">118 日</text>
+                    <line x1="584" y1="88" x2="826" y2="88" stroke="#e2e8f0"/>
+                    <text x="584" y="112" font-size="11" fill="#475569" font-weight="600">90 日不良存貨佔比</text>
+                    <text id="sim_bub_k_bad" x="826" y="112" text-anchor="end" font-size="14" font-weight="900" fill="#dc2626">22.0%</text>
+                    <line x1="584" y1="124" x2="826" y2="124" stroke="#e2e8f0"/>
+                    <text x="584" y="148" font-size="11" fill="#475569" font-weight="600">估計釋放積壓現金</text>
+                    <text id="sim_bub_k_cash" x="826" y="148" text-anchor="end" font-size="14" font-weight="900" fill="#0e7490">0%</text>
+                    <rect id="sim_bub_zone_bg" x="584" y="164" width="242" height="28" rx="14" fill="#fee2e2" stroke="#fca5a5"/>
+                    <text id="sim_bub_zone_txt" x="705" y="182" text-anchor="middle" font-size="11" font-weight="800" fill="#991b1b">🔴 位於右上紅區：急需處理</text>
+                  </svg>
+                </div>
+                <div class="gsg-sim-controls gsg-sim-controls-2">
+                  <label class="gsg-slider-box">
+                    <div class="gsg-slider-top"><span>清理 90 日零銷售呆貨比例</span><strong id="sim_bl_clean">0%</strong></div>
+                    <input type="range" id="sim_bi_clean" min="0" max="90" step="5" value="0"/>
+                    <div class="gsg-slider-hints"><span>0% 不清理</span><span>90% 徹底調撥／清貨</span></div>
+                  </label>
+                  <label class="gsg-slider-box">
+                    <div class="gsg-slider-top"><span>下調慢流款式 Safety 幅度</span><strong id="sim_bl_ss">0%</strong></div>
+                    <input type="range" id="sim_bi_ss" min="0" max="45" step="5" value="0"/>
+                    <div class="gsg-slider-hints"><span>0% 維持原水位</span><span>45% 收緊至 Min Display</span></div>
+                  </label>
+                </div>
+                <div class="gsg-sim-diagnosis" id="sim_bub_diag"><strong>即時診斷：</strong>氣泡目前位於右上紅區，只清呆貨可快速拉低縱軸（不良佔比），再配合下調慢流 Safety 即可把橫軸（Turnday）推入左下綠區。</div>
               </div>
 
               <div class="stk-guide-tip">
@@ -1720,26 +1875,77 @@
                   </div>
                   <p class="gsg-p">將應對銷量波動的安全庫存保留於中央倉 <strong>D001</strong> 作為共享緩衝池（註：D001 存貨同樣計入公司 GMROI 分母），分散囤貨與集中總倉所需安全庫存的比例為 <strong>√N 倍</strong>：</p>
 
-                  <div class="gsg-chart">
-                    <div class="gsg-chart-title">圖 5｜風險集中效應：16 間分店各自預留 Safety vs 集中於 D001（節省 75% 安全庫存）</div>
-                    <svg viewBox="0 0 680 112" role="img" aria-label="Risk Pooling 風險集中效應">
-                      <rect x="8" y="6" width="286" height="98" rx="7" fill="#fffafa" stroke="#fca5a5" stroke-width="1.2"/>
-                      <text x="151" y="22" text-anchor="middle" font-size="9.5" fill="#b91c1c" font-weight="800">分散派往 16 間分店（各自預留 Safety）</text>
-                      <g fill="#ef4444">
-                        <rect x="75" y="30" width="14" height="10" rx="2"/><rect x="95" y="30" width="14" height="10" rx="2"/><rect x="115" y="30" width="14" height="10" rx="2"/><rect x="135" y="30" width="14" height="10" rx="2"/><rect x="155" y="30" width="14" height="10" rx="2"/><rect x="175" y="30" width="14" height="10" rx="2"/><rect x="195" y="30" width="14" height="10" rx="2"/><rect x="215" y="30" width="14" height="10" rx="2"/>
-                        <rect x="75" y="45" width="14" height="10" rx="2"/><rect x="95" y="45" width="14" height="10" rx="2"/><rect x="115" y="45" width="14" height="10" rx="2"/><rect x="135" y="45" width="14" height="10" rx="2"/><rect x="155" y="45" width="14" height="10" rx="2"/><rect x="175" y="45" width="14" height="10" rx="2"/><rect x="195" y="45" width="14" height="10" rx="2"/><rect x="215" y="45" width="14" height="10" rx="2"/>
-                      </g>
-                      <text x="151" y="75" text-anchor="middle" font-size="9.5" fill="#991b1b" font-weight="800">所需總 Safety ＝ 4.0×（√16 倍）</text>
-                      <text x="151" y="91" text-anchor="middle" font-size="8.2" fill="#64748b">旺店仍可能突發缺貨，慢店則持續積壓</text>
-                      <text x="340" y="39" text-anchor="middle" font-size="10" fill="#0e7490" font-weight="800">節省 75%</text>
-                      <path d="M306 54 L364 54" stroke="#0e7490" stroke-width="5"/><polygon points="362,45 376,54 362,63" fill="#0e7490"/>
-                      <rect x="386" y="6" width="286" height="98" rx="7" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
-                      <text x="529" y="22" text-anchor="middle" font-size="9.5" fill="#0e7490" font-weight="800">集中 D001 緩衝池（D001 → 店舖僅需 2 日）</text>
-                      <rect x="444" y="31" width="170" height="26" rx="5" fill="#1384a7"/>
-                      <text x="529" y="48" text-anchor="middle" font-size="10" fill="#ffffff" font-weight="800">D001 Central Pool</text>
-                      <text x="529" y="75" text-anchor="middle" font-size="9.5" fill="#0e7490" font-weight="800">所需總 Safety ＝ 1.0×（基準）</text>
-                      <text x="529" y="91" text-anchor="middle" font-size="8.2" fill="#475569">店舖只留正常銷量，銷情暢旺即於 2 日內追補</text>
-                    </svg>
+                  <!-- Interactive Tutorial #1: Risk Pooling Simulator -->
+                  <div class="gsg-sim-card" id="sim_rp_card">
+                    <div class="gsg-sim-head">
+                      <div>
+                        <div class="gsg-sim-kicker">INTERACTIVE SVG SIMULATOR · D001 風險集中動態演示</div>
+                        <h4>互動演示：分散派往各店 vs 集中留於 D001（2 日追補）</h4>
+                        <div class="gsg-sim-sub">拖動分店數 N 並切換「旺店突發需求」，觀察平方根定律（√N）如何大幅節省總安全庫存並避免旺店缺貨</div>
+                      </div>
+                      <label class="gsg-toggle-pill">
+                        <input type="checkbox" id="sim_rp_spike" checked />
+                        <span>🔥 模擬旺店突發需求</span>
+                      </label>
+                    </div>
+                    <div class="gsg-sim-presets" id="sim_rp_presets">
+                      <button type="button" class="gsg-preset-btn" data-rp-n="4">4 間區域分店（省 50%）</button>
+                      <button type="button" class="gsg-preset-btn active" data-rp-n="16">16 間中型線（省 75%）</button>
+                      <button type="button" class="gsg-preset-btn" data-rp-n="36">36 間大型線（省 83%）</button>
+                      <button type="button" class="gsg-preset-btn" data-rp-n="50">50 間全線（省 86%）</button>
+                    </div>
+                    <div class="gsg-sim-stage">
+                      <svg viewBox="0 0 860 220" role="img" aria-label="D001 Risk Pooling 動態演示">
+                        <rect x="12" y="12" width="366" height="196" rx="10" fill="#fffafa" stroke="#fca5a5" stroke-width="1.3"/>
+                        <text id="sim_rp_l_title" x="195" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#b91c1c">分散派死去 16 間分店（各自預留 Safety）</text>
+                        <g id="sim_rp_store_grid"></g>
+                        <rect x="28" y="152" width="334" height="44" rx="7" fill="#fee2e2" stroke="#fca5a5"/>
+                        <text id="sim_rp_l_stat" x="195" y="170" text-anchor="middle" font-size="11.5" font-weight="800" fill="#991b1b">所需總 Safety ＝ 160 件（4.0× 倍）</text>
+                        <text id="sim_rp_l_sub" x="195" y="187" text-anchor="middle" font-size="10" fill="#b91c1c">旺店突發需求即時缺貨，其餘弱店卻囤滿安全庫存</text>
+
+                        <rect x="388" y="64" width="84" height="62" rx="10" fill="#0e7490"/>
+                        <text x="430" y="86" text-anchor="middle" font-size="10" fill="#cffafe" font-weight="700">集中節省</text>
+                        <text id="sim_rp_save_pct" x="430" y="114" text-anchor="middle" font-size="22" fill="#ffffff" font-weight="900">75%</text>
+                        <text id="sim_rp_save_pcs" x="430" y="144" text-anchor="middle" font-size="10" fill="#0e7490" font-weight="800">少押 120 件</text>
+
+                        <rect x="482" y="12" width="366" height="196" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3"/>
+                        <text x="665" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#0e7490">集中 D001 共享安全池（D001 → 店舖僅需 2 日）</text>
+
+                        <rect x="575" y="46" width="180" height="36" rx="8" fill="#0f2744"/>
+                        <text x="665" y="62" text-anchor="middle" font-size="11" font-weight="800" fill="#ffffff">D001 Central Pool</text>
+                        <text id="sim_rp_hub_sub" x="665" y="76" text-anchor="middle" font-size="9.5" fill="#7dd3fc">集中緩衝：40 件（1.0× 基準）</text>
+
+                        <path id="sim_rp_f1" class="gsg-sim-flow-line" d="M620 82 L536 114" stroke="#0e7490" stroke-width="2.6" stroke-dasharray="6 6" fill="none"/>
+                        <path id="sim_rp_f2" class="gsg-sim-flow-line" d="M650 82 L622 114" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 6" fill="none"/>
+                        <path id="sim_rp_f3" class="gsg-sim-flow-line" d="M680 82 L708 114" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 6" fill="none"/>
+                        <path id="sim_rp_f4" class="gsg-sim-flow-line" d="M710 82 L794 114" stroke="#0e7490" stroke-width="2.6" stroke-dasharray="6 6" fill="none"/>
+
+                        <rect id="sim_rp_s1" x="498" y="116" width="76" height="26" rx="5" fill="#0e7490"/>
+                        <text id="sim_rp_s1t" x="536" y="133" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">旺店 2日追補</text>
+                        <rect x="584" y="116" width="76" height="26" rx="5" fill="#e2e8f0"/>
+                        <text x="622" y="133" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">常銷 4–6日</text>
+                        <rect x="670" y="116" width="76" height="26" rx="5" fill="#e2e8f0"/>
+                        <text x="708" y="133" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">慢店 Min</text>
+                        <rect id="sim_rp_s4" x="756" y="116" width="76" height="26" rx="5" fill="#0e7490"/>
+                        <text id="sim_rp_s4t" x="794" y="133" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">旺店 2日追補</text>
+
+                        <rect x="498" y="152" width="334" height="44" rx="7" fill="#ccfbf1" stroke="#5eead4"/>
+                        <text id="sim_rp_r_stat" x="665" y="170" text-anchor="middle" font-size="11.5" font-weight="800" fill="#115e59">集中總 Safety 僅需 40 件（較分散少 75%）</text>
+                        <text x="665" y="187" text-anchor="middle" font-size="10" fill="#0f766e">全公司安全庫存縮減至 1/√N，同時優先保住旺店不斷貨</text>
+                      </svg>
+                    </div>
+                    <div class="gsg-sim-controls gsg-sim-controls-2">
+                      <label class="gsg-slider-box">
+                        <div class="gsg-slider-top"><span>經 D001 補貨分店數量（N）</span><strong id="sim_rpl_n">16 間</strong></div>
+                        <input type="range" id="sim_rpi_n" min="4" max="50" step="1" value="16"/>
+                        <div class="gsg-slider-hints"><span>4 間</span><span>50 間全線</span></div>
+                      </label>
+                      <label class="gsg-slider-box">
+                        <div class="gsg-slider-top"><span>每間分店獨立所需 Safety（件）</span><strong id="sim_rpl_u">10 件</strong></div>
+                        <input type="range" id="sim_rpi_u" min="4" max="24" step="2" value="10"/>
+                        <div class="gsg-slider-hints"><span>4 件（低波動）</span><span>24 件（高波動）</span></div>
+                      </label>
+                    </div>
                   </div>
 
                   <div class="gsg-tbl-wrap">
@@ -1769,19 +1975,60 @@
                     </table>
                   </div>
 
-                  <div class="gsg-chart">
-                    <div class="gsg-chart-title">圖 6｜按綜合毛利目標（Blended GP%）反推商品比重（假設快流 15% GP、利潤款 45% GP）</div>
-                    <svg viewBox="0 0 680 96" role="img" aria-label="綜合毛利反推商品比重">
-                      <text x="8" y="25" font-size="9" fill="#0f2744" font-weight="800">目標守 30% GP</text><text x="8" y="37" font-size="7.8" fill="#64748b">（最低平衡線）</text>
-                      <rect x="115" y="12" width="245" height="28" rx="4" fill="#1384a7"/><text x="237" y="30" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">快流 50%（15% GP）</text>
-                      <rect x="364" y="12" width="245" height="28" rx="4" fill="#1e4976"/><text x="486" y="30" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">高毛利 50%（45% GP）</text>
-                      <text x="618" y="30" font-size="9.5" fill="#0f2744" font-weight="800">＝ 30.0%</text>
-                      <text x="8" y="65" font-size="9" fill="#0f2744" font-weight="800">目標守 33% GP</text><text x="8" y="77" font-size="7.8" fill="#64748b">（預留推廣減價空間）</text>
-                      <rect x="115" y="52" width="196" height="28" rx="4" fill="#1384a7"/><text x="213" y="70" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">快流 40%（15% GP）</text>
-                      <rect x="315" y="52" width="294" height="28" rx="4" fill="#1e4976"/><text x="462" y="70" text-anchor="middle" font-size="9.5" fill="#ffffff" font-weight="800">高毛利 60%（45% GP）</text>
-                      <text x="618" y="70" font-size="9.5" fill="#0f2744" font-weight="800">＝ 33.0%</text>
-                    </svg>
-                    <div class="gsg-note" style="margin-bottom:0;"><strong>註：</strong>實務採購預算（OTB）比率不等於銷售比重 — 快流周轉遠高於慢流，佔 40% 銷售額所需佔用的靜態平均存貨本金往往遠低於 40%。</div>
+                  <!-- Interactive Tutorial #2: Blended GP% & Basket Attach Balance -->
+                  <div class="gsg-sim-card" id="sim_mix_card" style="margin-top:10px;">
+                    <div class="gsg-sim-head">
+                      <div>
+                        <div class="gsg-sim-kicker">INTERACTIVE SVG BALANCE · 商品結構與連帶購物籃天平</div>
+                        <h4>互動天平：低毛利快流佔 40% 銷售額，實際只佔幾多靜態存貨本金？</h4>
+                        <div class="gsg-sim-sub">拖動「快流銷售佔比」及「連帶購買率（Attach Rate）」，對比銷售比重、靜態存貨資金佔比與類別綜合 GMROI</div>
+                      </div>
+                    </div>
+                    <div class="gsg-sim-presets" id="sim_mix_presets">
+                      <button type="button" class="gsg-preset-btn active" data-mix-preset="balanced">⚖️ 守 33% GP 穩健組合（快流 40%）</button>
+                      <button type="button" class="gsg-preset-btn" data-mix-preset="traffic">🚀 守 30% GP 引流優先（快流 50%）</button>
+                      <button type="button" class="gsg-preset-btn" data-mix-preset="highonly">🐢 壓縮快流只賣高毛利（快流 10%）</button>
+                    </div>
+                    <div class="gsg-sim-stage">
+                      <svg viewBox="0 0 860 198" role="img" aria-label="Blended GP% 與存貨本金比重對比">
+                        <text x="16" y="34" font-size="11.5" font-weight="800" fill="#0f2744">① 全年銷售額比重</text>
+                        <text x="16" y="49" font-size="9.5" fill="#64748b">快流 15% GP vs 利潤款 45% GP</text>
+                        <rect id="sim_mx_s_fast" class="gsg-svg-smooth" x="180" y="20" width="184" height="32" rx="5" fill="#1384a7"/>
+                        <text id="sim_mx_s_fast_t" x="272" y="40" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">快流 40%</text>
+                        <rect id="sim_mx_s_high" class="gsg-svg-smooth" x="368" y="20" width="276" height="32" rx="5" fill="#1e4976"/>
+                        <text id="sim_mx_s_high_t" x="506" y="40" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">高毛利 60%</text>
+                        <rect x="658" y="20" width="188" height="32" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+                        <text id="sim_mx_bgp" x="752" y="40" text-anchor="middle" font-size="12" font-weight="900" fill="#1e40af">綜合 GP% ＝ 33.0%</text>
+
+                        <text x="16" y="96" font-size="11.5" font-weight="800" fill="#0f2744">② 實際靜態存貨本金</text>
+                        <text x="16" y="111" font-size="9.5" fill="#64748b">快流年轉 12 次 vs 慢流年轉 2.5 次</text>
+                        <rect id="sim_mx_c_fast" class="gsg-svg-smooth" x="180" y="82" width="84" height="32" rx="5" fill="#0e7490"/>
+                        <text id="sim_mx_c_fast_t" x="222" y="102" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">18%</text>
+                        <rect id="sim_mx_c_high" class="gsg-svg-smooth" x="268" y="82" width="376" height="32" rx="5" fill="#475569"/>
+                        <text id="sim_mx_c_high_t" x="456" y="102" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">高毛利佔 82% 靜態本金</text>
+                        <rect x="658" y="82" width="188" height="32" rx="6" fill="#ecfeff" stroke="#67e8f9"/>
+                        <text id="sim_mx_gmroi" x="752" y="102" text-anchor="middle" font-size="12" font-weight="900" fill="#0e7490">類別 GMROI ＝ 2.13×</text>
+
+                        <rect x="16" y="132" width="830" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+                        <text x="34" y="154" font-size="11" font-weight="800" fill="#0f2744">③ 連帶銷售乘數（Attach Rate 效應）</text>
+                        <text id="sim_mx_attach_sub" x="34" y="172" font-size="10.5" fill="#475569">計入 30% 顧客因快流進店而加購高毛利貨品後，類別實際資金回報顯著放大：</text>
+                        <rect x="658" y="142" width="174" height="32" rx="16" fill="#dcfce7" stroke="#86efac"/>
+                        <text id="sim_mx_eff_gmroi" x="745" y="162" text-anchor="middle" font-size="12" font-weight="900" fill="#166534">實效 GMROI ＝ 2.75×</text>
+                      </svg>
+                    </div>
+                    <div class="gsg-sim-controls gsg-sim-controls-2">
+                      <label class="gsg-slider-box">
+                        <div class="gsg-slider-top"><span>名牌快流銷售額佔比（15% GP）</span><strong id="sim_mxl_w">40%</strong></div>
+                        <input type="range" id="sim_mxi_w" min="10" max="70" step="5" value="40"/>
+                        <div class="gsg-slider-hints"><span>10% 偏慢流</span><span>70% 極快流</span></div>
+                      </label>
+                      <label class="gsg-slider-box">
+                        <div class="gsg-slider-top"><span>快流帶動高毛利連帶率（Attach Rate）</span><strong id="sim_mxl_att">30%</strong></div>
+                        <input type="range" id="sim_mxi_att" min="0" max="60" step="5" value="30"/>
+                        <div class="gsg-slider-hints"><span>0% 不計連帶</span><span>60% 強連帶陳列</span></div>
+                      </label>
+                    </div>
+                    <div class="gsg-sim-diagnosis" id="sim_mix_diag"><strong>即時結論：</strong>名牌快流貢獻 40% 銷售額，卻僅佔約 18% 靜態存貨本金，讓公司在守住 33.0% Blended GP% 的同時大幅拉升類別整體資金回報。</div>
                   </div>
                 </div>
 

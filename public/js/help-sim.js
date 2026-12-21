@@ -178,7 +178,11 @@
         stBg.setAttribute('stroke', '#86efac');
         stTxt.setAttribute('fill', '#166534');
         stTxt.textContent = '🟢 水位健康：建議維持';
-        diag.innerHTML = `<strong>Safety 申請建議：</strong>設定能於 D001 兩日補貨周期內穩妥覆蓋週末高峰（0 日缺貨），平均在店 DOS 為 <strong>${avgDos.toFixed(1)} 日</strong>（貼合 4–6 日最佳區間），建議維持現有設定。`;
+        // 唔可以寫死「貼合 4–6 日最佳區間」：預設平衡情境（Safety 8 件、日均 4 件）實際平均 DOS 約 3.4 日
+        const dosNote = avgDos < 4
+          ? '略低於 4–6 日最佳區間，庫存偏精簡，須留意突發需求'
+          : (avgDos <= 6 ? '貼合 4–6 日最佳區間' : '略高於 4–6 日最佳區間，但仍屬可控');
+        diag.innerHTML = `<strong>Safety 申請建議：</strong>設定能於 D001 兩日補貨周期內穩妥覆蓋週末高峰（0 日缺貨），平均在店 DOS 為 <strong>${avgDos.toFixed(1)} 日</strong>（${dosNote}），建議維持現有設定。`;
       }
     };
 

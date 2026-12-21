@@ -7,6 +7,7 @@ import { isBuyerExecUsername, requireExecOrAdmin } from '../middleware/execAuth.
 import { config } from '../config.js';
 import { writeAuditEvent } from '../lib/audit.js';
 import { isValidIsoDate } from '../lib/validation.js';
+import { toHKDateString } from '../lib/time.js';
 import {
   createPortalSessionGuarded,
   destroyPortalSession,
@@ -340,7 +341,8 @@ execRouter.get(
         skuCount,
       },
     });
-    const stamp = new Date().toISOString().slice(0, 10);
+    // 檔名日期用香港時區（凌晨 00:00–07:59 HKT 用 UTC 會變咗尋日）
+    const stamp = toHKDateString(new Date());
     const fname = `ZeroSales_Reply_History_${stamp}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);

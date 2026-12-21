@@ -273,6 +273,43 @@ describe('buildSapExportBuffer', () => {
     expect(data.getCell(2).value).toBe('ha02@sasa.com');
     expect(data.getCell(5).value).toBe('110079623001');
   });
+
+  it('neutralizes formula-like brand and remark cells (both are free-text from the store)', async () => {
+    const rows = [
+      {
+        id: '1',
+        application_no: 'NDRF-TEST',
+        source: 'web' as const,
+        submission_type: 'normal' as const,
+        site_code: 'HA02',
+        requested_by_email: 'ha02@sasa.com',
+        application_date: '2026-08-02',
+        submitted_at: new Date().toISOString(),
+        brand: '=HYPERLINK("http://evil.example","click")',
+        sku: '110079623001',
+        rp_type: 'RF',
+        safety_stock: '2',
+        nd_code: null,
+        remark: '@SUM(1,2)',
+        qty: null,
+        status: 'received',
+        exported_at: null,
+        export_batch_id: null,
+        locked_at: null,
+        created_ip: '1.2.3.4',
+        created_ip_expires_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ];
+    const buffer = await buildSapExportBuffer(rows);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as never);
+    const ws = wb.getWorksheet(RP_TEAM_SHEET)!;
+    const data = ws.getRow(2);
+    expect(String(data.getCell(4).value)).toBe('\'=HYPERLINK("http://evil.example","click")');
+    expect(String(data.getCell(9).value)).toBe("'@SUM(1,2)");
+  });
 });
 
 describe('parseUrgentImportWorkbook', () => {

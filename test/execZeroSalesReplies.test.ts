@@ -9,6 +9,7 @@ import ExcelJS from 'exceljs';
 import { listMigrationFiles } from './migrateTest.js';
 import { setPoolForTesting } from '../src/db/pool.js';
 import { config } from '../src/config.js';
+import { toHKDateString } from '../src/lib/time.js';
 import { createApp } from '../src/app.js';
 
 function makePglitePool(db: PGlite): never {
@@ -247,6 +248,10 @@ describe('S27 Exec — Zero Sales Historical Store Replies API', () => {
       });
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('spreadsheetml.sheet');
+    // 檔名日期用香港時區（UTC 版本喺 00:00–07:59 HKT 會變咗尋日）
+    expect(String(res.headers['content-disposition'])).toContain(
+      `ZeroSales_Reply_History_${toHKDateString(new Date())}.xlsx`,
+    );
 
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(res.body as Buffer);

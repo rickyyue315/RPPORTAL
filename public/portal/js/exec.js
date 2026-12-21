@@ -4044,7 +4044,7 @@
 
         $('sim_rpl_n').textContent = `${n} 間`;
         $('sim_rpl_u').textContent = `${u} 件`;
-        $('sim_rp_l_title').textContent = `分散派死去 ${n} 間分店（各自預留 Safety）`;
+        $('sim_rp_l_title').textContent = `分散派往 ${n} 間分店（各自預留 Safety）`;
         $('sim_rp_l_stat').textContent = `所需總 Safety ＝ ${totalDisp} 件（${sqrtN.toFixed(1)}× 倍）`;
         $('sim_rp_l_sub').textContent = spike
           ? '旺店突發需求即時缺貨（紅框），其餘弱店卻囤滿安全庫存'
@@ -4128,7 +4128,9 @@
       const renderMix = () => {
         const wFast = Math.max(10, Math.min(70, Number(mixW.value) || 40));
         const wHigh = 100 - wFast;
-        const att = Math.max(0, Math.min(60, Number(mixAtt.value) || 30));
+        // Attach Rate 可以係 0%（唔計連帶）；唔可以用 `|| 30`，否則 0 會被當成 falsy 彈返 30%
+        const attRaw = Number(mixAtt.value);
+        const att = Math.max(0, Math.min(60, Number.isFinite(attRaw) ? attRaw : 30));
         const gpFast = 0.15;
         const gpHigh = 0.45;
         const blendedGp = wFast * gpFast + wHigh * gpHigh;
@@ -4172,9 +4174,13 @@
         $('sim_mx_c_high_t').textContent = `高毛利佔 ${capHighPct}% 靜態本金`;
         $('sim_mx_gmroi').textContent = `類別 GMROI ＝ ${baseGmroi.toFixed(2)}×`;
 
-        $('sim_mx_attach_sub').textContent = `計入 ${att}% 顧客因快流進店而加購高毛利貨品後，類別實效資金回報由 ${baseGmroi.toFixed(2)}× 升至：`;
+        $('sim_mx_attach_sub').textContent = att > 0
+          ? `計入 ${att}% 顧客因快流進店而加購高毛利貨品後，類別實效資金回報由 ${baseGmroi.toFixed(2)}× 升至：`
+          : `未計入連帶銷售（Attach Rate 0%），類別實效資金回報維持 ${baseGmroi.toFixed(2)}×：`;
         $('sim_mx_eff_gmroi').textContent = `實效 GMROI ＝ ${effGmroi.toFixed(2)}×`;
-        $('sim_mix_diag').innerHTML = `<strong>即時結論：</strong>名牌快流貢獻 <strong>${wFast}%</strong> 銷售額，卻僅佔約 <strong>${capFastPct}%</strong> 靜態存貨本金；綜合毛利率維持在 <strong>${blendedGp.toFixed(1)}%</strong>，計入 ${att}% 連帶效應後實效 GMROI 達 <strong>${effGmroi.toFixed(2)}×</strong>。`;
+        $('sim_mix_diag').innerHTML = `<strong>即時結論：</strong>名牌快流貢獻 <strong>${wFast}%</strong> 銷售額，卻僅佔約 <strong>${capFastPct}%</strong> 靜態存貨本金；綜合毛利率維持在 <strong>${blendedGp.toFixed(1)}%</strong>，${att > 0
+          ? `計入 ${att}% 連帶效應後實效 GMROI 達 <strong>${effGmroi.toFixed(2)}×</strong>`
+          : `未計連帶效應時類別 GMROI 為 <strong>${effGmroi.toFixed(2)}×</strong>`}。`;
       };
 
       $('sim_mix_presets').addEventListener('click', (e) => {
@@ -4325,9 +4331,10 @@
         $('sim_bl_clean').textContent = `${c}%`;
         $('sim_bl_ss').textContent = `${s}%`;
 
-        const nx = Math.max(82, Math.min(518, 60 + (newTd - 40) * 4.8));
-        const ny = Math.max(42, Math.min(188, 24 + (28 - newBad) * 7.5));
+        // 先計半徑，再將氣泡中心夾在繪圖區（x 60..540 / y 24..204）之內，避免極端數值時氣泡凸出邊框
         const nr = Math.max(16, Math.round(32 * Math.sqrt(totalStockRatio)));
+        const nx = Math.max(60 + nr, Math.min(540 - nr, 60 + (newTd - 40) * 4.8));
+        const ny = Math.max(24 + nr, Math.min(204 - nr, 24 + (28 - newBad) * 7.5));
 
         const inGreen = newTd <= 85 && newBad <= 14;
         const inRed = newTd > 85 && newBad > 14;

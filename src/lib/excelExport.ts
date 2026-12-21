@@ -123,7 +123,7 @@ export function buildSapExportBuffer(rows: SubmissionRow[]): Promise<Buffer> {
         toHKDateString(row.application_date),
         row.requested_by_email,
         row.site_code,
-        row.brand,
+        sanitizeExcelCell(row.brand),
         row.sku,
         row.rp_type,
         row.safety_stock,

@@ -3,6 +3,8 @@ import { config } from '../config.js';
 import { toHKString } from '../lib/time.js';
 import {
   buildAdjSstSummary,
+  isExcludedS27Buyer,
+  S27_EXCLUDED_BUYER_SQL_NOT,
   type S27BuyerRow,
   type S27ParsedWorkbook,
   type S27SummaryJson,
@@ -476,7 +478,7 @@ export async function getS27Overview(reportDate?: string): Promise<{
                 COALESCE(sum(stock_cost), 0)::text AS stock_cost,
                 COALESCE(sum(NULLIF(extra_json->>'shopStock', '')::numeric), 0)::text AS shop_stock
            FROM s27_sku_details
-          WHERE batch_id = $1 AND buyer <> ''
+          WHERE batch_id = $1 AND buyer <> '' AND ${S27_EXCLUDED_BUYER_SQL_NOT}
           GROUP BY buyer
           ORDER BY sum(sales_12m) DESC NULLS LAST`,
         [selected.id],
@@ -506,6 +508,9 @@ export async function getS27Overview(reportDate?: string): Promise<{
           shopGmroi: shopStock > 0 ? Math.round((gp12m / shopStock) * 100) / 100 : null,
         };
       });
+    }
+    if (summary.buyers) {
+      summary.buyers = summary.buyers.filter((b) => !isExcludedS27Buyer(b.buyer));
     }
   }
 
@@ -537,7 +542,7 @@ export async function getS27Overview(reportDate?: string): Promise<{
               COALESCE(sum(gp_12m), 0)::text AS gp_12m,
               COALESCE(sum(stock_cost), 0)::text AS stock_cost
          FROM s27_sku_details
-        WHERE batch_id = ANY($1::uuid[]) AND buyer <> ''
+        WHERE batch_id = ANY($1::uuid[]) AND buyer <> '' AND ${S27_EXCLUDED_BUYER_SQL_NOT}
         GROUP BY batch_id, buyer`,
       [needBuyerIds],
     );
@@ -563,7 +568,11 @@ export async function getS27Overview(reportDate?: string): Promise<{
 
     let buyerGmroi: Record<string, number | null> = {};
     if (bSum?.buyers?.length) {
-      for (const by of bSum.buyers) buyerGmroi[by.buyer] = by.gmroi;
+      for (const by of bSum.buyers) {
+        if (!isExcludedS27Buyer(by.buyer)) {
+          buyerGmroi[by.buyer] = by.gmroi;
+        }
+      }
     } else if (buyerGmroiByBatch.has(b.id)) {
       buyerGmroi = buyerGmroiByBatch.get(b.id)!;
     }
@@ -614,6 +623,7 @@ export async function getS27Overview(reportDate?: string): Promise<{
            WHERE batch_id = $1
              AND tier NOT IN ('休眠主檔 (無銷無貨無單)', '非活躍／待清 (Discontinued/Pending)')
              AND tier NOT LIKE '非活躍%'
+             AND ${S27_EXCLUDED_BUYER_SQL_NOT}
          ),
          cum AS (
            SELECT
@@ -651,7 +661,7 @@ export async function getS27Overview(reportDate?: string): Promise<{
                 COALESCE(SUM(stock_cost) FILTER (WHERE quadrant NOT ILIKE '%健康主力%' AND quadrant NOT ILIKE '%帶病主力%' AND quadrant NOT ILIKE '%優化調整%' AND quadrant NOT ILIKE '%立即停單清貨%'), 0)::text AS other,
                 COALESCE(SUM(stock_cost), 0)::text AS total
            FROM s27_sku_details
-          WHERE batch_id = $1 AND mch1 <> ''
+          WHERE batch_id = $1 AND mch1 <> '' AND ${S27_EXCLUDED_BUYER_SQL_NOT}
           GROUP BY mch1
           ORDER BY SUM(stock_cost) DESC NULLS LAST`,
         [selected.id],
@@ -673,7 +683,7 @@ export async function getS27Overview(reportDate?: string): Promise<{
                 COALESCE(SUM(stock_cost) FILTER (WHERE quadrant NOT ILIKE '%健康主力%' AND quadrant NOT ILIKE '%帶病主力%' AND quadrant NOT ILIKE '%優化調整%' AND quadrant NOT ILIKE '%立即停單清貨%'), 0)::text AS other,
                 COALESCE(SUM(stock_cost), 0)::text AS total
            FROM s27_sku_details
-          WHERE batch_id = $1 AND buyer <> ''
+          WHERE batch_id = $1 AND buyer <> '' AND ${S27_EXCLUDED_BUYER_SQL_NOT}
           GROUP BY buyer
           ORDER BY SUM(stock_cost) DESC NULLS LAST`,
         [selected.id],
@@ -756,6 +766,7 @@ export interface S27SkuQuery {
 }
 
 function appendSkuFilterClauses(clauses: string[], params: unknown[], filters: S27SkuQuery): void {
+  clauses.push(S27_EXCLUDED_BUYER_SQL_NOT);
   if (filters.mch1) {
     params.push(filters.mch1);
     clauses.push(`mch1 = $${params.length}`);

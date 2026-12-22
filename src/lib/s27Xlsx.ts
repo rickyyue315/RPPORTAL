@@ -10,6 +10,23 @@ export class S27ParseError extends Error {
   }
 }
 
+/**
+ * 已離職 Buyer 清單（上游 S27 報表仍殘留個別未轉交 SKU，GMROI 模組在匯入與查詢層自動剔除）。
+ * 同時比對 Buyer 代碼與姓名，避免日後重用代碼時誤傷。
+ */
+export const S27_EXCLUDED_BUYER_LABELS: readonly string[] = ['128 - Kammi Yu'];
+
+export function isExcludedS27Buyer(buyer: string | null | undefined): boolean {
+  if (!buyer) return false;
+  const normalized = buyer.trim();
+  if (!normalized) return false;
+  return /^128\s*[-–—]\s*.*kammi/i.test(normalized) || /^kammi\s+yu$/i.test(normalized);
+}
+
+/** PostgreSQL / PGlite WHERE predicate excluding resigned GMROI buyers (mirrors `isExcludedS27Buyer`). */
+export const S27_EXCLUDED_BUYER_SQL_NOT =
+  "NOT (btrim(COALESCE(buyer, '')) ~* '^128[[:space:]]*[-–—][[:space:]]*.*kammi' OR btrim(COALESCE(buyer, '')) ~* '^kammi[[:space:]]+yu$')";
+
 export interface S27RetentionRow {
   tier: string;
   sku: number;
@@ -658,6 +675,7 @@ export async function parseS27WorkbookFile(
             mode = 'none';
             continue;
           }
+          if (isExcludedS27Buyer(first)) continue;
           summary.buyers!.push({
             buyer: first,
             activeSku: cellInt(getByAlias(arr, hMap, ['實質活躍 SKU 數'])),
@@ -1015,12 +1033,14 @@ export async function parseS27WorkbookFile(
         }
         const sku = cellText(getByAlias(arr, hMap, ['SKU']));
         if (!sku) continue;
+        const buyer = cellText(getByAlias(arr, hMap, ['Buyer']));
+        if (isExcludedS27Buyer(buyer)) continue;
         const isPlText = cellText(getByAlias(arr, hMap, ['是否 Private Label']));
         skus.push({
           sku,
           brand: cellText(getByAlias(arr, hMap, ['Brand'])),
           desc_text: cellText(getByAlias(arr, hMap, ['SKU Desc'])),
-          buyer: cellText(getByAlias(arr, hMap, ['Buyer'])),
+          buyer,
           is_pl: isPlText === '是' || isPlText.toLowerCase() === 'yes' || isPlText.toLowerCase() === 'true',
           mch1: cellText(getByAlias(arr, hMap, ['MCH1'])),
           mch2: cellText(getByAlias(arr, hMap, ['MCH2'])),

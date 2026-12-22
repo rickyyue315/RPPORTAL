@@ -245,7 +245,7 @@
         const copyBtn = e.target.closest('[data-exec-copy]');
         if (copyBtn) {
           const url = `${window.location.origin}/portal/exec.html`;
-          const text = `S27 管理層儀表板\n網址：${url}\n帳號：${copyBtn.dataset.execCopy}\n密碼：${copyBtn.dataset.execPass}`;
+          const text = `Dear Buyer,\n90 日零銷售店舖回覆與存貨專頁\n網址：${url}\n帳號：${copyBtn.dataset.execCopy}\n密碼：${copyBtn.dataset.execPass}`;
           await navigator.clipboard?.writeText(text).catch(() => undefined);
           showMsg('s27_exec_msg', 'success', `已複製 ${copyBtn.dataset.execCopy} 登入資料到剪貼簿`);
           return;

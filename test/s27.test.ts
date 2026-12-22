@@ -11,6 +11,7 @@ import { listMigrationFiles } from './migrateTest.js';
 import { setPoolForTesting } from '../src/db/pool.js';
 import { config } from '../src/config.js';
 import { createApp } from '../src/app.js';
+import { isExcludedS27Buyer } from '../src/lib/s27Xlsx.js';
 
 function makePglitePool(db: PGlite): never {
   const clientLike = {
@@ -257,5 +258,142 @@ describe('S27 Executive Dashboard (Plan B)', () => {
     expect(attrRes.body.topNegative[0].sku).toBe('110087702002');
     expect(attrRes.body.topNegative[0].driver).toBe('wh_stock_up');
     expect(attrRes.body.topNegative[0].contribution).toBeLessThan(0);
+  });
+
+  it('automatically excludes resigned buyer 128 - Kammi Yu on import and in historical batches', async () => {
+    expect(isExcludedS27Buyer('128 - Kammi Yu')).toBe(true);
+    expect(isExcludedS27Buyer('128-kammi yu')).toBe(true);
+    expect(isExcludedS27Buyer(' 128 - Kammi Yu (Resigned) ')).toBe(true);
+    expect(isExcludedS27Buyer('128 - Kammi')).toBe(true);
+    expect(isExcludedS27Buyer('108 - Wennie')).toBe(false);
+    expect(isExcludedS27Buyer('127 - Grace')).toBe(false);
+    expect(isExcludedS27Buyer('128 - Peter')).toBe(false);
+    expect(isExcludedS27Buyer('1280 - Kammi')).toBe(false);
+    expect(isExcludedS27Buyer('')).toBe(false);
+    expect(isExcludedS27Buyer(null)).toBe(false);
+
+    const adminAgent = request.agent(app);
+    const adminCsrf = await getCsrf(adminAgent);
+    const loginRes = await adminAgent
+      .post('/api/admin/login')
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ username: 'admin', password: 'test-admin-password-strong' });
+    expect(loginRes.status).toBe(200);
+
+    const execAgent = request.agent(app);
+    const execCsrf = await getCsrf(execAgent);
+    const accRes = await adminAgent
+      .post('/api/admin/s27/exec-accounts')
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ username: 'EXEC_KAMMI_TEST', display_name: 'Kammi Test' });
+    expect(accRes.status).toBe(201);
+    const execLogin = await execAgent
+      .post('/api/portal/exec/login')
+      .set('X-CSRF-Token', execCsrf)
+      .send({ username: 'EXEC_KAMMI_TEST', password: accRes.body.account.initial_password });
+    expect(execLogin.status).toBe(200);
+
+    // 1. Import-time exclusion: workbook contains 128 - Kammi Yu in both Buyer summary and SKU details
+    const srcPath = await buildSampleS27Xlsx('2026-12-13', 2.5);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(srcPath);
+    await unlink(srcPath).catch(() => undefined);
+
+    const ws3 = wb.getWorksheet('保留分級 Summary')!;
+    ws3.addRow([]);
+    ws3.addRow(['Buyer', '實質活躍 SKU 數', '核心保留', '長尾精簡候選', '長尾佔活躍 %', '長尾全線存貨成本', 'P1 嚴重數', 'P2 優先數', '問題存貨成本', '全線 GMROI (含倉庫)']);
+    ws3.addRow(['108 - Wennie', 1, 1, 0, 0, 0, 1, 0, 120000, 1.67]);
+    ws3.addRow(['128 - Kammi Yu', 1, 0, 1, 1, 50000, 1, 0, 50000, 0.2]);
+    ws3.addRow(['總計', 2, 1, 1, 0.5, 50000, 2, 0, 170000, 1.1]);
+
+    const ws13 = wb.getWorksheet('SKU 保留建議明細')!;
+    ws13.addRow(['999999999001', 'OLD - BRAND', 'V999', 'KAMMI LEFTOVER SKU', '128 - Kammi Yu', '0100', '否', '01 - SKIN CARE', '0101 - FACE', 100, '$100–$199', 'Active', '長尾精簡候選', 'Legacy', '', '🔴 立即停單清貨', 80, 'P1 嚴重', '高庫存', '停單清貨', 10, 6, 10000, 4000, 0.4, '下跌', 30000, 20000, 50000, 200, 0, 0, 300, 0.08, 0.13]);
+
+    const kammiXlsx = path.join(os.tmpdir(), `s27-kammi-${Date.now()}.xlsx`);
+    await wb.xlsx.writeFile(kammiXlsx);
+    try {
+      const up = await adminAgent
+        .post('/api/admin/s27/import')
+        .set('X-CSRF-Token', adminCsrf)
+        .attach('file', kammiXlsx);
+      expect(up.status, JSON.stringify(up.body)).toBe(200);
+      expect(up.body.skuCount).toBe(2);
+    } finally {
+      await unlink(kammiXlsx).catch(() => undefined);
+    }
+
+    const dbSkus = await db.query<{ sku: string }>(
+      `SELECT sku FROM s27_sku_details WHERE batch_id = (SELECT id FROM s27_batches WHERE report_date = '2026-12-13') AND sku = '999999999001'`,
+    );
+    expect(dbSkus.rows).toHaveLength(0);
+
+    // 2. Historical DB batch exclusion: inject 128 - Kammi Yu into an already-stored batch
+    await db.query(
+      `UPDATE s27_batches
+          SET summary_json = jsonb_set(
+            summary_json,
+            '{buyers}',
+            COALESCE(summary_json->'buyers', '[]'::jsonb) || '[{"buyer":"128 - Kammi Yu","activeSku":1,"coreSku":0,"longTailSku":1,"longTailPct":1,"longTailStock":50000,"p1":1,"p2":0,"probStock":50000,"sales12m":10000,"gp12m":4000,"gpPct":0.4,"stockCost":50000,"gmroi":0.08,"shopGmroi":0.13}]'::jsonb
+          )
+        WHERE report_date = '2026-12-06'`,
+    );
+    await db.query(
+      `INSERT INTO s27_sku_details (
+         batch_id, sku, brand, desc_text, buyer, is_pl, mch1, mch2, tier, quadrant, prob_level,
+         sales_12m, gp_12m, gp_pct, stock_cost, gmroi, shop_gmroi, po_qty, blocked_qty, turndays, extra_json
+       ) VALUES (
+         (SELECT id FROM s27_batches WHERE report_date = '2026-12-06'),
+         '999999999002', 'OLD - BRAND', 'KAMMI HISTORICAL SKU', '128 - Kammi Yu', false,
+         '01 - SKIN CARE', '0101 - FACE', '長尾精簡候選', '🔴 立即停單清貨', 'P1 嚴重',
+         10000, 4000, 0.4, 50000, 0.08, 0.13, 0, 0, 300, '{"shopStock":30000,"whStock":20000}'::jsonb
+       )`,
+    );
+
+    const ovHist = await execAgent.get('/api/portal/exec/s27/overview?date=2026-12-06');
+    expect(ovHist.status).toBe(200);
+    const buyerNames = (ovHist.body.summary?.buyers ?? []).map((b: { buyer: string }) => b.buyer);
+    expect(buyerNames).not.toContain('128 - Kammi Yu');
+    for (const pt of ovHist.body.trend ?? []) {
+      expect(Object.keys(pt.buyerGmroi ?? {})).not.toContain('128 - Kammi Yu');
+    }
+    const healthBuyers = (ovHist.body.charts?.stockHealthByBuyer ?? []).map((r: { label: string }) => r.label);
+    expect(healthBuyers).not.toContain('128 - Kammi Yu');
+
+    const byBuyer = await execAgent.get('/api/portal/exec/s27/skus?date=2026-12-06&buyer=128%20-%20Kammi%20Yu');
+    expect(byBuyer.status).toBe(200);
+    expect(byBuyer.body.total).toBe(0);
+    expect(byBuyer.body.rows).toHaveLength(0);
+
+    const bySearch = await execAgent.get('/api/portal/exec/s27/skus?date=2026-12-06&q=Kammi');
+    expect(bySearch.status).toBe(200);
+    expect(bySearch.body.total).toBe(0);
+    expect(bySearch.body.rows).toHaveLength(0);
+
+    const expRes = await execAgent
+      .get('/api/portal/exec/s27/skus/export?date=2026-12-06')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(expRes.status).toBe(200);
+    const expWb = new ExcelJS.Workbook();
+    await expWb.xlsx.load(expRes.body as Buffer);
+    const expWs = expWb.getWorksheet('SKU 保留建議明細')!;
+    const exportedSkus: string[] = [];
+    expWs.eachRow((row, rowNumber) => {
+      if (rowNumber >= 4) exportedSkus.push(String(row.getCell(2).value ?? ''));
+    });
+    expect(exportedSkus).not.toContain('999999999002');
+
+    const attrHist = await execAgent.get('/api/portal/exec/s27/gmroi-attribution?from=2026-11-29&to=2026-12-06');
+    expect(attrHist.status).toBe(200);
+    expect(attrHist.body.summary.skuCount).toBe(2);
+    const attrSkus = [
+      ...(attrHist.body.topPositive ?? []).map((i: { sku: string }) => i.sku),
+      ...(attrHist.body.topNegative ?? []).map((i: { sku: string }) => i.sku),
+    ];
+    expect(attrSkus).not.toContain('999999999002');
   });
 });

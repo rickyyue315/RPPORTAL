@@ -3910,23 +3910,30 @@
       flowLine.setAttribute('stroke', accent);
       cashLoop.setAttribute('stroke', accent);
       $('gsg_flow_arrow').setAttribute('fill', accent);
+      const cashArrow = $('gsg_cash_arrow');
+      if (cashArrow) cashArrow.setAttribute('fill', accent);
       $('gsg_store_node').setAttribute('fill', accent);
 
       const speedTxt = $('gsg_txt_flow_speed');
       speedTxt.setAttribute('fill', accent);
       speedTxt.textContent = turns >= 15 ? '高速流轉' : (turns >= 6 ? '穩健流轉' : '周轉緩慢（積壓）');
 
-      $('gsg_txt_formula_1').textContent = `GP% / (1−GP%) ＝ ${gp}% / ${100 - gp}% ＝ ${gpRatio.toFixed(3)}`;
+      $('gsg_txt_formula_1').textContent = `GP% ÷ (1−GP%) ＝ ${gp}% ÷ ${100 - gp}% ＝ ${gpRatio.toFixed(3)}`;
       const f2 = $('gsg_txt_formula_2');
       f2.textContent = `年周轉率 ＝ 365 ÷ ${dos} 日 ＝ ${turns.toFixed(1)} 次`;
       f2.setAttribute('fill', accent);
+      const f2Row = $('gsg_f2_row');
+      if (f2Row) {
+        f2Row.setAttribute('fill', isStrong ? '#ecfeff' : (isCritical ? '#fef2f2' : '#fffbeb'));
+        f2Row.setAttribute('stroke', isStrong ? '#a5f3fc' : (isCritical ? '#fecaca' : '#fde68a'));
+      }
 
       const turnsBadge = $('gsg_turns_badge');
       const turnsPill = $('gsg_txt_turns_pill');
       turnsBadge.setAttribute('fill', isStrong ? '#ecfeff' : (isCritical ? '#fef2f2' : '#fffbeb'));
       turnsBadge.setAttribute('stroke', isStrong ? '#67e8f9' : (isCritical ? '#fca5a5' : '#fcd34d'));
       turnsPill.setAttribute('fill', accent);
-      turnsPill.textContent = `年周轉 ${turns.toFixed(1)} 次`;
+      turnsPill.textContent = `回籠現金 · 年周轉 ${turns.toFixed(1)} 次`;
 
       // Panel 3: Semi-circle gauge (length = 245.04, scale 0..6x)
       const ratio = Math.max(0, Math.min(1, gmroi / 6));

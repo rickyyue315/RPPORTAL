@@ -1302,6 +1302,9 @@
                           <stop offset="0%" stop-color="#ef4444"/>
                           <stop offset="100%" stop-color="#b91c1c"/>
                         </linearGradient>
+                        <filter id="gsgSoftShadow" x="-8%" y="-8%" width="116%" height="122%">
+                          <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f2744" flood-opacity="0.08"/>
+                        </filter>
                       </defs>
 
                       <!-- Panel 1: Left Inventory Tank (Denominator) -->
@@ -1339,33 +1342,43 @@
                       <text x="423" y="34" text-anchor="middle" font-size="12" font-weight="800" fill="#0f2744">② 倉店流轉速度與公式傳導</text>
                       <text x="423" y="50" text-anchor="middle" font-size="10.2" fill="#64748b">Safety 越輕、周轉越快，資金回籠越迅速</text>
 
+                      <!-- Outer Return Cash Loop (routed cleanly outside the formula card) -->
+                      <path id="gsg_cash_loop" class="gsg-sim-flow-line" d="M 554 88 L 558 88 Q 565 88 565 95 L 565 235 Q 565 242 558 242 L 288 242 Q 281 242 281 235 L 281 95 Q 281 88 288 88 L 290 88" fill="none" stroke="#0e7490" stroke-width="2" stroke-dasharray="6 6" opacity="0.72"/>
+                      <polygon id="gsg_cash_arrow" points="286,84 293,88 286,92" fill="#0e7490"/>
+
                       <!-- D001 Node -->
-                      <rect x="288" y="68" width="90" height="44" rx="8" fill="#0f2744"/>
-                      <text x="333" y="87" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">D001 總倉</text>
-                      <text x="333" y="102" text-anchor="middle" font-size="9" fill="#7dd3fc">集中安全池</text>
+                      <rect x="292" y="66" width="88" height="44" rx="9" fill="#0f2744" filter="url(#gsgSoftShadow)"/>
+                      <text x="336" y="85" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">D001 總倉</text>
+                      <text x="336" y="100" text-anchor="middle" font-size="9" fill="#7dd3fc">集中安全池</text>
 
                       <!-- Store Node -->
-                      <rect x="468" y="68" width="90" height="44" rx="8" fill="#0e7490" id="gsg_store_node"/>
-                      <text x="513" y="87" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">全線店舖</text>
-                      <text x="513" y="102" text-anchor="middle" font-size="9" fill="#cffafe">2 日動態追補</text>
+                      <rect x="466" y="66" width="88" height="44" rx="9" fill="#0e7490" id="gsg_store_node" filter="url(#gsgSoftShadow)"/>
+                      <text x="510" y="85" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff">全線店舖</text>
+                      <text x="510" y="100" text-anchor="middle" font-size="9" fill="#cffafe">2 日動態追補</text>
 
                       <!-- Animated Flow Track (D001 -> Store) -->
-                      <line x1="382" y1="90" x2="462" y2="90" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
-                      <line id="gsg_flow_line" class="gsg-sim-flow-line" x1="382" y1="90" x2="462" y2="90" stroke="#0e7490" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 12"/>
-                      <polygon id="gsg_flow_arrow" points="459,84 468,90 459,96" fill="#0e7490"/>
-                      <text id="gsg_txt_flow_speed" x="423" y="77" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0e7490">高速流轉</text>
+                      <line x1="384" y1="88" x2="460" y2="88" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/>
+                      <line id="gsg_flow_line" class="gsg-sim-flow-line" x1="384" y1="88" x2="460" y2="88" stroke="#0e7490" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 12"/>
+                      <polygon id="gsg_flow_arrow" points="457,82 466,88 457,94" fill="#0e7490"/>
+                      <text id="gsg_txt_flow_speed" x="423" y="76" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0e7490">高速流轉</text>
 
-                      <!-- Live Formula Breakdown Card -->
-                      <rect x="288" y="126" width="270" height="86" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
-                      <text x="423" y="145" text-anchor="middle" font-size="10" font-weight="700" fill="#64748b">即時公式拆解（按成本分母計算）</text>
-                      <text id="gsg_txt_formula_1" x="423" y="167" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0f2744">GP% / (1−GP%) ＝ 15% / 85% ＝ 0.176</text>
-                      <text id="gsg_txt_formula_2" x="423" y="187" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0e7490">年周轉率 ＝ 365 ÷ 12 日 ＝ 30.4 次</text>
-                      <text id="gsg_txt_formula_3" x="423" y="204" text-anchor="middle" font-size="10" fill="#475569">兩者相乘即得全年存貨毛利回報（GMROI）</text>
+                      <!-- Polished Live Formula Breakdown Card (11px air gap from outer loop) -->
+                      <rect x="292" y="122" width="262" height="98" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#gsgSoftShadow)"/>
+                      <rect x="293" y="123" width="260" height="23" rx="8" fill="#f1f5f9"/>
+                      <line x1="292" y1="146" x2="554" y2="146" stroke="#e2e8f0" stroke-width="1"/>
+                      <text x="423" y="139" text-anchor="middle" font-size="9.8" font-weight="800" fill="#475569">即時公式拆解（按成本分母計算）</text>
 
-                      <!-- Return Cash Loop -->
-                      <path id="gsg_cash_loop" class="gsg-sim-flow-line" d="M513 114 L513 240 L333 240 L333 118" fill="none" stroke="#0e7490" stroke-width="2" stroke-dasharray="6 8" opacity="0.65"/>
-                      <rect x="356" y="229" width="134" height="22" rx="11" fill="#ecfeff" stroke="#67e8f9" stroke-width="1" id="gsg_turns_badge"/>
-                      <text id="gsg_txt_turns_pill" x="423" y="244" text-anchor="middle" font-size="10" font-weight="800" fill="#0e7490">年周轉 30.4 次</text>
+                      <rect x="302" y="152" width="244" height="21" rx="5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+                      <text id="gsg_txt_formula_1" x="424" y="166" text-anchor="middle" font-size="10.8" font-weight="800" fill="#0f2744">GP% ÷ (1−GP%) ＝ 15% ÷ 85% ＝ 0.176</text>
+
+                      <rect id="gsg_f2_row" x="302" y="177" width="244" height="21" rx="5" fill="#ecfeff" stroke="#a5f3fc" stroke-width="1"/>
+                      <text id="gsg_txt_formula_2" x="424" y="191" text-anchor="middle" font-size="10.8" font-weight="800" fill="#0e7490">年周轉率 ＝ 365 ÷ 12 日 ＝ 30.4 次</text>
+
+                      <text id="gsg_txt_formula_3" x="423" y="213" text-anchor="middle" font-size="9.5" fill="#64748b">兩者相乘即得全年存貨毛利回報（GMROI）</text>
+
+                      <!-- Bottom Return Cash Pill -->
+                      <rect x="339" y="230" width="168" height="24" rx="12" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2" id="gsg_turns_badge"/>
+                      <text id="gsg_txt_turns_pill" x="423" y="246" text-anchor="middle" font-size="10" font-weight="800" fill="#0e7490">回籠現金 · 年周轉 30.4 次</text>
 
                       <!-- Panel 3: Right GMROI Gauge (Result) -->
                       <rect x="588" y="12" width="260" height="254" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>

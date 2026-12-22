@@ -780,6 +780,64 @@
                 </div>
               </div>
 
+              <details class="gsg-score-details">
+                <summary class="gsg-score-summary">📐 查看完整計分口徑：為甚麼「分數越高 ＝ 越壞」？五大維度如何計算？</summary>
+                <div class="gsg-score-body">
+                  <div class="gsg-score-why">
+                    <strong>為甚麼「分數越高 ＝ 越壞」？</strong>
+                    問題分數（0–100 分）本質上是<strong>「風險罰分／病情嚴重度」</strong>（概念類似駕駛違例記分，而非考試成績）：
+                    <ul>
+                      <li><strong>0 分代表健康無異常</strong>：貨品賣得動、毛利正常、周轉達標、鋪貨有效且供應鏈無異常，即不加問題分。</li>
+                      <li><strong>每出現一項異常便往上加分</strong>：異常越多、程度越重，總分越高。</li>
+                      <li><strong>方便清單由高至低排序處理</strong>：打開報表按問題分數「高 → 低」排序，排在最頂的自然是最急迫的 <strong>P1 嚴重（≥ 55 分）</strong>SKU。</li>
+                      <li><strong>嚴重單項保底機制</strong>：只要觸發高危單項（如 12 個月零銷且存貨 ≥ $10,000、負毛利兼高銷額等），系統會直接給予保底分（如 ≥ 65 分），確保分數排序與 P1／P2／P3 等級一致。</li>
+                    </ul>
+                  </div>
+
+                  <div class="gsg-tbl-wrap">
+                    <table class="gsg-tbl">
+                      <thead>
+                        <tr>
+                          <th style="width:17%;">評分維度（上限）</th>
+                          <th style="width:21%;">評估核心</th>
+                          <th style="width:62%;">實際計分細則（符合條件即累加問題分）</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>1. 銷售動能</strong><br/><span class="gsg-badge gsg-b-blue">0–25 分</span></td>
+                          <td>貨品是否賣不動或近期急劇轉弱</td>
+                          <td>取最嚴重一檔：全年 12 個月零銷售 <strong>25 分</strong>｜連續 ≥ 6 個月零銷 <strong>22 分</strong>｜連續 3–5 個月零銷 <strong>15 分</strong>｜近 3 個月零銷 <strong>12 分</strong>｜近 3 個月年化銷速比率＊ &lt; 0.5（銷量腰斬）<strong>10 分</strong>｜&lt; 0.8 <strong>6 分</strong>；其餘 0 分。<br/><span style="color:#475569;">🛡️ <em>保護：上市 ≤ 90 日新品及試用裝上限封頂 8 分；季節／節日品不因淡季受罰。</em></span></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2. 毛利質素</strong><br/><span class="gsg-badge gsg-b-teal">0–25 分</span></td>
+                          <td>是否蝕本、毛利過低或近期毛利惡化</td>
+                          <td><strong>基礎分（按 12M GP%）</strong>：負毛利（&lt; 0%）<strong>25 分</strong>｜&lt; 10% <strong>20 分</strong>｜&lt; 15% <strong>16 分</strong>｜&lt; 20% <strong>12 分</strong>｜&lt; 30% <strong>6 分</strong>｜≥ 30% <strong>0 分</strong>。<br/><strong>疊加分（毛利變化 MTD − 12M）</strong>：急跌 ≥ 8 個百分點加 <strong>8 分</strong>；跌 ≥ 5 個百分點加 <strong>5 分</strong>（合計封頂 25 分；試用裝不計）。</td>
+                        </tr>
+                        <tr>
+                          <td><strong>3. 存貨效率</strong><br/><span class="gsg-badge gsg-b-amber">0–25 分</span></td>
+                          <td>是否壓倉、周轉過慢或 GMROI 不達標</td>
+                          <td>若有存貨且全年零銷（非新品／試用裝）直接計 <strong>25 分</strong>；無存貨計 0 分。否則三項疊加（封頂 25 分）：<br/>① <strong>周轉超標倍數（實際 ÷ 理想）</strong>：&gt; 4× <strong>20 分</strong>｜&gt; 3× <strong>15 分</strong>｜&gt; 2× <strong>10 分</strong>｜&gt; 1.5× <strong>5 分</strong>；<br/>② <strong>全線 GMROI（含倉庫）</strong>：&lt; 0.5（低於門檻一半）加 <strong>8 分</strong>｜&lt; 1.0 加 <strong>4 分</strong>；<br/>③ <strong>可售月數</strong>：&gt; 24 個月加 <strong>5 分</strong>｜&gt; 18 個月加 <strong>3 分</strong>。</td>
+                        </tr>
+                        <tr>
+                          <td><strong>4. 鋪貨效率</strong><br/><span class="gsg-badge gsg-b-blue">0–15 分</span></td>
+                          <td>是否鋪貨太廣但大部份分店賣不出</td>
+                          <td>按 <strong>鋪貨店舖數（Carry）× 有銷店舖佔比（ASR%）</strong> 取最嚴重一檔（預設廣鋪門檻 20 店）：<br/>鋪貨 ≥ 20 店且有銷店 &lt; 25%：<strong>15 分</strong>｜&lt; 40%：<strong>10 分</strong>｜鋪貨 ≥ 10 店且有銷店 &lt; 30%：<strong>7 分</strong>｜鋪貨 ≥ 5 店且有銷店 &lt; 20%：<strong>4 分</strong>；其餘 0 分。</td>
+                        </tr>
+                        <tr>
+                          <td><strong>5. 供應鏈錯配</strong><br/><span class="gsg-badge gsg-b-red">0–10 分</span></td>
+                          <td>是否存在最急迫的採購或倉店異常</td>
+                          <td>取最嚴重一項：長尾或低效慢銷品仍有在途採購單（On Order PO）<strong>10 分</strong>｜主力品缺貨預警（OOS Code 1/2/3/4/8）<strong>9 分</strong>｜倉店錯配（總倉 ≥ $10,000 且店舖零貨，或總倉佔比 ≥ 85%）<strong>7 分</strong>｜倉庫鎖定存貨（Blocked＋QI）<strong>6 分</strong>。</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="gsg-note" style="margin-bottom:0;">
+                    ＊<strong>近 3 個月年化銷速比率</strong> ＝（近 3 個月 Net Sales × 4）÷ 全年年化 Net Sales。若等於 1.0 代表近期銷速與全年一致；低於 0.5 代表近期銷售跌至全年平均的一半以下。
+                  </div>
+                </div>
+              </details>
+
               <!-- Interactive Tutorial #3: Problem Score P1/P2/P3 Simulator -->
               <div class="gsg-sim-card" style="margin-top:14px;" id="sim_prob_card">
                 <div class="gsg-sim-head">

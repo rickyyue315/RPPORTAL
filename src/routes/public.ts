@@ -688,7 +688,7 @@ function returnWindowStatus() {
     reasons: RETURN_REASONS,
     message: activeWindow
       ? ''
-      : '目前不在店舖申請退行貨日期內，暫停申請；請參考 2026 年店舖申請退行貨時間表',
+      : '目前不在店舖申請退行貨日期內，暫停申請；請參考 2027 年店舖申請退行貨時間表',
   };
 }
 

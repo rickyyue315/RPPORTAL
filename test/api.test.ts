@@ -215,9 +215,9 @@ beforeAll(async () => {
   // Freeze the clock at 09:00 HK so tests are independent of the real wall-clock
   // (the Urgent Order window closes at 14:30 HK). Window tests override this spy.
   timeSpy = vi.spyOn(time, 'hkMinutesNow').mockReturnValue(9 * 60);
-  // Freeze the calendar date inside the August return application window
-  // (2026-08-03..2026-08-11) so return-window tests stay deterministic.
-  vi.spyOn(time, 'hkTodayForDateColumn').mockReturnValue('2026-08-05');
+  // Freeze the calendar date inside the January return application window
+  // (2027-01-04..2027-01-12) so return-window tests stay deterministic.
+  vi.spyOn(time, 'hkTodayForDateColumn').mockReturnValue('2027-01-05');
   // Pre-login the seeded stores used by the public write endpoint tests.
   for (const site of ['HA02', 'HA06', 'HA19', 'HBA7']) await storeCookie(site);
 });

@@ -1,3 +1,4 @@
+import { PassThrough, type Writable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import { toHKString } from './time.js';
 import type { S27SkuRow } from '../services/s27Dashboard.js';
@@ -28,6 +29,20 @@ const COL_WIDTHS = [
   24, 24, 30,
 ];
 
+const COL_NUM_FMTS: Record<number, string> = {
+  2: '@',
+  12: '0.0',
+  13: '#,##0',
+  14: '#,##0',
+  15: '0.0%',
+  16: '#,##0',
+  17: '0.00',
+  18: '0.00',
+  19: '#,##0',
+  20: '#,##0',
+  21: '#,##0',
+};
+
 const FILLS = {
   header: { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF072C4D' } },
   zebra: { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFF8FAFC' } },
@@ -43,6 +58,16 @@ const FONTS = {
   warning: { bold: true, color: { argb: 'FF92600A' } },
   brand: { bold: true, color: { argb: 'FF0F5C9C' } },
   success: { bold: true, color: { argb: 'FF1E8449' } },
+};
+
+const HEADER_ALIGNMENT: Partial<ExcelJS.Alignment> = {
+  vertical: 'middle',
+  horizontal: 'center',
+  wrapText: true,
+};
+
+const MIDDLE_ALIGNMENT: Partial<ExcelJS.Alignment> = {
+  vertical: 'middle',
 };
 
 /* ==================== 頁首水印 ==================== */
@@ -93,7 +118,7 @@ function buildTraceLines(
   return { traceLine, warnLine };
 }
 
-function writeWatermark(
+function writeWatermarkRows(
   ws: ExcelJS.Worksheet,
   trace: S27ExportTrace | undefined,
   reportDate: string | null,
@@ -102,27 +127,24 @@ function writeWatermark(
   const { traceLine, warnLine } = buildTraceLines(trace, reportDate, stamp);
 
   ws.mergeCells(1, 1, 1, HEADERS.length);
-  ws.mergeCells(2, 1, 2, HEADERS.length);
-
-  for (let col = 1; col <= HEADERS.length; col += 1) {
-    const traceCell = ws.getCell(1, col);
-    traceCell.fill = WATERMARK_FILLS.trace;
-    traceCell.font = WATERMARK_FONTS.trace;
-    const warnCell = ws.getCell(2, col);
-    warnCell.fill = WATERMARK_FILLS.warn;
-    warnCell.font = WATERMARK_FONTS.warn;
-  }
-
-  const traceCell = ws.getCell(1, 1);
+  const traceRow = ws.getRow(1);
+  traceRow.height = 22;
+  const traceCell = traceRow.getCell(1);
   traceCell.value = traceLine;
+  traceCell.fill = WATERMARK_FILLS.trace;
+  traceCell.font = WATERMARK_FONTS.trace;
   traceCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  traceRow.commit();
 
-  const warnCell = ws.getCell(2, 1);
+  ws.mergeCells(2, 1, 2, HEADERS.length);
+  const warnRow = ws.getRow(2);
+  warnRow.height = 18;
+  const warnCell = warnRow.getCell(1);
   warnCell.value = warnLine;
+  warnCell.fill = WATERMARK_FILLS.warn;
+  warnCell.font = WATERMARK_FONTS.warn;
   warnCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-
-  ws.getRow(1).height = 22;
-  ws.getRow(2).height = 18;
+  warnRow.commit();
 
   // 列印／轉 PDF 時，頁首頁尾一樣帶匯出人，杜絕「只印一頁就無水印」。
   const actorLabel = actorLabelOf(trace);
@@ -139,16 +161,26 @@ function writeWatermark(
   };
 }
 
-export async function buildS27SkuExcelBuffer(
+/**
+ * Streams the S27 SKU Excel workbook directly to a writable stream using
+ * ExcelJS WorkbookWriter so exporting 10,000 rows does not hold the full DOM
+ * and zip buffer in memory at once.
+ */
+export async function writeS27SkuExcelToStream(
+  stream: Writable,
   reportDate: string | null,
   rows: S27SkuRow[],
   trace?: S27ExportTrace,
-): Promise<Buffer> {
+): Promise<void> {
   const exportedAt = trace?.exportedAt ?? new Date();
   const stamp = toHKString(exportedAt);
   const actorLabel = actorLabelOf(trace);
 
-  const wb = new ExcelJS.Workbook();
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream,
+    useStyles: true,
+    useSharedStrings: false,
+  });
   wb.creator = 'RP Connect - S27 Executive Portal';
   wb.lastModifiedBy = actorLabel;
   wb.created = exportedAt;
@@ -161,34 +193,43 @@ export async function buildS27SkuExcelBuffer(
   wb.company = 'RP Connect';
 
   const ws = wb.addWorksheet('SKU 保留建議明細', {
-    // 水印（2 行）＋ 表頭一併凍結，拉動表格時水印長期貼頂。
     views: [{ state: 'frozen', ySplit: HEADER_ROW }],
   });
 
-  ws.columns = HEADERS.map((_h, i) => ({
-    key: `c${i}`,
-    width: COL_WIDTHS[i] ?? 15,
-  }));
+  // Shared column-level alignment & numFmt avoid allocating 240k style objects
+  ws.columns = HEADERS.map((_h, i) => {
+    const colNumber = i + 1;
+    const numFmt = COL_NUM_FMTS[colNumber];
+    const style: Partial<ExcelJS.Style> = numFmt
+      ? { alignment: MIDDLE_ALIGNMENT, numFmt }
+      : { alignment: MIDDLE_ALIGNMENT };
+    return {
+      key: `c${i}`,
+      width: COL_WIDTHS[i] ?? 15,
+      style,
+    };
+  });
 
-  writeWatermark(ws, trace, reportDate, stamp);
+  writeWatermarkRows(ws, trace, reportDate, stamp);
 
   const headerRow = ws.getRow(HEADER_ROW);
   headerRow.height = 24;
   HEADERS.forEach((label, i) => {
-    headerRow.getCell(i + 1).value = label;
-  });
-  headerRow.eachCell((cell) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = label;
     cell.fill = FILLS.header;
     cell.font = FONTS.header;
-    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.alignment = HEADER_ALIGNMENT;
   });
+  headerRow.commit();
 
   ws.autoFilter = {
     from: { row: HEADER_ROW, column: 1 },
     to: { row: HEADER_ROW, column: HEADERS.length },
   };
 
-  rows.forEach((r, idx) => {
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const r = rows[idx]!;
     const excelRow = ws.addRow([
       reportDate ?? '',
       r.sku,
@@ -216,18 +257,11 @@ export async function buildS27SkuExcelBuffer(
       sanitizeExcelCell(String(r.extra_json.advice ?? '')),
     ]);
 
-    const isEven = idx % 2 === 1;
-    excelRow.eachCell((cell, colNumber) => {
-      if (isEven) cell.fill = FILLS.zebra;
-      cell.alignment = { vertical: 'middle' };
-      // Text format for SKU so leading zeros / long digits are preserved
-      if (colNumber === 2) cell.numFmt = '@';
-      else if (colNumber === 12) cell.numFmt = '0.0';
-      else if (colNumber === 13 || colNumber === 14 || colNumber === 16) cell.numFmt = '#,##0';
-      else if (colNumber === 15) cell.numFmt = '0.0%';
-      else if (colNumber === 17 || colNumber === 18) cell.numFmt = '0.00';
-      else if (colNumber === 19 || colNumber === 20 || colNumber === 21) cell.numFmt = '#,##0';
-    });
+    if (idx % 2 === 1) {
+      for (let colNumber = 1; colNumber <= HEADERS.length; colNumber += 1) {
+        excelRow.getCell(colNumber).fill = FILLS.zebra;
+      }
+    }
 
     // Color-code 問題等級 (col 10)
     const probCell = excelRow.getCell(10);
@@ -276,8 +310,31 @@ export async function buildS27SkuExcelBuffer(
       poCell.fill = FILLS.danger;
       poCell.font = FONTS.danger;
     }
-  });
 
-  const arrayBuffer = await wb.xlsx.writeBuffer();
-  return Buffer.from(arrayBuffer);
+    excelRow.commit();
+  }
+
+  await ws.commit();
+  await wb.commit();
+}
+
+export async function buildS27SkuExcelBuffer(
+  reportDate: string | null,
+  rows: S27SkuRow[],
+  trace?: S27ExportTrace,
+): Promise<Buffer> {
+  const pass = new PassThrough();
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    pass.on('data', (chunk: Buffer) => chunks.push(chunk));
+    pass.on('end', () => resolve(Buffer.concat(chunks)));
+    pass.on('error', reject);
+  });
+  try {
+    await writeS27SkuExcelToStream(pass, reportDate, rows, trace);
+    return await done;
+  } catch (err) {
+    pass.destroy(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  }
 }

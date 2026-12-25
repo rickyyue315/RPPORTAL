@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { toNodeBuffer } from '../lib/buffer.js';
 import type { Zero90Kpi, Zero90Point } from './zeroSales90d.js';
 import { sanitizeExcelCell } from '../lib/excelSanitize.js';
 
@@ -170,5 +171,5 @@ export async function buildZero90Buffer(input: Zero90ExportInput): Promise<Buffe
   info.getCell(11, 2).numFmt = '#,##0';
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }

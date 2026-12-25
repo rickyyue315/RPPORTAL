@@ -1,4 +1,6 @@
+import { PassThrough, type Writable } from 'node:stream';
 import ExcelJS from 'exceljs';
+import { toNodeBuffer } from './buffer.js';
 import { normalizeText } from './fields.js';
 import { normalizeSiteCode } from '../services/stores.js';
 import { hashFileContent } from './excelImport.js';
@@ -196,7 +198,7 @@ export async function generateZeroSalesTemplateWorkbook(): Promise<Buffer> {
   sheet.columns = ZERO_SALES_COLUMNS.map(() => ({ width: 18 }));
   sheet.getColumn(8).width = 22;
   sheet.getColumn(9).width = 28;
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface ZeroSalesExportItem {
@@ -233,17 +235,41 @@ function parseQty(text: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Admin 匯出：Zero Sales 回覆 / 未回覆店舖 / SKU 原因統計；reasonLabels 決定原因欄的順序（含已停用原因） */
-export async function buildZeroSalesExportBuffer(items: ZeroSalesExportItem[], reasonLabels: string[] = []): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Zero Sales 回覆');
-  // 跨批次匯出時必須有「週次」，否則無法分辨行屬於哪一批（舊批次會排在後面，看似只有最新批次）
-  const headers = ['週次', ...ZERO_SALES_COLUMNS.slice(0, 22), '店舖回覆 (原因)', '補充說明', '回覆狀態', '修改次數', '回覆時間', '回覆人', '記錄狀態'];
+const ARIAL_10: Partial<ExcelJS.Font> = { name: 'Arial', size: 10 };
+const ARIAL_10_BOLD: Partial<ExcelJS.Font> = { name: 'Arial', size: 10, bold: true };
+const ARIAL_10_ITALIC_GRAY: Partial<ExcelJS.Font> = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF808080' } };
+const ZERO_SALES_COL_STYLE: Partial<ExcelJS.Style> = { font: ARIAL_10 };
+
+/** Admin 匯出（串流版）：Zero Sales 回覆 / 未回覆店舖 / SKU 原因統計 / Buyer 統計 */
+export async function writeZeroSalesExportToStream(
+  stream: Writable,
+  items: ZeroSalesExportItem[],
+  reasonLabels: string[] = [],
+): Promise<void> {
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream,
+    useStyles: true,
+    useSharedStrings: false,
+  });
+  const headerFill: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDAEEF3' } };
   const headerStyle: Partial<ExcelJS.Style> = {
-    font: { bold: true }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDAEEF3' } },
+    font: ARIAL_10_BOLD,
+    fill: headerFill,
   };
-  sheet.addRow(headers);
-  headers.forEach((_, i) => { sheet.getCell(1, i + 1).style = headerStyle; });
+  const centerHeaderStyle: Partial<ExcelJS.Style> = {
+    font: ARIAL_10_BOLD,
+    fill: headerFill,
+    alignment: { horizontal: 'center', vertical: 'middle', wrapText: true },
+  };
+
+  // Sheet 1: Zero Sales 回覆
+  const sheet = workbook.addWorksheet('Zero Sales 回覆');
+  const headers = ['週次', ...ZERO_SALES_COLUMNS.slice(0, 22), '店舖回覆 (原因)', '補充說明', '回覆狀態', '修改次數', '回覆時間', '回覆人', '記錄狀態'];
+  sheet.columns = headers.map(() => ({ width: 18, style: ZERO_SALES_COL_STYLE }));
+  const s1Header = sheet.addRow(headers);
+  for (let c = 1; c <= headers.length; c += 1) s1Header.getCell(c).style = headerStyle;
+  s1Header.commit();
+
   for (const it of items) {
     sheet.addRow([
       it.batch_label ?? '',
@@ -259,19 +285,25 @@ export async function buildZeroSalesExportBuffer(items: ZeroSalesExportItem[], r
       it.reply_required === false
         ? '無須回覆（只供參考）'
         : (it.is_open === false ? '已截止（已封存）' : '可回覆'),
-    ]);
+    ]).commit();
   }
-  sheet.columns = headers.map(() => ({ width: 18 }));
+  await sheet.commit();
 
+  // Sheet 2: 未回覆店舖
   const pendingSheet = workbook.addWorksheet('未回覆店舖');
   const pendingHeaders = ['Site Code', 'Shop Name', 'OM', '週次', '批次狀態', '總 SKU 數', '已回覆', '未回覆', '未回覆 SKU', '店舖回覆 (原因)', '跟進備註'];
-  pendingSheet.addRow(pendingHeaders);
-  pendingHeaders.forEach((_, i) => { pendingSheet.getCell(1, i + 1).style = headerStyle; });
+  const pendingWidths = pendingHeaders.map(() => 18);
+  pendingWidths[1] = 28;
+  pendingWidths[8] = 50;
+  pendingWidths[9] = 40;
+  pendingSheet.columns = pendingWidths.map((width) => ({ width, style: ZERO_SALES_COL_STYLE }));
+  const pHeader = pendingSheet.addRow(pendingHeaders);
+  for (let c = 1; c <= pendingHeaders.length; c += 1) pHeader.getCell(c).style = headerStyle;
+  pHeader.commit();
+
   const storeMap = new Map<string, { site_code: string; shop: string; om: string; week: string; archived: boolean; total: number; replied: number; skus: string[]; reasons: Map<string, number> }>();
   for (const it of items) {
-    // 「本週無須回覆」的週次：未回覆屬正常，不可列入跟進名單（只保留已回覆的紀錄）
     if (it.reply_required === false && it.status !== 'replied') continue;
-    // 跨批次匯出時，已封存週次的未回覆行亦要保留（歷史紀錄），以「批次狀態」標示不可再回覆
     const key = `${it.site_code}|${it.batch_label}`;
     let s = storeMap.get(key);
     if (!s) {
@@ -287,25 +319,40 @@ export async function buildZeroSalesExportBuffer(items: ZeroSalesExportItem[], r
   }
   const pendingStores = [...storeMap.values()]
     .filter((s) => s.skus.length > 0)
-    // 開放中的週次先列（跟進用），已封存的排後面；同組內未回覆最多的店舖先行
     .sort((a, b) => Number(a.archived) - Number(b.archived) || b.skus.length - a.skus.length || a.site_code.localeCompare(b.site_code));
   for (const s of pendingStores) {
     const reasonText = [...s.reasons].map(([label, n]) => `${label} (${n})`).join('；');
-    pendingSheet.addRow([s.site_code, s.shop, s.om, s.week, s.archived ? '已封存（已截止）' : '開放中', s.total, s.replied, s.skus.length, s.skus.join(', '), reasonText, '']);
+    pendingSheet.addRow([s.site_code, s.shop, s.om, s.week, s.archived ? '已封存（已截止）' : '開放中', s.total, s.replied, s.skus.length, s.skus.join(', '), reasonText, '']).commit();
   }
-  pendingSheet.columns = pendingHeaders.map(() => ({ width: 18 }));
-  pendingSheet.getColumn(2).width = 28;
-  pendingSheet.getColumn(9).width = 50;
-  pendingSheet.getColumn(10).width = 40;
-  // 註解：說明括號內數字的意義（括號內為行數）
-  const pendingNote = pendingSheet.getCell(pendingStores.length + 3, 1);
-  pendingNote.value = '註：括號內數字為行數（該店以該原因回覆的行數）；「批次狀態」為已封存的週次不可再回覆；「本週無須回覆」的週次不列入此工作表。';
-  pendingNote.font = { italic: true, color: { argb: 'FF808080' } };
+  pendingSheet.addRow([]).commit();
+  const pendingNoteRow = pendingSheet.addRow(['註：括號內數字為行數（該店以該原因回覆的行數）；「批次狀態」為已封存的週次不可再回覆；「本週無須回覆」的週次不列入此工作表。']);
+  pendingNoteRow.getCell(1).font = ARIAL_10_ITALIC_GRAY;
+  pendingNoteRow.commit();
+  await pendingSheet.commit();
 
-  buildSkuReasonSheet(workbook, items, reasonLabels, headerStyle);
-  buildBuyerSheet(workbook, items, headerStyle);
-  applyDefaultFont(workbook);
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  // Sheet 3: 店舖回覆 (原因)
+  await buildSkuReasonSheetStreaming(workbook, items, reasonLabels, centerHeaderStyle);
+  // Sheet 4: Buyer 統計
+  await buildBuyerSheetStreaming(workbook, items, centerHeaderStyle);
+  await workbook.commit();
+}
+
+/** Admin 匯出：Zero Sales 回覆 / 未回覆店舖 / SKU 原因統計；reasonLabels 決定原因欄的順序（含已停用原因） */
+export async function buildZeroSalesExportBuffer(items: ZeroSalesExportItem[], reasonLabels: string[] = []): Promise<Buffer> {
+  const pass = new PassThrough();
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    pass.on('data', (chunk: Buffer) => chunks.push(chunk));
+    pass.on('end', () => resolve(Buffer.concat(chunks)));
+    pass.on('error', reject);
+  });
+  try {
+    await writeZeroSalesExportToStream(pass, items, reasonLabels);
+    return await done;
+  } catch (err) {
+    pass.destroy(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  }
 }
 
 export interface ZeroSalesRepeatSkuExportRow {
@@ -485,7 +532,7 @@ export async function buildZeroSalesRepeatExportBuffer(
 
   if (!workbook.worksheets.length) throw new Error('沒有重複上榜資料可以匯出');
   applyDefaultFont(workbook);
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface ZeroSalesBuyerFollowupExportRow extends ZeroSalesRepeatSkuExportRow {
@@ -561,7 +608,7 @@ export async function buildZeroSalesBuyerFollowupExportBuffer(
     '「Buyer 跟進備註」欄供 Buyer 填寫行動、負責人及日期，例如「已改價」「加推廣」「安排退貨」。',
   ], headers.length, widthsTotal);
   applyDefaultFont(workbook);
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 /** 全份 Excel 統一字體：Arial 10（保留原有粗體／斜體／顏色） */
@@ -688,7 +735,7 @@ export async function buildZeroSalesStoreExportBuffer(items: ZeroSalesStoreExpor
   widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
   applyDefaultFont(workbook);
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 interface SkuReasonStat {
@@ -705,13 +752,13 @@ interface SkuReasonStat {
   counts: Map<string, number>;
 }
 
-/** 工作表「店舖回覆 (原因)」：樞紐式版面（第3列為群組標題、第4列為欄名、第5列起為資料）；每 SKU 一行（重複 SKU 庫存加總），只列有回覆的 SKU，按各回覆原因計數，末行為合計 */
-function buildSkuReasonSheet(
-  workbook: ExcelJS.Workbook,
+/** 工作表「店舖回覆 (原因)」串流版 */
+async function buildSkuReasonSheetStreaming(
+  workbook: ExcelJS.stream.xlsx.WorkbookWriter,
   items: ZeroSalesExportItem[],
   reasonLabels: string[],
-  headerStyle: Partial<ExcelJS.Style>,
-): void {
+  centerStyle: Partial<ExcelJS.Style>,
+): Promise<void> {
   const reasonCols = [...new Set(reasonLabels)];
   for (const it of items) {
     if (it.status !== 'replied') continue;
@@ -745,51 +792,50 @@ function buildSkuReasonSheet(
     .filter((s) => s.replied > 0)
     .sort((a, b) => a.sku.localeCompare(b.sku));
 
-  const HEADER_ROW = 4;
-  const FIRST_DATA_ROW = 5;
   const headers = ['SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1', 'Item Status', 'Supply Source', 'Shop Stock Qty (CM)(總計)', ...reasonCols, '總計'];
   const groupStart = 9;
   const groupEnd = headers.length;
+  const widths = [16, 26, 44, 20, 26, 13, 14, 18, ...reasonCols.map(() => 16), 10];
   const sheet = workbook.addWorksheet('店舖回覆 (原因)');
+  sheet.columns = widths.map((width) => ({ width, style: ZERO_SALES_COL_STYLE }));
 
-  sheet.getCell(3, 1).value = '計數 - Site Code';
+  sheet.addRow([]).commit();
+  sheet.addRow([]).commit();
+
   if (reasonCols.length) {
     sheet.mergeCells(3, groupStart, 3, groupEnd);
-    sheet.getCell(3, groupStart).value = '店舖回覆 (原因)';
   }
-  const centerStyle: Partial<ExcelJS.Style> = { ...headerStyle, alignment: { horizontal: 'center', vertical: 'middle', wrapText: true } };
-  for (let c = 1; c <= groupEnd; c++) sheet.getCell(3, c).style = centerStyle;
-  headers.forEach((h, i) => {
-    const cell = sheet.getCell(HEADER_ROW, i + 1);
-    cell.value = h;
-    cell.style = centerStyle;
-  });
-  sheet.getRow(HEADER_ROW).height = 45;
+  const row3 = sheet.getRow(3);
+  row3.getCell(1).value = '計數 - Site Code';
+  if (reasonCols.length) {
+    row3.getCell(groupStart).value = '店舖回覆 (原因)';
+  }
+  for (let c = 1; c <= groupEnd; c += 1) row3.getCell(c).style = centerStyle;
+  row3.commit();
 
-  skuStats.forEach((s, idx) => {
-    const values: Array<string | number> = [
+  const row4 = sheet.addRow(headers);
+  row4.height = 45;
+  for (let c = 1; c <= headers.length; c += 1) row4.getCell(c).style = centerStyle;
+  row4.commit();
+
+  for (const s of skuStats) {
+    sheet.addRow([
       s.sku, s.brand, s.sku_desc, s.buyer, s.adj_mch1, s.item_status, s.supply_source, s.stock ?? '',
       ...reasonCols.map((label) => s.counts.get(label) ?? 0),
       s.replied,
-    ];
-    values.forEach((v, i) => { sheet.getCell(FIRST_DATA_ROW + idx, i + 1).value = v; });
-  });
+    ]).commit();
+  }
 
   const sumOf = (pick: (s: SkuReasonStat) => number): number => skuStats.reduce((acc, s) => acc + pick(s), 0);
-  const totalRowNum = FIRST_DATA_ROW + skuStats.length;
   const totalValues: Array<string | number> = [
     '合計', '', '', '', '', '', '', sumOf((s) => s.stock ?? 0),
     ...reasonCols.map((label) => sumOf((s) => s.counts.get(label) ?? 0)),
     sumOf((s) => s.replied),
   ];
-  totalValues.forEach((v, i) => {
-    const cell = sheet.getCell(totalRowNum, i + 1);
-    cell.value = v;
-    cell.font = { bold: true };
-  });
-
-  const widths = [16, 26, 44, 20, 26, 13, 14, 18, ...reasonCols.map(() => 16), 10];
-  widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
+  const totalRow = sheet.addRow(totalValues);
+  for (let c = 1; c <= totalValues.length; c += 1) totalRow.getCell(c).font = ARIAL_10_BOLD;
+  totalRow.commit();
+  await sheet.commit();
 }
 
 interface BuyerStat {
@@ -811,11 +857,12 @@ interface BuyerStat {
  * 首 2 位品牌及首 2 位回覆原因（括號內為行數；品牌計所有行，原因只計已回覆行）；版面與其他統計表一致（第3列群組標題、第4列欄名、第5列起資料），末行為合計，下方加註解說明括號內數字的意義。
  * 未設定 Buyer / Brand 的行歸入「（未設定）」。
  */
-function buildBuyerSheet(
-  workbook: ExcelJS.Workbook,
+/** 工作表「Buyer 統計」串流版 */
+async function buildBuyerSheetStreaming(
+  workbook: ExcelJS.stream.xlsx.WorkbookWriter,
   items: ZeroSalesExportItem[],
-  headerStyle: Partial<ExcelJS.Style>,
-): void {
+  centerStyle: Partial<ExcelJS.Style>,
+): Promise<void> {
   const itemBrand = (it: ZeroSalesExportItem): string => (it.payload?.['Brand'] ?? '') || '（未設定）';
 
   const byBuyer = new Map<string, BuyerStat & { skuSet: Set<string> }>();
@@ -840,7 +887,6 @@ function buildBuyerSheet(
     .map(({ skuSet, ...b }) => ({ ...b, skus: skuSet.size, brands: b.brandRows.size }))
     .sort((a, b) => b.skus - a.skus || b.stock - a.stock || a.buyer.localeCompare(b.buyer));
 
-  // 合計的 SKU / 品牌數為全表不重複（同一 SKU 可能出現在多個 Buyer，不能直接加總每列）
   const totalSkus = new Set(items.map((it) => it.sku)).size;
   const totalBrandRows = new Map<string, number>();
   for (const it of items) {
@@ -852,44 +898,47 @@ function buildBuyerSheet(
   for (const b of buyerStats) {
     for (const [label, n] of b.counts) totalCounts.set(label, (totalCounts.get(label) ?? 0) + n);
   }
-  const HEADER_ROW = 4;
-  const FIRST_DATA_ROW = 5;
+
   const headers = ['Buyer', 'SKU 數', '品牌數', '主要品牌 (首2位)', 'Shop Stock Qty (CM)(總計)', '主要原因 (首2位)'];
+  const widths = [26, 10, 10, 34, 24, 52];
   const sheet = workbook.addWorksheet('Buyer 統計');
-  sheet.getCell(3, 1).value = '店舖回覆 (原因)';
-  const centerStyle: Partial<ExcelJS.Style> = { ...headerStyle, alignment: { horizontal: 'center', vertical: 'middle', wrapText: true } };
-  for (let c = 1; c <= headers.length; c++) sheet.getCell(3, c).style = centerStyle;
-  headers.forEach((h, i) => {
-    const cell = sheet.getCell(HEADER_ROW, i + 1);
-    cell.value = h;
-    cell.style = centerStyle;
-  });
-  buyerStats.forEach((b, idx) => {
-    const values: Array<string | number> = [
+  sheet.columns = widths.map((width) => ({ width, style: ZERO_SALES_COL_STYLE }));
+
+  sheet.addRow([]).commit();
+  sheet.addRow([]).commit();
+
+  const row3 = sheet.getRow(3);
+  row3.getCell(1).value = '店舖回覆 (原因)';
+  for (let c = 1; c <= headers.length; c += 1) row3.getCell(c).style = centerStyle;
+  row3.commit();
+
+  const row4 = sheet.addRow(headers);
+  for (let c = 1; c <= headers.length; c += 1) row4.getCell(c).style = centerStyle;
+  row4.commit();
+
+  for (const b of buyerStats) {
+    sheet.addRow([
       b.buyer, b.skus, b.brands,
       formatTopEntries(b.brandRows),
       b.stock,
       formatTopEntries(b.counts),
-    ];
-    values.forEach((v, i) => { sheet.getCell(FIRST_DATA_ROW + idx, i + 1).value = v; });
-  });
+    ]).commit();
+  }
   const totalValues: Array<string | number> = [
     '合計', totalSkus, totalBrandRows.size,
     formatTopEntries(totalBrandRows),
     totalStock,
     formatTopEntries(totalCounts),
   ];
-  totalValues.forEach((v, i) => {
-    const cell = sheet.getCell(FIRST_DATA_ROW + buyerStats.length, i + 1);
-    cell.value = v;
-    cell.font = { bold: true };
-  });
-  // 註解：說明括號內數字的意義（括號內為行數）
-  const noteCell = sheet.getCell(FIRST_DATA_ROW + buyerStats.length + 2, 1);
-  noteCell.value = '註：括號內數字為行數（品牌為該品牌的行數；原因為該原因的已回覆行數）。';
-  noteCell.font = { italic: true, color: { argb: 'FF808080' } };
-  const widths = [26, 10, 10, 34, 24, 52];
-  widths.forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
+  const totalRow = sheet.addRow(totalValues);
+  for (let c = 1; c <= totalValues.length; c += 1) totalRow.getCell(c).font = ARIAL_10_BOLD;
+  totalRow.commit();
+
+  sheet.addRow([]).commit();
+  const noteRow = sheet.addRow(['註：括號內數字為行數（品牌為該品牌的行數；原因為該原因的已回覆行數）。']);
+  noteRow.getCell(1).font = ARIAL_10_ITALIC_GRAY;
+  noteRow.commit();
+  await sheet.commit();
 }
 
 /* ==================== 各店沒回覆次數匯出（全歷史） ==================== */
@@ -1025,5 +1074,5 @@ export async function buildZeroSalesNoReplyExportBuffer(
   appendNoteBlock(sheet, rows.length + 3, noteLines, headers.length, 258);
 
   applyDefaultFont(workbook);
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }

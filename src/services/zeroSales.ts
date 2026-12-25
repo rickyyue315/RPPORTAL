@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../db/pool.js';
 import { toHKDateString, toHKString } from '../lib/time.js';
 import type { PoolClient } from 'pg';
+import { PassThrough, type Writable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import type { ZeroSalesSkuSummaryRow } from '../lib/zeroSalesSkuSummary.js';
 import { getEffectiveOmBySite } from './effectiveOm.js';
@@ -3709,9 +3710,18 @@ export async function getZeroSalesSkuReplyDetail(
   };
 }
 
-export async function buildZeroSalesReplyHistoryExcelBuffer(
+export interface ZeroSalesReplyHistoryExportPrepared {
+  report: ZeroSalesReplyHistoryReport;
+  detailRows: RawReplyHistoryRow[];
+  rawLoaded: Awaited<ReturnType<typeof loadRawReplyHistory>>;
+  s27Snap: Awaited<ReturnType<typeof loadLatestS27Snapshot>>;
+  rowCount: number;
+  skuCount: number;
+}
+
+export async function prepareZeroSalesReplyHistoryExport(
   filter: ZeroSalesReplyHistoryFilter = {},
-): Promise<{ buffer: Buffer; rowCount: number; skuCount: number }> {
+): Promise<ZeroSalesReplyHistoryExportPrepared> {
   const range: ZeroSalesReplyHistoryRange =
     filter.range === '4w' || filter.range === '8w' || filter.range === '12w' ? filter.range : 'all';
   const rawLoaded = await loadRawReplyHistory({ range });
@@ -3722,8 +3732,26 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
     rawLoaded,
     s27Snap,
   );
+  return {
+    report,
+    detailRows,
+    rawLoaded,
+    s27Snap,
+    rowCount: detailRows.length,
+    skuCount: report.skus.length,
+  };
+}
 
-  const wb = new ExcelJS.Workbook();
+export async function writeZeroSalesReplyHistoryExcelToStream(
+  stream: Writable,
+  prepared: ZeroSalesReplyHistoryExportPrepared,
+): Promise<void> {
+  const { report, detailRows, rawLoaded, s27Snap } = prepared;
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream,
+    useStyles: true,
+    useSharedStrings: false,
+  });
   wb.creator = 'RP Connect';
   wb.created = new Date();
 
@@ -3731,7 +3759,9 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
   const headerFont = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
 
   // Sheet 1: 經常出現 SKU 原因統計
-  const ws1 = wb.addWorksheet('經常出現 SKU 原因統計');
+  const ws1 = wb.addWorksheet('經常出現 SKU 原因統計', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
   const s1Headers = [
     '排名', 'SKU', 'Brand', 'SKU Desc', 'Buyer', 'Adj. MCH1',
     'SKU Status', 'Supply Source', '零售價', '價格帶',
@@ -3740,11 +3770,13 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
     '最主要原因', '主要原因佔比', '多店同因提示',
     '全歷史原因分佈', '補充說明數', '代表性補充說明', '最後週次',
   ];
+  ws1.columns = [8, 16, 18, 34, 16, 16, 14, 14, 11, 14, 12, 14, 16, 14, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].map((width) => ({ width }));
   const s1HeaderRow = ws1.addRow(s1Headers);
   s1HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
-  ws1.views = [{ state: 'frozen', ySplit: 1 }];
+  s1HeaderRow.commit();
 
-  report.skus.forEach((s, idx) => {
+  for (let idx = 0; idx < report.skus.length; idx += 1) {
+    const s = report.skus[idx]!;
     const distText = s.reasons.map((x) => `${x.label}: ${x.count} (${Math.round(x.pct * 100)}%)`).join('；');
     ws1.addRow([
       idx + 1,
@@ -3772,22 +3804,23 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       s.note_count,
       sanitizeExcelFormulaCell(s.sample_note),
       sanitizeExcelFormulaCell(s.latest_week),
-    ]);
-  });
-  [8, 16, 18, 34, 16, 16, 14, 14, 11, 14, 12, 14, 16, 14, 13, 10, 10, 22, 13, 18, 42, 11, 34, 12].forEach((w, i) => {
-    ws1.getColumn(i + 1).width = w;
-  });
+    ]).commit();
+  }
+  await ws1.commit();
 
   // Sheet 2: 歷次店舖回覆明細
-  const ws2 = wb.addWorksheet('歷次店舖回覆明細');
+  const ws2 = wb.addWorksheet('歷次店舖回覆明細', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
   const s2Headers = [
     '週次', 'Site Code', '店舖名稱', 'OM', 'SKU', 'Brand', 'SKU Desc', 'Buyer',
     'SKU Status', '價格帶',
     '當時庫存 (CM)', '回覆原因', '店舖補充說明', '來源', '回覆時間',
   ];
+  ws2.columns = [12, 11, 20, 14, 16, 18, 34, 16, 14, 14, 14, 22, 36, 14, 20].map((width) => ({ width }));
   const s2HeaderRow = ws2.addRow(s2Headers);
   s2HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
-  ws2.views = [{ state: 'frozen', ySplit: 1 }];
+  s2HeaderRow.commit();
 
   for (const row of detailRows) {
     const shopName = rawLoaded.storeNameBySite.get(row.site_code.toUpperCase()) || row.payload_shop || row.site_code;
@@ -3811,23 +3844,25 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(row.reason_note),
       srcLabel,
       sanitizeExcelFormulaCell(row.replied_at),
-    ]);
+    ]).commit();
   }
-  [12, 11, 20, 14, 16, 18, 34, 16, 14, 14, 14, 22, 36, 14, 20].forEach((w, i) => {
-    ws2.getColumn(i + 1).width = w;
-  });
+  await ws2.commit();
 
   // Sheet 3: 按 Buyer 原因統計
-  const ws3 = wb.addWorksheet('按 Buyer 原因統計');
+  const ws3 = wb.addWorksheet('按 Buyer 原因統計', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
   const s3Headers = [
     '排名', 'Buyer', '累計回覆次數', '涉及 SKU 數', '高頻 SKU (≥3次)', '涉及店舖數',
     '最主要原因', '主要原因佔比', '原因分佈摘要', 'Top 3 高頻 SKU', '補充說明數', '自動套用數',
   ];
+  ws3.columns = [8, 18, 13, 12, 14, 11, 22, 13, 42, 38, 11, 11].map((width) => ({ width }));
   const s3HeaderRow = ws3.addRow(s3Headers);
   s3HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
-  ws3.views = [{ state: 'frozen', ySplit: 1 }];
+  s3HeaderRow.commit();
 
-  report.by_buyer.forEach((b, idx) => {
+  for (let idx = 0; idx < report.by_buyer.length; idx += 1) {
+    const b = report.by_buyer[idx]!;
     const distText = b.reasons.map((x) => `${x.label}: ${x.count} (${Math.round(x.pct * 100)}%)`).join('；');
     const topSkusText = b.top_skus.map((x) => `${x.sku}${x.brand ? ` ${x.brand}` : ''} (${x.count}次)`).join('、');
     ws3.addRow([
@@ -3843,23 +3878,25 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(topSkusText),
       b.note_count,
       b.auto_count,
-    ]);
-  });
-  [8, 18, 13, 12, 14, 11, 22, 13, 42, 38, 11, 11].forEach((w, i) => {
-    ws3.getColumn(i + 1).width = w;
-  });
+    ]).commit();
+  }
+  await ws3.commit();
 
   // Sheet 4: 按 SKU Status 原因統計
-  const ws4 = wb.addWorksheet('按 SKU Status 原因統計');
+  const ws4 = wb.addWorksheet('按 SKU Status 原因統計', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
   const s4Headers = [
     '排名', 'SKU Status', '累計回覆次數', '涉及 SKU 數', '高頻 SKU (≥3次)', '涉及店舖數',
     '最主要原因', '主要原因佔比', '原因分佈摘要', 'Top 3 高頻 SKU', '補充說明數', '自動套用數',
   ];
+  ws4.columns = [8, 18, 13, 12, 14, 11, 22, 13, 42, 38, 11, 11].map((width) => ({ width }));
   const s4HeaderRow = ws4.addRow(s4Headers);
   s4HeaderRow.eachCell((cell) => { cell.fill = headerFill; cell.font = headerFont; });
-  ws4.views = [{ state: 'frozen', ySplit: 1 }];
+  s4HeaderRow.commit();
 
-  report.by_status.forEach((st, idx) => {
+  for (let idx = 0; idx < report.by_status.length; idx += 1) {
+    const st = report.by_status[idx]!;
     const distText = st.reasons.map((x) => `${x.label}: ${x.count} (${Math.round(x.pct * 100)}%)`).join('；');
     const topSkusText = st.top_skus.map((x) => `${x.sku}${x.brand ? ` ${x.brand}` : ''} (${x.count}次)`).join('、');
     ws4.addRow([
@@ -3875,16 +3912,32 @@ export async function buildZeroSalesReplyHistoryExcelBuffer(
       sanitizeExcelFormulaCell(topSkusText),
       st.note_count,
       st.auto_count,
-    ]);
-  });
-  [8, 18, 13, 12, 14, 11, 22, 13, 42, 38, 11, 11].forEach((w, i) => {
-    ws4.getColumn(i + 1).width = w;
-  });
+    ]).commit();
+  }
+  await ws4.commit();
+  await wb.commit();
+}
 
-  const arrayBuffer = await wb.xlsx.writeBuffer();
-  return {
-    buffer: Buffer.from(arrayBuffer),
-    rowCount: detailRows.length,
-    skuCount: report.skus.length,
-  };
+export async function buildZeroSalesReplyHistoryExcelBuffer(
+  filter: ZeroSalesReplyHistoryFilter = {},
+): Promise<{ buffer: Buffer; rowCount: number; skuCount: number }> {
+  const prepared = await prepareZeroSalesReplyHistoryExport(filter);
+  const pass = new PassThrough();
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    pass.on('data', (chunk: Buffer) => chunks.push(chunk));
+    pass.on('end', () => resolve(Buffer.concat(chunks)));
+    pass.on('error', reject);
+  });
+  try {
+    await writeZeroSalesReplyHistoryExcelToStream(pass, prepared);
+    return {
+      buffer: await done,
+      rowCount: prepared.rowCount,
+      skuCount: prepared.skuCount,
+    };
+  } catch (err) {
+    pass.destroy(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  }
 }

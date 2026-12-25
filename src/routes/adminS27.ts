@@ -12,6 +12,7 @@ import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { writeAuditEvent } from '../lib/audit.js';
 import { getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
+import { withHeavyExcelSlot } from '../lib/concurrency.js';
 import { parseS27WorkbookFile, S27ParseError } from '../lib/s27Xlsx.js';
 import { isValidIsoDate } from '../lib/validation.js';
 import { deleteS27Batch, importS27Batch, listS27Batches } from '../services/s27Dashboard.js';
@@ -77,27 +78,36 @@ adminS27Router.post(
     const ip = getClientIp(req);
 
     try {
-      const parsed = await parseS27WorkbookFile(file.path, file.originalname);
-      const reportDate = overrideDate ?? parsed.reportDate;
+      const { parsed, reportDate, result } = await withHeavyExcelSlot(async () => {
+        const parsedWb = await parseS27WorkbookFile(file.path, file.originalname);
+        const resolvedDate = overrideDate ?? parsedWb.reportDate;
+        if (!resolvedDate) {
+          return { parsed: parsedWb, reportDate: null, result: null };
+        }
+        if (!isValidIsoDate(resolvedDate)) {
+          return { parsed: parsedWb, reportDate: resolvedDate, result: null };
+        }
+        const imported = await importS27Batch({
+          parsed: parsedWb,
+          reportDate: resolvedDate,
+          sourceFilename: path.basename(file.originalname),
+          uploadedBy: actor,
+        });
+        return { parsed: parsedWb, reportDate: resolvedDate, result: imported };
+      });
       if (!reportDate) {
         res.status(400).json({
           error: '未能從報表「說明」頁或檔名自動識別基準日期，請手動指定報表日期（YYYY-MM-DD）後再試',
         });
         return;
       }
-      if (!isValidIsoDate(reportDate)) {
+      if (!isValidIsoDate(reportDate) || !result) {
         res.status(400).json({
           error: `識別到的報表日期「${reportDate}」無效，請手動指定正確日期（YYYY-MM-DD）後再試`,
         });
         return;
       }
-
-      const result = await importS27Batch({
-        parsed,
-        reportDate,
-        sourceFilename: path.basename(file.originalname),
-        uploadedBy: actor,
-      });
+      void parsed;
 
       await writeAuditEvent({
         eventType: 's27_batch_imported',

@@ -1129,6 +1129,10 @@ export async function getS27GmroiAttribution(
   appendSkuFilterClauses(tClauses, params, filters);
   void tFilterStart;
 
+  const limit = Math.min(100, Math.max(5, filters.limit ?? 30));
+  params.push(limit);
+  const limitParam = `$${params.length}`;
+
   const sql = `
     WITH f AS (
       SELECT sku, brand, desc_text, buyer, mch1, mch2,
@@ -1151,60 +1155,106 @@ export async function getS27GmroiAttribution(
              COALESCE(NULLIF(extra_json->>'whStock', ''), '0')::float8 AS wh_stock
         FROM s27_sku_details
        WHERE ${tClauses.join(' AND ')}
+    ),
+    joined AS (
+      SELECT
+        COALESCE(t.sku, f.sku) AS sku,
+        COALESCE(NULLIF(t.brand, ''), f.brand, '') AS brand,
+        COALESCE(NULLIF(t.desc_text, ''), f.desc_text, '') AS desc_text,
+        COALESCE(NULLIF(t.buyer, ''), f.buyer, '') AS buyer,
+        COALESCE(NULLIF(t.mch1, ''), f.mch1, '') AS mch1,
+        COALESCE(NULLIF(t.mch2, ''), f.mch2, '') AS mch2,
+        CASE
+          WHEN f.sku IS NULL THEN 'added'
+          WHEN t.sku IS NULL THEN 'removed'
+          ELSE 'both'
+        END AS status,
+        COALESCE(f.sales_12m, 0)::float8 AS from_sales,
+        COALESCE(t.sales_12m, 0)::float8 AS to_sales,
+        COALESCE(f.gp_12m, 0)::float8 AS from_gp,
+        COALESCE(t.gp_12m, 0)::float8 AS to_gp,
+        COALESCE(f.stock_cost, 0)::float8 AS from_stock,
+        COALESCE(t.stock_cost, 0)::float8 AS to_stock,
+        COALESCE(f.shop_stock, 0)::float8 AS from_shop_stock,
+        COALESCE(t.shop_stock, 0)::float8 AS to_shop_stock,
+        COALESCE(f.wh_stock, 0)::float8 AS from_wh_stock,
+        COALESCE(t.wh_stock, 0)::float8 AS to_wh_stock,
+        f.gmroi AS from_gmroi,
+        t.gmroi AS to_gmroi
+      FROM f
+      FULL OUTER JOIN t ON f.sku = t.sku
+    ),
+    totals AS (
+      SELECT
+        count(*)::int AS sku_count,
+        count(*) FILTER (WHERE status = 'added')::int AS added_count,
+        count(*) FILTER (WHERE status = 'removed')::int AS removed_count,
+        COALESCE(sum(from_gp), 0)::float8 AS from_gp,
+        COALESCE(sum(to_gp), 0)::float8 AS to_gp,
+        COALESCE(sum(from_stock), 0)::float8 AS from_stock,
+        COALESCE(sum(to_stock), 0)::float8 AS to_stock,
+        COALESCE(sum(from_shop_stock), 0)::float8 AS from_shop_stock,
+        COALESCE(sum(to_shop_stock), 0)::float8 AS to_shop_stock,
+        COALESCE(sum(from_wh_stock), 0)::float8 AS from_wh_stock,
+        COALESCE(sum(to_wh_stock), 0)::float8 AS to_wh_stock
+      FROM joined
+    ),
+    scored AS (
+      SELECT
+        j.*,
+        (j.to_gp - j.from_gp) / tot.to_stock AS gp_effect,
+        (-(tot.from_gp / tot.from_stock) * (j.to_stock - j.from_stock)) / tot.to_stock AS stock_effect,
+        ((j.to_gp - j.from_gp) - (tot.from_gp / tot.from_stock) * (j.to_stock - j.from_stock)) / tot.to_stock AS contribution
+      FROM joined j
+      CROSS JOIN totals tot
+      WHERE tot.to_stock > 0 AND tot.from_stock > 0
+    ),
+    filtered AS (
+      SELECT *
+      FROM scored
+      WHERE NOT (
+        abs(contribution) < 1e-8
+        AND abs(to_gp - from_gp) < 0.01
+        AND abs(to_stock - from_stock) < 0.01
+      )
+    ),
+    pos AS (
+      SELECT * FROM filtered
+      WHERE contribution > 0
+      ORDER BY contribution DESC
+      LIMIT ${limitParam}
+    ),
+    neg AS (
+      SELECT * FROM filtered
+      WHERE contribution < 0
+      ORDER BY contribution ASC
+      LIMIT ${limitParam}
     )
     SELECT
-      COALESCE(t.sku, f.sku) AS sku,
-      COALESCE(NULLIF(t.brand, ''), f.brand, '') AS brand,
-      COALESCE(NULLIF(t.desc_text, ''), f.desc_text, '') AS desc_text,
-      COALESCE(NULLIF(t.buyer, ''), f.buyer, '') AS buyer,
-      COALESCE(NULLIF(t.mch1, ''), f.mch1, '') AS mch1,
-      COALESCE(NULLIF(t.mch2, ''), f.mch2, '') AS mch2,
-      CASE
-        WHEN f.sku IS NULL THEN 'added'
-        WHEN t.sku IS NULL THEN 'removed'
-        ELSE 'both'
-      END AS status,
-      COALESCE(f.sales_12m, 0)::float8 AS from_sales,
-      COALESCE(t.sales_12m, 0)::float8 AS to_sales,
-      COALESCE(f.gp_12m, 0)::float8 AS from_gp,
-      COALESCE(t.gp_12m, 0)::float8 AS to_gp,
-      COALESCE(f.stock_cost, 0)::float8 AS from_stock,
-      COALESCE(t.stock_cost, 0)::float8 AS to_stock,
-      COALESCE(f.shop_stock, 0)::float8 AS from_shop_stock,
-      COALESCE(t.shop_stock, 0)::float8 AS to_shop_stock,
-      COALESCE(f.wh_stock, 0)::float8 AS from_wh_stock,
-      COALESCE(t.wh_stock, 0)::float8 AS to_wh_stock,
-      f.gmroi AS from_gmroi,
-      t.gmroi AS to_gmroi
-    FROM f
-    FULL OUTER JOIN t ON f.sku = t.sku
+      (SELECT row_to_json(totals) FROM totals) AS totals_json,
+      COALESCE((SELECT json_agg(p ORDER BY p.contribution DESC) FROM pos p), '[]'::json) AS pos_json,
+      COALESCE((SELECT json_agg(n ORDER BY n.contribution ASC) FROM neg n), '[]'::json) AS neg_json
   `;
 
-  const res = await query<Record<string, unknown>>(sql, params);
+  const res = await query<{
+    totals_json: Record<string, unknown>;
+    pos_json: Array<Record<string, unknown>>;
+    neg_json: Array<Record<string, unknown>>;
+  }>(sql, params);
 
-  let fromGp = 0;
-  let toGp = 0;
-  let fromStock = 0;
-  let toStock = 0;
-  let fromShopStock = 0;
-  let toShopStock = 0;
-  let fromWhStock = 0;
-  let toWhStock = 0;
-  let addedCount = 0;
-  let removedCount = 0;
-
-  for (const r of res.rows) {
-    fromGp += Number(r.from_gp ?? 0);
-    toGp += Number(r.to_gp ?? 0);
-    fromStock += Number(r.from_stock ?? 0);
-    toStock += Number(r.to_stock ?? 0);
-    fromShopStock += Number(r.from_shop_stock ?? 0);
-    toShopStock += Number(r.to_shop_stock ?? 0);
-    fromWhStock += Number(r.from_wh_stock ?? 0);
-    toWhStock += Number(r.to_wh_stock ?? 0);
-    if (r.status === 'added') addedCount++;
-    if (r.status === 'removed') removedCount++;
-  }
+  const row = res.rows[0];
+  const tot = row?.totals_json ?? {};
+  const skuCount = Number(tot.sku_count ?? 0);
+  const addedCount = Number(tot.added_count ?? 0);
+  const removedCount = Number(tot.removed_count ?? 0);
+  const fromGp = Number(tot.from_gp ?? 0);
+  const toGp = Number(tot.to_gp ?? 0);
+  const fromStock = Number(tot.from_stock ?? 0);
+  const toStock = Number(tot.to_stock ?? 0);
+  const fromShopStock = Number(tot.from_shop_stock ?? 0);
+  const toShopStock = Number(tot.to_shop_stock ?? 0);
+  const fromWhStock = Number(tot.from_wh_stock ?? 0);
+  const toWhStock = Number(tot.to_wh_stock ?? 0);
 
   const fromGmroi = fromStock > 0 ? fromGp / fromStock : null;
   const toGmroi = toStock > 0 ? toGp / toStock : null;
@@ -1213,72 +1263,52 @@ export async function getS27GmroiAttribution(
   const baseGmroi = fromGmroi ?? 0;
   const denom = toStock > 0 ? toStock : 0;
 
-  const items: S27GmroiAttributionItem[] = [];
-  if (denom > 0 && fromGmroi !== null) {
-    for (const r of res.rows) {
-      const fGp = Number(r.from_gp ?? 0);
-      const tGp = Number(r.to_gp ?? 0);
-      const fSt = Number(r.from_stock ?? 0);
-      const tSt = Number(r.to_stock ?? 0);
-      const fShop = Number(r.from_shop_stock ?? 0);
-      const tShop = Number(r.to_shop_stock ?? 0);
-      const fWh = Number(r.from_wh_stock ?? 0);
-      const tWh = Number(r.to_wh_stock ?? 0);
+  const mapAttrItem = (r: Record<string, unknown>): S27GmroiAttributionItem => {
+    const fGp = Number(r.from_gp ?? 0);
+    const tGp = Number(r.to_gp ?? 0);
+    const fSt = Number(r.from_stock ?? 0);
+    const tSt = Number(r.to_stock ?? 0);
+    const fShop = Number(r.from_shop_stock ?? 0);
+    const tShop = Number(r.to_shop_stock ?? 0);
+    const fWh = Number(r.from_wh_stock ?? 0);
+    const tWh = Number(r.to_wh_stock ?? 0);
+    const gpEffect = Number(r.gp_effect ?? 0);
+    const stockEffect = Number(r.stock_effect ?? 0);
+    const dShop = tShop - fShop;
+    const dWh = tWh - fWh;
+    return {
+      sku: String(r.sku),
+      brand: String(r.brand ?? ''),
+      desc_text: String(r.desc_text ?? ''),
+      buyer: String(r.buyer ?? ''),
+      mch1: String(r.mch1 ?? ''),
+      mch2: String(r.mch2 ?? ''),
+      status: r.status as 'both' | 'added' | 'removed',
+      fromSales: Number(r.from_sales ?? 0),
+      toSales: Number(r.to_sales ?? 0),
+      fromGp: fGp,
+      toGp: tGp,
+      deltaGp: tGp - fGp,
+      fromStock: fSt,
+      toStock: tSt,
+      deltaStock: tSt - fSt,
+      fromShopStock: fShop,
+      toShopStock: tShop,
+      deltaShopStock: dShop,
+      fromWhStock: fWh,
+      toWhStock: tWh,
+      deltaWhStock: dWh,
+      fromGmroi: toNum(r.from_gmroi),
+      toGmroi: toNum(r.to_gmroi),
+      gpEffect,
+      stockEffect,
+      contribution: Number(r.contribution ?? 0),
+      driver: classifyAttributionDriver(gpEffect, stockEffect, dShop, dWh),
+    };
+  };
 
-      const dGp = tGp - fGp;
-      const dSt = tSt - fSt;
-      const dShop = tShop - fShop;
-      const dWh = tWh - fWh;
-
-      const gpEffect = dGp / denom;
-      const stockEffect = (-baseGmroi * dSt) / denom;
-      const contribution = gpEffect + stockEffect;
-
-      if (Math.abs(contribution) < 1e-8 && Math.abs(dGp) < 0.01 && Math.abs(dSt) < 0.01) {
-        continue;
-      }
-
-      items.push({
-        sku: String(r.sku),
-        brand: String(r.brand ?? ''),
-        desc_text: String(r.desc_text ?? ''),
-        buyer: String(r.buyer ?? ''),
-        mch1: String(r.mch1 ?? ''),
-        mch2: String(r.mch2 ?? ''),
-        status: r.status as 'both' | 'added' | 'removed',
-        fromSales: Number(r.from_sales ?? 0),
-        toSales: Number(r.to_sales ?? 0),
-        fromGp: fGp,
-        toGp: tGp,
-        deltaGp: dGp,
-        fromStock: fSt,
-        toStock: tSt,
-        deltaStock: dSt,
-        fromShopStock: fShop,
-        toShopStock: tShop,
-        deltaShopStock: dShop,
-        fromWhStock: fWh,
-        toWhStock: tWh,
-        deltaWhStock: dWh,
-        fromGmroi: toNum(r.from_gmroi),
-        toGmroi: toNum(r.to_gmroi),
-        gpEffect,
-        stockEffect,
-        contribution,
-        driver: classifyAttributionDriver(gpEffect, stockEffect, dShop, dWh),
-      });
-    }
-  }
-
-  const limit = Math.min(100, Math.max(5, filters.limit ?? 30));
-  const topPositive = items
-    .filter((i) => i.contribution > 0)
-    .sort((a, b) => b.contribution - a.contribution)
-    .slice(0, limit);
-  const topNegative = items
-    .filter((i) => i.contribution < 0)
-    .sort((a, b) => a.contribution - b.contribution)
-    .slice(0, limit);
+  const topPositive = (Array.isArray(row?.pos_json) ? row.pos_json : []).map(mapAttrItem);
+  const topNegative = (Array.isArray(row?.neg_json) ? row.neg_json : []).map(mapAttrItem);
 
   const gpEffectTotal = denom > 0 ? (toGp - fromGp) / denom : 0;
   const stockEffectTotal = denom > 0 && fromGmroi !== null ? (-baseGmroi * (toStock - fromStock)) / denom : 0;
@@ -1290,7 +1320,7 @@ export async function getS27GmroiAttribution(
     summary: {
       fromDate: fromBatch.report_date,
       toDate: toBatch.report_date,
-      skuCount: res.rows.length,
+      skuCount,
       addedCount,
       removedCount,
       fromGp,

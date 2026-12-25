@@ -5,8 +5,8 @@ const { Pool } = pg;
 
 let pool: pg.Pool = new Pool({
   connectionString: config.databaseUrl,
-  max: 10,
-  idleTimeoutMillis: 30000,
+  max: config.dbPoolMax,
+  idleTimeoutMillis: config.dbPoolIdleTimeoutMs,
   connectionTimeoutMillis: 5000,
 });
 

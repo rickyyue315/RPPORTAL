@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import type { S3Client as S3ClientType } from '@aws-sdk/client-s3';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 
@@ -168,24 +168,36 @@ export interface BackupObject {
 
 type BackupObjectFetcher = (key: string) => Promise<BackupObject>;
 
-let client: S3Client | null = null;
+type S3Module = typeof import('@aws-sdk/client-s3');
 
-function getClient(): S3Client {
+let s3ModulePromise: Promise<S3Module> | null = null;
+let client: S3ClientType | null = null;
+
+async function loadS3Module(): Promise<S3Module> {
+  if (!s3ModulePromise) {
+    s3ModulePromise = import('@aws-sdk/client-s3');
+  }
+  return s3ModulePromise;
+}
+
+async function getClient(): Promise<{ s3: S3ClientType; mod: S3Module }> {
+  const mod = await loadS3Module();
   if (!client) {
     const s = config.backupStorage;
-    client = new S3Client({
+    client = new mod.S3Client({
       endpoint: s.endpoint,
       region: s.region,
       forcePathStyle: s.forcePathStyle,
       credentials: { accessKeyId: s.accessKeyId, secretAccessKey: s.secretAccessKey },
     });
   }
-  return client;
+  return { s3: client, mod };
 }
 
 async function fetchFromBucket(key: string): Promise<BackupObject> {
-  const out = await getClient().send(
-    new GetObjectCommand({ Bucket: config.backupStorage.bucket, Key: key }),
+  const { s3, mod } = await getClient();
+  const out = await s3.send(
+    new mod.GetObjectCommand({ Bucket: config.backupStorage.bucket, Key: key }),
   );
   if (!out.Body) throw new Error('備份物件沒有內容');
   return { body: out.Body as Readable, contentLength: out.ContentLength };

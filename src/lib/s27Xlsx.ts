@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
-import JSZip from 'jszip';
 import { readFile, stat } from 'node:fs/promises';
+import { openZipSource, ZipPartialUnsupportedError } from './zipPartial.js';
 import { isValidIsoDate } from './validation.js';
 
 export class S27ParseError extends Error {
@@ -414,11 +414,29 @@ function isRowEmpty(arr: unknown[]): boolean {
  * Excel tab name. Necessary because ExcelJS WorkbookReader emits generic
  * "Sheet1".."SheetN" names when xl/workbook.xml appears later in the ZIP.
  */
+async function readWorkbookXmlParts(filePath: string): Promise<{ wbXml?: string; relsXml?: string }> {
+  try {
+    const archive = await openZipSource(filePath);
+    try {
+      const wbXml = await archive.readEntryUtf8('xl/workbook.xml', 2 * 1024 * 1024) ?? undefined;
+      const relsXml = await archive.readEntryUtf8('xl/_rels/workbook.xml.rels', 2 * 1024 * 1024) ?? undefined;
+      return { wbXml, relsXml };
+    } finally {
+      await archive.close();
+    }
+  } catch (err) {
+    if (!(err instanceof ZipPartialUnsupportedError)) throw err;
+    const JSZip = (await import('jszip')).default;
+    const buf = await readFile(filePath);
+    const zip = await JSZip.loadAsync(buf);
+    const wbXml = await zip.file('xl/workbook.xml')?.async('string');
+    const relsXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string');
+    return { wbXml, relsXml };
+  }
+}
+
 async function readSheetNameMap(filePath: string): Promise<Map<number, string>> {
-  const buf = await readFile(filePath);
-  const zip = await JSZip.loadAsync(buf);
-  const wbXml = await zip.file('xl/workbook.xml')?.async('string');
-  const relsXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string');
+  const { wbXml, relsXml } = await readWorkbookXmlParts(filePath);
   const map = new Map<number, string>();
   if (!wbXml || !relsXml) return map;
 

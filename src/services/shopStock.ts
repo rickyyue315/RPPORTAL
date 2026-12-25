@@ -327,7 +327,8 @@ const SNAPSHOT_SELECT = `SELECT s.site_code, s.shop, s.om, s.shop_nature, s.shop
 // ---------------------------------------------------------------------------
 
 export interface ShopStockUploadInput {
-  buffer: Buffer;
+  buffer?: Buffer;
+  filePath?: string;
   /** YYYY-MM-DD */
   reportDate: string;
   reportKind: string;
@@ -387,7 +388,11 @@ const SNAPSHOT_INSERT_COLUMNS = [
 const INSERT_CHUNK = 50;
 
 export async function upsertShopStockBatch(input: ShopStockUploadInput): Promise<ShopStockUploadResult> {
-  const parsed = await parseShopStockWorkbook(input.buffer, input.maxRows);
+  const source = input.filePath ?? input.buffer;
+  if (!source) {
+    throw new Error('缺少上載檔案來源');
+  }
+  const parsed = await parseShopStockWorkbook(source, input.maxRows);
   if (!parsed.ok || !parsed.rows) {
     throw new ShopStockImportError('匯入失敗', parsed);
   }

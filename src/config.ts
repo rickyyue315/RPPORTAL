@@ -124,6 +124,9 @@ export const config = {
   // connections (especially on a first deploy). Wait before migrating.
   databaseStartupRetries: Math.max(1, int('DB_STARTUP_RETRIES', 20)),
   databaseStartupRetryMs: Math.max(100, int('DB_STARTUP_RETRY_MS', 2000)),
+  dbPoolMax: Math.min(50, Math.max(2, int('DB_POOL_MAX', 6))),
+  dbPoolIdleTimeoutMs: Math.max(1000, int('DB_POOL_IDLE_TIMEOUT_MS', 15_000)),
+  excelMaxConcurrency: Math.min(8, Math.max(1, int('EXCEL_MAX_CONCURRENCY', 2))),
   // Keep this below Railway's draining window so the process can close the
   // HTTP server and database pool cleanly before SIGKILL.
   shutdownTimeoutMs: Math.max(1000, int('SHUTDOWN_TIMEOUT_MS', 25_000)),

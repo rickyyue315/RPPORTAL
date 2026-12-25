@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { toNodeBuffer } from './buffer.js';
 import {
   SAP_COLUMNS,
   TEMPLATE_COLUMNS,
@@ -93,7 +94,7 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
   sheet.getColumn(2).numFmt = '@';
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 export interface ExportFilters {
@@ -138,7 +139,7 @@ export function buildSapExportBuffer(rows: SubmissionRow[]): Promise<Buffer> {
     });
 
     const buffer = await workbook.xlsx.writeBuffer();
-    return Buffer.from(buffer);
+    return toNodeBuffer(buffer);
   })();
 }
 
@@ -186,7 +187,7 @@ export async function generateUrgentTemplateWorkbook(maxQty: number = URGENT_QTY
   sheet.getColumn(5).width = 30;
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 export interface UrgentExportRow {
@@ -233,7 +234,7 @@ export function buildUrgentExportBuffer(rows: UrgentExportRow[]): Promise<Buffer
     sheet.getColumn(6).width = 30;
 
     const buffer = await workbook.xlsx.writeBuffer();
-    return Buffer.from(buffer);
+    return toNodeBuffer(buffer);
   })();
 }
 
@@ -302,7 +303,7 @@ export async function buildImportRecordBuffer(rows: ImportRecordRow[]): Promise<
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 export interface UrgentImportRecordRow {
@@ -368,7 +369,7 @@ export async function buildUrgentImportRecordBuffer(rows: UrgentImportRecordRow[
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 /** Generates the dedicated two-column sudden sales import template. */
@@ -394,7 +395,7 @@ export async function generateSalesTemplateWorkbook(): Promise<Buffer> {
   sheet.getColumn(2).width = 24;
   sheet.getColumn(1).numFmt = '@';
   sheet.getColumn(2).numFmt = '@';
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface SalesImportRecordRow {
@@ -434,7 +435,7 @@ export async function buildSalesImportRecordBuffer(rows: SalesImportRecordRow[])
     headers.forEach((_, index) => { sheet.getCell(1, index + 1).style = headerStyle; });
     [10, 32, 14, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   }
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface SalesExportRow {
@@ -459,7 +460,7 @@ export function buildSalesExportBuffer(rows: SalesExportRow[]): Promise<Buffer> 
       sheet.addRow([toHKDateString(row.application_date), row.requested_by_email, row.site_code, row.sku]);
     }
     [18, 22, 14, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
-    return Buffer.from(await workbook.xlsx.writeBuffer());
+    return toNodeBuffer(await workbook.xlsx.writeBuffer());
   })();
 }
 
@@ -497,7 +498,7 @@ export async function generateReturnTemplateWorkbook(): Promise<Buffer> {
   [14, 22, 12, 45, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   sheet.getColumn(1).numFmt = '@';
   sheet.getColumn(2).numFmt = '@';
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface ReturnImportRecordRow {
@@ -550,7 +551,7 @@ export async function buildReturnImportRecordBuffer(rows: ReturnImportRecordRow[
     headers.forEach((_, index) => { sheet.getCell(1, index + 1).style = headerStyle; });
     [10, 32, 14, 24, 10, 45, 24, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   }
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface ReturnExportRow {
@@ -588,7 +589,7 @@ export function buildReturnExportBuffer(rows: ReturnExportRow[]): Promise<Buffer
       ]);
     }
     [32, 18, 14, 24, 10, 45, 24, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
-    return Buffer.from(await workbook.xlsx.writeBuffer());
+    return toNodeBuffer(await workbook.xlsx.writeBuffer());
   })();
 }
 
@@ -720,7 +721,7 @@ export async function buildAuditExportBuffer(
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 /**
@@ -796,5 +797,5 @@ export async function buildReviewPendingBuffer(data: {
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }

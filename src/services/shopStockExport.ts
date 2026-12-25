@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { toNodeBuffer } from '../lib/buffer.js';
 import { sanitizeExcelCell } from '../lib/excelSanitize.js';
 import {
   deriveWeekLabel,
@@ -224,7 +225,7 @@ export async function buildShopStockTrendBuffer(input: ShopStockTrendExportInput
   info.getCell(14, 2).numFmt = '0.0%';
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 // ===========================================================================
@@ -449,7 +450,7 @@ export async function buildShopStockWeekBuffer(input: ShopStockWeekExportInput):
   info.getColumn(2).alignment = { wrapText: true, vertical: 'top' };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 // ===========================================================================
@@ -704,7 +705,7 @@ export async function buildShopStockMtdRankingBuffer(
   info.getColumn(2).alignment = { wrapText: true, vertical: 'top' };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 // ===========================================================================
@@ -892,7 +893,7 @@ export async function buildShopStockRfBuffer(input: ShopStockRfExportInput): Pro
   info.getCell(9, 2).numFmt = '0.0%';
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 // ===========================================================================
@@ -1008,7 +1009,7 @@ export async function buildShopStockStoreBuffer(input: ShopStockStoreExportInput
   info.getCell(rowOf('本店與全公司差距（pp）'), 2).numFmt = '+0.00;-0.00;0.00';
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }
 
 // ===========================================================================
@@ -1443,5 +1444,5 @@ export async function buildShopStockMonthlyZeroSkuBuffer(
   info.getColumn(2).alignment = { wrapText: true, vertical: 'top' };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return Buffer.from(buffer);
+  return toNodeBuffer(buffer);
 }

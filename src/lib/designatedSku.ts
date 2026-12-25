@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { toNodeBuffer } from './buffer.js';
 import { hashFileContent } from './excelImport.js';
 import { normalizeText } from './fields.js';
 import { sanitizeExcelCell } from './excelSanitize.js';
@@ -823,7 +824,7 @@ export async function generateDesignatedSkuTemplateWorkbook(): Promise<Buffer> {
     }
     help.getCell(i + 1, 2).alignment = { wrapText: true };
   });
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }
 
 export interface DesignatedSkuExportLine {
@@ -1151,5 +1152,5 @@ export async function buildDesignatedSkuExportBuffer(items: DesignatedSkuExportI
     { width: 20 },
   ];
 
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  return toNodeBuffer(await workbook.xlsx.writeBuffer());
 }

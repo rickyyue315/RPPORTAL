@@ -26,14 +26,16 @@ import {
 } from '../services/s27Dashboard.js';
 import { getShopStockSummary, getShopStockWeek } from '../services/shopStock.js';
 import {
-  buildZeroSalesReplyHistoryExcelBuffer,
+  prepareZeroSalesReplyHistoryExport,
+  writeZeroSalesReplyHistoryExcelToStream,
   getZeroSalesReplyHistory,
   getZeroSalesSkuReplyDetail,
   type ZeroSalesReplyHistoryRange,
   type ZeroSalesReplyHistorySort,
   type ZeroSalesReplyHistorySource,
 } from '../services/zeroSales.js';
-import { buildS27SkuExcelBuffer } from '../lib/s27Export.js';
+import { writeS27SkuExcelToStream } from '../lib/s27Export.js';
+import { withHeavyExcelSlot } from '../lib/concurrency.js';
 
 export const execRouter = Router();
 
@@ -239,17 +241,17 @@ execRouter.get(
     });
 
     // 水印直接印上匯出人／時間／IP，令外流的檔案可追溯到具體帳戶。
-    const buffer = await buildS27SkuExcelBuffer(actualDate, rows, {
+    // 先完成查詢與審計日誌，再開始串流寫入 HTTP 回應（避免串流中途無法回傳 JSON 錯誤碼）。
+    const fname = `S27_SKU_Export_${actualDate ?? 'latest'}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+    await withHeavyExcelSlot(() => writeS27SkuExcelToStream(res, actualDate, rows, {
       actor: actor.username,
       displayName: actor.displayName,
       role: actorRole,
       ip,
       exportedAt,
-    });
-    const fname = `S27_SKU_Export_${actualDate ?? 'latest'}.xlsx`;
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
-    res.send(buffer);
+    }));
   }),
 );
 
@@ -322,31 +324,33 @@ execRouter.get(
   excelExportLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const filter = parseZeroSalesReplyFilter(req.query);
-    const { buffer, rowCount, skuCount } = await buildZeroSalesReplyHistoryExcelBuffer(filter);
-    const actor = req.execActor!;
-    const actorRole = actor.kind === 'admin' ? 'admin' : 'exec';
-    await writeAuditEvent({
-      eventType: 'zero_sales_exec_reply_export',
-      actorRole,
-      actor: actor.username,
-      ip: getClientIp(req),
-      metadata: {
-        range: filter.range,
-        source: filter.source,
-        buyer: filter.buyer || '',
-        reason: filter.reason || '',
-        skuStatus: filter.skuStatus || '',
-        priceBand: filter.priceBand || '',
-        rowCount,
-        skuCount,
-      },
+    await withHeavyExcelSlot(async () => {
+      const prepared = await prepareZeroSalesReplyHistoryExport(filter);
+      const actor = req.execActor!;
+      const actorRole = actor.kind === 'admin' ? 'admin' : 'exec';
+      await writeAuditEvent({
+        eventType: 'zero_sales_exec_reply_export',
+        actorRole,
+        actor: actor.username,
+        ip: getClientIp(req),
+        metadata: {
+          range: filter.range,
+          source: filter.source,
+          buyer: filter.buyer || '',
+          reason: filter.reason || '',
+          skuStatus: filter.skuStatus || '',
+          priceBand: filter.priceBand || '',
+          rowCount: prepared.rowCount,
+          skuCount: prepared.skuCount,
+        },
+      });
+      // 檔名日期用香港時區（凌晨 00:00–07:59 HKT 用 UTC 會變咗尋日）
+      const stamp = toHKDateString(new Date());
+      const fname = `ZeroSales_Reply_History_${stamp}.xlsx`;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+      await writeZeroSalesReplyHistoryExcelToStream(res, prepared);
     });
-    // 檔名日期用香港時區（凌晨 00:00–07:59 HKT 用 UTC 會變咗尋日）
-    const stamp = toHKDateString(new Date());
-    const fname = `ZeroSales_Reply_History_${stamp}.xlsx`;
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
-    res.send(buffer);
   }),
 );
 

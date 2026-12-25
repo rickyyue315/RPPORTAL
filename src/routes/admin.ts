@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import os from 'node:os';
+import { readFile, unlink } from 'node:fs/promises';
 import { z } from 'zod';
 import multer from 'multer';
 import {
@@ -126,6 +128,8 @@ import {
 } from '../lib/fields.js';
 import { isValidIsoDate, validateUrgentReason } from '../lib/validation.js';
 import { getUploadedFieldFile, getUploadedFile, validateUploadedXlsx } from '../lib/upload.js';
+import { toNodeBuffer } from '../lib/buffer.js';
+import { withHeavyExcelSlot } from '../lib/concurrency.js';
 import { EXPORT_CONTENT_TYPE } from '../services/exportFiles.js';
 import { requireCsrf } from '../middleware/csrf.js';
 import {
@@ -138,7 +142,7 @@ import {
 } from '../services/exportBatches.js';
 import { createImportBatch, findImportBatchByContentHash } from '../services/importBatches.js';
 import {
-  buildZeroSalesExportBuffer,
+  writeZeroSalesExportToStream,
   buildZeroSalesRepeatExportBuffer,
   buildZeroSalesBuyerFollowupExportBuffer,
   buildZeroSalesNoReplyExportBuffer,
@@ -260,12 +264,31 @@ const upload = multer({
   },
 });
 
+const uploadDiskSingle = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+    filename: (_req, _file, cb) => cb(null, `ndrf-up-${Date.now()}-${randomBytes(6).toString('hex')}.xlsx`),
+  }),
+  limits: {
+    fileSize: config.maxUploadBytes,
+    files: 1,
+    parts: 12,
+    fields: 10,
+    fieldSize: 64 * 1024,
+    fieldNameSize: 100,
+    headerPairs: 200,
+  },
+});
+
 /**
  * 零銷售上載一次收兩個檔：派發清單（file）+ By SKU 全公司匯總（sku_file，可選）。
- * 獨立一個 multer instance，避免放寬其他上載路由的檔案數上限。
+ * 使用 diskStorage 避免同時將兩份檔案留在記憶體直到 DB transaction 完成。
  */
 const uploadZeroSales = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+    filename: (_req, _file, cb) => cb(null, `ndrf-zs-${Date.now()}-${randomBytes(6).toString('hex')}.xlsx`),
+  }),
   limits: {
     fileSize: config.maxUploadBytes,
     files: 2,
@@ -1635,7 +1658,7 @@ adminRouter.get(
     let regenerated = false;
     const expiresAt = batch.expires_at ? new Date(batch.expires_at).getTime() : null;
     if (batch.file_data && expiresAt !== null && expiresAt > Date.now()) {
-      buffer = Buffer.from(batch.file_data);
+      buffer = toNodeBuffer(batch.file_data);
     } else if (batch.archive_exists) {
       res.status(410).json({ error: '此匯出檔案已超過三個月保留期限' });
       return;
@@ -2042,7 +2065,7 @@ adminRouter.post(
       return;
     }
 
-    const CONCURRENCY = 4;
+    const CONCURRENCY = 2;
     const prepared: Array<{
       userId: string;
       password: string;
@@ -3331,7 +3354,7 @@ adminRouter.get(
     }
     const reasonLabels = (await listZeroSalesReasons(false)).map((r) => r.label);
     const effectiveOmBySite = await getEffectiveOmBySite();
-    const buffer = await buildZeroSalesExportBuffer(items.map((i) => ({
+    const mappedItems = items.map((i) => ({
       site_code: i.site_code,
       sku: i.sku,
       payload: {
@@ -3349,7 +3372,7 @@ adminRouter.get(
       is_open: i.is_open !== false,
       reply_required: i.reply_required !== false,
       auto_filled_from_week: i.auto_filled ? (i.auto_filled_from_week || null) : null,
-    })), reasonLabels);
+    }));
     const stamp = toHKDateString(new Date()).replace(/-/g, '');
     // 跨批次匯出時不可用最新批次名作檔名，否則會被誤認為只匯出了最新一批
     const label = batchId
@@ -3364,7 +3387,7 @@ adminRouter.get(
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Zero_Sales_${label}_${stamp}.xlsx"`);
-    res.send(buffer);
+    await withHeavyExcelSlot(() => writeZeroSalesExportToStream(res, mappedItems, reasonLabels));
   }),
 );
 
@@ -3386,139 +3409,151 @@ adminRouter.post(
   asyncHandler(async (req: Request, res: Response) => {
     const file = getUploadedFieldFile(req, 'file');
     const skuFile = getUploadedFieldFile(req, 'sku_file');
-    const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
-    if (uploadError) {
-      res.status(uploadError.status).json({ error: uploadError.message });
-      return;
-    }
-    if (skuFile) {
-      const skuFileError = validateUploadedXlsx(skuFile, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
-      if (skuFileError) {
-        res.status(skuFileError.status).json({ error: `By SKU 匯總：${skuFileError.message}` });
+    try {
+      const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+      if (uploadError) {
+        res.status(uploadError.status).json({ error: uploadError.message });
         return;
       }
-    }
-    const meta = zeroSalesUploadSchema.safeParse(req.body);
-    if (!meta.success) {
-      res.status(400).json({ error: meta.error.issues[0]?.message ?? '週次無效' });
-      return;
-    }
-    const stores = await query<{ site_code: string }>('SELECT site_code FROM stores');
-    const storeCodes = new Set(stores.rows.map((s) => s.site_code));
-    const parsed = await parseZeroSalesWorkbook(file!.buffer, storeCodes, config.maxImportRows);
-    if (!parsed.ok || !parsed.rows) {
-      await writeAuditEvent({
-        eventType: 'zero_sales_import_error',
-        actorRole: 'admin',
-        actor: req.adminUsername,
-        ip: getClientIp(req),
-        metadata: { filename: file!.originalname, errors: parsed.errors ?? [] },
+      if (skuFile) {
+        const skuFileError = validateUploadedXlsx(skuFile, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+        if (skuFileError) {
+          res.status(skuFileError.status).json({ error: `By SKU 匯總：${skuFileError.message}` });
+          return;
+        }
+      }
+      const meta = zeroSalesUploadSchema.safeParse(req.body);
+      if (!meta.success) {
+        res.status(400).json({ error: meta.error.issues[0]?.message ?? '週次無效' });
+        return;
+      }
+      const stores = await query<{ site_code: string }>('SELECT site_code FROM stores');
+      const storeCodes = new Set(stores.rows.map((s) => s.site_code));
+      const { parsed, summaryParsed } = await withHeavyExcelSlot(async () => {
+        const dispatchBuf = await readFile(file!.path);
+        const parsedDispatch = await parseZeroSalesWorkbook(dispatchBuf, storeCodes, config.maxImportRows);
+        if (!parsedDispatch.ok || !parsedDispatch.rows || !skuFile) {
+          return { parsed: parsedDispatch, summaryParsed: null };
+        }
+        const parsedSummary = await parseZeroSalesSkuSummaryWorkbook(skuFile.path, config.skuSummaryMaxRows);
+        return { parsed: parsedDispatch, summaryParsed: parsedSummary };
       });
-      res.status(400).json({ error: '匯入失敗', totalRows: parsed.totalRows, errors: parsed.errors ?? [] });
-      return;
-    }
-
-    // By SKU 全公司匯總（可選）：同一期、同一批次。解析失敗就整批拒絕，
-    // 不要「靜靜只上載派發清單」——店舖頁會少了全公司對比而不自知。
-    let skuSummary: { rows: ZeroSalesSkuSummaryRow[]; filename: string } | undefined;
-    let skuSummaryStats: {
-      filename: string;
-      rows: number;
-      dispatch_skus: number;
-      matched_skus: number;
-      missing_skus: string[];
-      missing_optional: string[];
-    } | null = null;
-    if (skuFile) {
-      const summaryParsed = await parseZeroSalesSkuSummaryWorkbook(skuFile.buffer, config.skuSummaryMaxRows);
-      if (!summaryParsed.ok || !summaryParsed.rows) {
+      if (!parsed.ok || !parsed.rows) {
         await writeAuditEvent({
-          eventType: 'zero_sales_sku_summary_import_error',
+          eventType: 'zero_sales_import_error',
           actorRole: 'admin',
           actor: req.adminUsername,
           ip: getClientIp(req),
-          metadata: { filename: skuFile.originalname, errors: summaryParsed.errors ?? [] },
+          metadata: { filename: file!.originalname, errors: parsed.errors ?? [] },
         });
-        res.status(400).json({
-          error: 'By SKU 全公司匯總匯入失敗（整批未建立）',
-          field: 'sku_file',
-          totalRows: summaryParsed.totalRows,
-          errors: summaryParsed.errors ?? [],
-        });
+        res.status(400).json({ error: '匯入失敗', totalRows: parsed.totalRows, errors: parsed.errors ?? [] });
         return;
       }
-      const summaryRows = summaryParsed.rows;
-      const summarySkus = new Set(summaryRows.map((r) => r.sku));
-      const dispatchSkus = Array.from(new Set(parsed.rows.map((r) => r.sku)));
-      const missing = dispatchSkus.filter((s) => !summarySkus.has(s));
-      skuSummaryStats = {
-        filename: skuFile.originalname,
-        rows: summaryRows.length,
-        dispatch_skus: dispatchSkus.length,
-        matched_skus: dispatchSkus.length - missing.length,
-        // 對不上的一般是新貨／已 cut，只列前 20 個方便追查
-        missing_skus: missing.slice(0, 20),
-        missing_optional: summaryParsed.missingOptional ?? [],
-      };
-      skuSummary = { rows: summaryRows, filename: skuFile.originalname };
-    }
 
-    const autoFillRepeats = String(req.body.auto_fill_repeats ?? '1') !== '0';
-    const replyRequired = String(req.body.reply_required ?? '1') !== '0';
-    // 前端在「此週次／此檔案已上載過」的確認框按確定後，會帶 force=1 再送一次
-    const force = String(req.body.force ?? '') === '1';
-    let created: Awaited<ReturnType<typeof createZeroSalesBatch>>;
-    try {
-      created = await createZeroSalesBatch({
-        weekLabel: meta.data.week_label,
-        note: meta.data.note ?? '',
-        rows: parsed.rows.map((r) => ({ siteCode: r.siteCode, sku: r.sku, data: r.data })),
-        contentHash: parsed.contentHash ?? '',
-        createdBy: req.adminUsername!,
-        autoFillRepeats,
-        replyRequired,
-        replyNotice: meta.data.reply_notice ?? '',
-        force,
-        skuSummary,
-      });
-    } catch (err) {
-      // 重複上載：回 409 + 既有批次資料，前端可以問「仍要上載嗎？」
-      if (err instanceof ZeroSalesDuplicateBatchError) {
-        res.status(409).json({
-          error: err.message,
-          code: err.kind === 'week' ? 'DUPLICATE_WEEK' : 'DUPLICATE_FILE',
-          existing: err.existing,
-        });
-        return;
+      // By SKU 全公司匯總（可選）：同一期、同一批次。解析失敗就整批拒絕，
+      // 不要「靜靜只上載派發清單」——店舖頁會少了全公司對比而不自知。
+      let skuSummary: { rows: ZeroSalesSkuSummaryRow[]; filename: string } | undefined;
+      let skuSummaryStats: {
+        filename: string;
+        rows: number;
+        dispatch_skus: number;
+        matched_skus: number;
+        missing_skus: string[];
+        missing_optional: string[];
+      } | null = null;
+      if (skuFile && summaryParsed) {
+        if (!summaryParsed.ok || !summaryParsed.rows) {
+          await writeAuditEvent({
+            eventType: 'zero_sales_sku_summary_import_error',
+            actorRole: 'admin',
+            actor: req.adminUsername,
+            ip: getClientIp(req),
+            metadata: { filename: skuFile.originalname, errors: summaryParsed.errors ?? [] },
+          });
+          res.status(400).json({
+            error: 'By SKU 全公司匯總匯入失敗（整批未建立）',
+            field: 'sku_file',
+            totalRows: summaryParsed.totalRows,
+            errors: summaryParsed.errors ?? [],
+          });
+          return;
+        }
+        const summaryRows = summaryParsed.rows;
+        const summarySkus = new Set(summaryRows.map((r) => r.sku));
+        const dispatchSkus = Array.from(new Set(parsed.rows.map((r) => r.sku)));
+        const missing = dispatchSkus.filter((s) => !summarySkus.has(s));
+        skuSummaryStats = {
+          filename: skuFile.originalname,
+          rows: summaryRows.length,
+          dispatch_skus: dispatchSkus.length,
+          matched_skus: dispatchSkus.length - missing.length,
+          // 對不上的一般是新貨／已 cut，只列前 20 個方便追查
+          missing_skus: missing.slice(0, 20),
+          missing_optional: summaryParsed.missingOptional ?? [],
+        };
+        skuSummary = { rows: summaryRows, filename: skuFile.originalname };
       }
-      throw err;
+
+      const autoFillRepeats = String(req.body.auto_fill_repeats ?? '1') !== '0';
+      const replyRequired = String(req.body.reply_required ?? '1') !== '0';
+      // 前端在「此週次／此檔案已上載過」的確認框按確定後，會帶 force=1 再送一次
+      const force = String(req.body.force ?? '') === '1';
+      let created: Awaited<ReturnType<typeof createZeroSalesBatch>>;
+      try {
+        created = await createZeroSalesBatch({
+          weekLabel: meta.data.week_label,
+          note: meta.data.note ?? '',
+          rows: parsed.rows.map((r) => ({ siteCode: r.siteCode, sku: r.sku, data: r.data })),
+          contentHash: parsed.contentHash ?? '',
+          createdBy: req.adminUsername!,
+          autoFillRepeats,
+          replyRequired,
+          replyNotice: meta.data.reply_notice ?? '',
+          force,
+          skuSummary,
+        });
+      } catch (err) {
+        // 重複上載：回 409 + 既有批次資料，前端可以問「仍要上載嗎？」
+        if (err instanceof ZeroSalesDuplicateBatchError) {
+          res.status(409).json({
+            error: err.message,
+            code: err.kind === 'week' ? 'DUPLICATE_WEEK' : 'DUPLICATE_FILE',
+            existing: err.existing,
+          });
+          return;
+        }
+        throw err;
+      }
+      const { batchId, closedBatches, autoFilled } = created;
+      await writeAuditEvent({
+        eventType: 'zero_sales_batch_created',
+        actorRole: 'admin',
+        actor: req.adminUsername,
+        ip: getClientIp(req),
+        metadata: {
+          filename: file!.originalname,
+          week_label: meta.data.week_label,
+          batchId,
+          totalRows: parsed.totalRows,
+          auto_filled: autoFilled,
+          auto_fill_repeats: autoFillRepeats,
+          reply_required: replyRequired,
+          // 即時封存：記錄被自動封存的舊批次及當時未回覆行數，方便日後追查
+          closed_batches: closedBatches.map((b) => ({ batch_id: b.id, week_label: b.week_label, pending: b.pending })),
+          // 原表多出的欄位（例如 Shop Stock Qty (LLM)）：已忽略，記錄下來方便追溯來源格式變更
+          ignored_columns: parsed.ignoredColumns ?? [],
+          sku_summary: skuSummaryStats,
+        },
+      });
+      res.status(201).json({
+        ok: true, batchId, totalRows: parsed.totalRows, closedBatches, autoFilled, replyRequired,
+        ignoredColumns: parsed.ignoredColumns ?? [],
+        skuSummary: skuSummaryStats,
+      });
+    } finally {
+      if (file?.path) await unlink(file.path).catch(() => undefined);
+      if (skuFile?.path) await unlink(skuFile.path).catch(() => undefined);
     }
-    const { batchId, closedBatches, autoFilled } = created;
-    await writeAuditEvent({
-      eventType: 'zero_sales_batch_created',
-      actorRole: 'admin',
-      actor: req.adminUsername,
-      ip: getClientIp(req),
-      metadata: {
-        filename: file!.originalname,
-        week_label: meta.data.week_label,
-        batchId,
-        totalRows: parsed.totalRows,
-        auto_filled: autoFilled,
-        auto_fill_repeats: autoFillRepeats,
-        reply_required: replyRequired,
-        // 即時封存：記錄被自動封存的舊批次及當時未回覆行數，方便日後追查
-        closed_batches: closedBatches.map((b) => ({ batch_id: b.id, week_label: b.week_label, pending: b.pending })),
-        // 原表多出的欄位（例如 Shop Stock Qty (LLM)）：已忽略，記錄下來方便追溯來源格式變更
-        ignored_columns: parsed.ignoredColumns ?? [],
-        sku_summary: skuSummaryStats,
-      },
-    });
-    res.status(201).json({
-      ok: true, batchId, totalRows: parsed.totalRows, closedBatches, autoFilled, replyRequired,
-      ignoredColumns: parsed.ignoredColumns ?? [],
-      skuSummary: skuSummaryStats,
-    });
   }),
 );
 
@@ -3534,68 +3569,74 @@ adminRouter.post(
   requireAdmin,
   requireUuidParam('id'),
   excelImportLimiter,
-  upload.single('sku_file'),
+  uploadDiskSingle.single('sku_file'),
   asyncHandler(async (req: Request, res: Response) => {
     const file = getUploadedFile(req);
-    const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
-    if (uploadError) {
-      res.status(uploadError.status).json({ error: uploadError.message });
-      return;
-    }
-    const parsed = await parseZeroSalesSkuSummaryWorkbook(file!.buffer, config.skuSummaryMaxRows);
-    if (!parsed.ok || !parsed.rows) {
+    try {
+      const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+      if (uploadError) {
+        res.status(uploadError.status).json({ error: uploadError.message });
+        return;
+      }
+      const parsed = await withHeavyExcelSlot(() =>
+        parseZeroSalesSkuSummaryWorkbook(file!.path, config.skuSummaryMaxRows),
+      );
+      if (!parsed.ok || !parsed.rows) {
+        await writeAuditEvent({
+          eventType: 'zero_sales_sku_summary_import_error',
+          actorRole: 'admin',
+          actor: req.adminUsername,
+          ip: getClientIp(req),
+          metadata: { filename: file!.originalname, batch_id: req.params.id, errors: parsed.errors ?? [] },
+        });
+        res.status(400).json({
+          error: 'By SKU 全公司匯總匯入失敗（批次未改動，原本的匯總若存在會保留）',
+          field: 'sku_file',
+          totalRows: parsed.totalRows,
+          errors: parsed.errors ?? [],
+        });
+        return;
+      }
+      const result = await importSkuSummaryForBatch({
+        batchId: String(req.params.id),
+        rows: parsed.rows,
+        filename: file!.originalname,
+      });
+      if (!result) {
+        res.status(404).json({ error: '批次不存在' });
+        return;
+      }
       await writeAuditEvent({
-        eventType: 'zero_sales_sku_summary_import_error',
+        eventType: 'zero_sales_sku_summary_imported',
         actorRole: 'admin',
         actor: req.adminUsername,
         ip: getClientIp(req),
-        metadata: { filename: file!.originalname, batch_id: req.params.id, errors: parsed.errors ?? [] },
+        metadata: {
+          batch_id: String(req.params.id),
+          filename: file!.originalname,
+          rows: result.rows,
+          dispatch_skus: result.dispatch_skus,
+          matched_skus: result.matched_skus,
+          missing_skus: result.missing_skus,
+          replaced: result.replaced,
+          missing_optional: parsed.missingOptional ?? [],
+        },
       });
-      res.status(400).json({
-        error: 'By SKU 全公司匯總匯入失敗（批次未改動，原本的匯總若存在會保留）',
-        field: 'sku_file',
-        totalRows: parsed.totalRows,
-        errors: parsed.errors ?? [],
-      });
-      return;
-    }
-    const result = await importSkuSummaryForBatch({
-      batchId: String(req.params.id),
-      rows: parsed.rows,
-      filename: file!.originalname,
-    });
-    if (!result) {
-      res.status(404).json({ error: '批次不存在' });
-      return;
-    }
-    await writeAuditEvent({
-      eventType: 'zero_sales_sku_summary_imported',
-      actorRole: 'admin',
-      actor: req.adminUsername,
-      ip: getClientIp(req),
-      metadata: {
-        batch_id: String(req.params.id),
-        filename: file!.originalname,
-        rows: result.rows,
-        dispatch_skus: result.dispatch_skus,
-        matched_skus: result.matched_skus,
-        missing_skus: result.missing_skus,
+      res.json({
+        ok: true,
         replaced: result.replaced,
-        missing_optional: parsed.missingOptional ?? [],
-      },
-    });
-    res.json({
-      ok: true,
-      replaced: result.replaced,
-      skuSummary: {
-        filename: file!.originalname,
-        rows: result.rows,
-        dispatch_skus: result.dispatch_skus,
-        matched_skus: result.matched_skus,
-        missing_skus: result.missing_skus,
-        missing_optional: parsed.missingOptional ?? [],
-      },
-    });
+        skuSummary: {
+          filename: file!.originalname,
+          rows: result.rows,
+          dispatch_skus: result.dispatch_skus,
+          matched_skus: result.matched_skus,
+          missing_skus: result.missing_skus,
+          missing_optional: parsed.missingOptional ?? [],
+        },
+      });
+    } finally {
+      if (file?.path) await unlink(file.path).catch(() => undefined);
+    }
   }),
 );
 
@@ -3629,7 +3670,7 @@ adminRouter.get(
     }
     const reasonLabels = (await listZeroSalesReasons(false)).map((r) => r.label);
     const effectiveOmBySite = await getEffectiveOmBySite();
-    const buffer = await buildZeroSalesExportBuffer(items.map((i) => ({
+    const mappedItems = items.map((i) => ({
       site_code: i.site_code,
       sku: i.sku,
       payload: {
@@ -3647,11 +3688,11 @@ adminRouter.get(
       is_open: i.is_open !== false,
       reply_required: i.reply_required !== false,
       auto_filled_from_week: i.auto_filled ? (i.auto_filled_from_week || null) : null,
-    })), reasonLabels);
+    }));
     const label = (items[0]?.week_label ?? 'batch').replace(/[^\w\-]+/g, '_');
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Zero_Sales_${label}.xlsx"`);
-    res.send(buffer);
+    await withHeavyExcelSlot(() => writeZeroSalesExportToStream(res, mappedItems, reasonLabels));
   }),
 );
 
@@ -4032,29 +4073,29 @@ adminRouter.post(
   '/stock/batches',
   requireAdmin,
   excelImportLimiter,
-  upload.single('file'),
+  uploadDiskSingle.single('file'),
   asyncHandler(async (req: Request, res: Response) => {
     const file = getUploadedFile(req);
-    const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
-    if (uploadError) {
-      res.status(uploadError.status).json({ error: uploadError.message });
-      return;
-    }
-    const meta = stockUploadSchema.safeParse(req.body);
-    if (!meta.success) {
-      res.status(400).json({ error: meta.error.issues[0]?.message ?? '上載資料無效' });
-      return;
-    }
     try {
-      const result = await upsertShopStockBatch({
-        buffer: file!.buffer,
+      const uploadError = validateUploadedXlsx(file, config.maxUploadBytes, EXCEL_UPLOAD_EXTENSION_ERROR);
+      if (uploadError) {
+        res.status(uploadError.status).json({ error: uploadError.message });
+        return;
+      }
+      const meta = stockUploadSchema.safeParse(req.body);
+      if (!meta.success) {
+        res.status(400).json({ error: meta.error.issues[0]?.message ?? '上載資料無效' });
+        return;
+      }
+      const result = await withHeavyExcelSlot(() => upsertShopStockBatch({
+        filePath: file!.path,
         reportDate: meta.data.report_date,
         reportKind: meta.data.report_kind ?? 'weekly',
         dataCategory: meta.data.data_category ?? 'p90d_0sales',
         note: meta.data.note ?? '',
         uploadedBy: req.adminUsername ?? '',
         maxRows: config.maxImportRows,
-      });
+      }));
       if (!result.noop) {
         await writeAuditEvent({
           eventType: 'shop_stock_batch_created',
@@ -4100,6 +4141,7 @@ adminRouter.post(
       });
     } catch (err) {
       if (err instanceof ShopStockImportError) {
+        const metaDate = typeof req.body?.report_date === 'string' ? req.body.report_date : '';
         await writeAuditEvent({
           eventType: 'shop_stock_import_error',
           actorRole: 'admin',
@@ -4107,7 +4149,7 @@ adminRouter.post(
           ip: getClientIp(req),
           metadata: {
             filename: file!.originalname,
-            report_date: meta.data.report_date,
+            report_date: metaDate,
             errors: err.parsed.errors ?? [],
             skipped: err.parsed.skipped,
           },
@@ -4123,6 +4165,8 @@ adminRouter.post(
         return;
       }
       throw err;
+    } finally {
+      if (file?.path) await unlink(file.path).catch(() => undefined);
     }
   }),
 );
